@@ -74,14 +74,22 @@ The rules, per string:
    characters. Any other ZWJ or tag character is removed. Letters of every
    script, combining marks, CJK, Arabic, Hebrew, emoji, no-break spaces and
    private-use characters are untouched.
-4. A string longer than `MAX_TEXT_CHARS` (4096) is cut so that, marker
-   included, it is 4096 characters and ends with an ellipsis (U+2026)
-   followed by `[truncated from N characters]`, N being the original length.
+4. A string received longer than `MAX_TEXT_CHARS` (4096) is cut so that,
+   marker included, it is at most 4096 characters and ends with an ellipsis
+   (U+2026) followed by `[truncated from N characters]`, N being the original
+   length. The cap is on the input, and only the kept head is examined, so
+   the work per string is bounded by the cap: a 10 MB name took about 2 s on
+   the event loop in the first version of this change and takes under 1 ms
+   now. The head is cleaned on its own, so a joiner or selector that the cut
+   left last is judged without the character it was attached to.
 
 The walk is deterministic and idempotent (pinned by Hypothesis, including
-across the cap). Dict keys get the same treatment; two keys that collapse to
-the same text are both kept, the later one suffixed ` [2]`, so no value is
-lost.
+across the cap). Dict keys get the same treatment, and no value is lost when
+two keys collapse to the same text. A key that is already clean keeps its
+name wherever it sits in the dict, so a hostile key that cleans to the text of
+a real key can never take the real key's name; the cleaned key gets ` [2]`,
+` [3]` and so on, its text shortened so the result stays within the cap, and
+cleaned on its own after shortening, so a second walk changes no key.
 
 **Round trips.** Every output that is fed back in was found and settled:
 
@@ -91,7 +99,9 @@ lost.
 | Preview `token` | `confirm_destructive_action` | Restored after neutralising. Test: a token that carries characters the sanitiser changes comes back byte for byte and confirms. |
 | Preview `resource` | nothing | Display only. Confirm executes the action stored server side under the token. Test: deleting a hostile-named WLAN through preview and confirm removes that WLAN. |
 | `_id`, `id`, MAC, IP | detail, update and delete tools | Printable ASCII under the cap takes a fast path and is never changed. Test: a sweep of every callable tool on clean stub data logs no change at all; an id read from a hostile listing opens the right record. |
-| A name | name lookups (`get_network_details(name=)`, `set_wan_ipv6(wan_name=)`, zone and network references, drift specs) | Fails closed. The lookup compares the controller's real name, so a cleaned spelling finds nothing and the tool says "not found"; it cannot select a different record. Test on `get_network_details`. |
+| A name | `get_network_details(name=)`, and zone and policy references in the firewall policy tools (`pick_zone`, `pick_policy`) | **Both sides neutralised, lookalikes refused.** These lookups compare `lookalike_key` (neutralised, trimmed, case-folded) of the input and of every record's name. The cleaned spelling the agent read finds the record it was read from, and when two records read the same (a real `Internet 1` and a hostile `Internet 1` + newline, which displays as `Internet 1 `), the lookup returns both and the tool refuses as ambiguous, naming the ids. The first version of this change claimed these lookups "fail closed"; review showed they stripped the input but compared raw names, so `name="Internet 1 "` resolved to the real WAN. Tests: the hostile WAN case refuses both spellings; the id still selects one; the lookalike zone pair refuses. |
+| A name | `set_wan_ipv6(wan_name=)` | Exact comparison with the raw name, unchanged. A cleaned spelling that differs from the raw name finds nothing ("not found"); the real record's own name still selects it. Not refined further. |
+| A name | `audit_network_drift` spec, restore's zone and network matching | Unchanged. Drift is read-only and trims and lower-cases both sides, so a lookalike pair is reported as duplicates of one name. Restore compares raw names from the backup with raw names on the site, which is why `find_by_id_or_name` only refuses lookalikes when its caller asks (`refuse_lookalikes=True`). |
 | Protect image `data` | the caller's decoder | Marked `Verbatim` where it is built: base64 holds nothing the sanitiser removes and `MAX_IMAGE_BYTES` already bounds it, but it is far over the cap. Test: a 10 KB JPEG decodes back byte-identical. |
 
 **Observability.** `UntrustedTextLogMiddleware`, innermost in `build_server`,
@@ -141,9 +151,17 @@ record format (schema `"2"`, ADR 0011) is unchanged.
 - **Long values are cut** at 4096 characters in what the agent reads. Nothing
   writes them back (no update tool takes a whole record from the agent), so the
   controller keeps the full value, but an agent quoting it sees the marker.
-- **A name read from a tool can fail as a lookup key** when the real name held
-  a removed character. The agent gets "not found" and must use the id. That is
-  the intended direction of failure.
+- **A real name can become ambiguous.** Once a hostile record reads the same as
+  a real one, looking up the real one by name is refused too, and the agent
+  must use the id. That is the intended direction of failure. `wan_name` is
+  still an exact raw comparison: a cleaned spelling that differs from the raw
+  name gets "not found".
+- **Low-bandwidth hidden channels remain.** A single variation selector after
+  any base character is kept, so a string can still carry about 4 bits per
+  visible character in VS1 to VS16, and about 8 bits per CJK ideograph in VS17
+  to VS256. Unassigned code points (category `Cn`) and private-use characters
+  pass through, and some hosts render them invisibly. Closing these would also
+  remove legitimate emoji presentation and CJK glyph variants.
 - **Not covered:** the per-response total (a thousand 4096-character names is
   still 4 MB; that is a pagination and projection question for item 4), the
   Hangul filler characters used for blank-looking names, Zalgo-style stacks of
@@ -153,8 +171,8 @@ record format (schema `"2"`, ADR 0011) is unchanged.
   names).
 - **Cost.** The seeded stub's device, client, network and WLAN lists (6.6 KB)
   walk in under 0.1 ms; 1,000 records with 200-character non-ASCII names take
-  about 40 ms; the same with ASCII names about 1 ms (measured on an M-series
-  Mac, Python 3.13).
+  about 40 ms; the same with ASCII names about 1 ms; one 10 MB string under
+  1 ms (measured on an M-series Mac, Python 3.13).
 
 ## Follow-up: marking controller-sourced fields (not built)
 

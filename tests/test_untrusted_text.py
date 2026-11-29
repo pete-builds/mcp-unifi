@@ -11,8 +11,9 @@ to an agent. This file pins:
    every callable tool;
 4. every output that is fed back in: ``backup_config`` into
    ``restore_config``, the preview token into ``confirm_destructive_action``,
-   ids into detail and delete tools, names into name lookups, and the Protect
-   image body;
+   ids into detail and delete tools, names into name lookups (which compare
+   neutralised names on both sides and refuse a lookalike pair), and the
+   Protect image body;
 5. one WARNING per altered call, tool name and counts only, never the text.
 """
 
@@ -31,6 +32,8 @@ from fastmcp import FastMCP
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from mcp_unifi import untrusted
+from mcp_unifi.clients import zone_policy as zp
 from mcp_unifi.clients.access_stubs import AccessStubState
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from mcp_unifi.clients.stubs import StubState
@@ -38,10 +41,12 @@ from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import Settings
 from mcp_unifi.modules.network import _pending
 from mcp_unifi.modules.network._common import format_json
+from mcp_unifi.modules.network.firewall_policies import PolicyLookupError, pick_zone
 from mcp_unifi.server import build_server
 from mcp_unifi.untrusted import (
     MAX_TEXT_CHARS,
     REPLACEMENT,
+    TRUNCATION_MARKER,
     TextChanges,
     Verbatim,
     neutralize_text,
@@ -135,7 +140,15 @@ def _text(result: Any) -> str:
 
 @pytest.mark.parametrize(
     ("label", "chars"),
-    [("bidi", BIDI), ("zero_width", ZERO_WIDTH), ("tags", TAGS), ("c0_c1", C0_C1)],
+    [
+        ("bidi", BIDI),
+        ("zero_width", ZERO_WIDTH),
+        ("tags", TAGS),
+        ("c0_c1", C0_C1),
+        # Lone surrogates: json.loads turns a controller's "\\ud800" into one,
+        # and it cannot even be encoded as UTF-8 on the way out.
+        ("surrogates", "\ud800\udbff\udc00\udfff"),
+    ],
 )
 def test_each_hostile_class_is_replaced(label: str, chars: str) -> None:
     for ch in chars:
@@ -206,6 +219,59 @@ def test_keys_are_neutralised_and_collisions_keep_both_values() -> None:
     out = neutralize_untrusted_text({"Gu\u200best": 1, "Gu\u2060est": 2, "ok": 3})
     assert out == {f"Gu{REPLACEMENT}est": 1, f"Gu{REPLACEMENT}est [2]": 2, "ok": 3}
     assert neutralize_untrusted_text(out) == out
+
+
+def test_a_hostile_key_never_takes_a_real_keys_name() -> None:
+    """Order does not matter: the clean key keeps its name, the hostile one is numbered."""
+    out = neutralize_untrusted_text({"admin\n": "evil", "admin ": "real"})
+    assert out == {"admin  [2]": "evil", "admin ": "real"}
+    assert neutralize_untrusted_text(out) == out
+
+
+def test_suffixed_keys_stay_within_the_cap_and_are_stable() -> None:
+    long_a = "x" * 5000
+    long_b = "x" * 4999 + "y"  # cleans to the same truncated text as long_a
+    zwj_end = "x" * (MAX_TEXT_CHARS - 6) + "\U0001f469\u200d\U0001f469"
+    data = {long_a: 1, long_b: 2, zwj_end + "\u200b": 3, zwj_end + "\u2060": 4}
+    out = neutralize_untrusted_text(data)
+    assert sorted(out.values()) == [1, 2, 3, 4]
+    assert all(len(k) <= MAX_TEXT_CHARS for k in out)
+    assert neutralize_untrusted_text(out) == out
+
+
+def test_tuples_are_walked() -> None:
+    out = neutralize_untrusted_text({"t": ("a\u202e", ["b\u200b"], {"c\n": "d\x00"})})
+    assert out == {"t": (f"a{REPLACEMENT}", [f"b{REPLACEMENT}"], {"c ": f"d{REPLACEMENT}"})}
+
+
+def test_the_cut_is_cleaned_on_its_own() -> None:
+    """A joiner left last by the cut has lost its right-hand emoji: it goes."""
+    length = 5000
+    keep = MAX_TEXT_CHARS - len(TRUNCATION_MARKER.format(length=length))
+    text = "a" * (keep - 2) + "\U0001f469\u200d\U0001f469"
+    text += "b" * (length - len(text))
+    out = neutralize_text(text)
+    assert out == "a" * (keep - 2) + f"\U0001f469{REPLACEMENT}" + TRUNCATION_MARKER.format(
+        length=length
+    )
+    assert neutralize_text(out) == out
+
+
+def test_work_is_bounded_by_the_cap_not_the_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 10 MB name costs what a 4 KB one does: only the kept head is examined."""
+    calls = 0
+    real = untrusted._removed
+
+    def counting(text: str, i: int, kept_before: str) -> bool:
+        nonlocal calls
+        calls += 1
+        return real(text, i, kept_before)
+
+    monkeypatch.setattr(untrusted, "_removed", counting)
+    huge = "\u00e9\u202e" * 5_000_000
+    out = neutralize_text(huge)
+    assert out.endswith("[truncated from 10000000 characters]")
+    assert calls <= MAX_TEXT_CHARS
 
 
 def test_input_is_not_mutated() -> None:
@@ -468,20 +534,57 @@ async def test_ids_from_a_hostile_listing_feed_detail_and_delete_tools(
     assert detail["network"]["name"] == HOSTILE_CLEAN
 
 
-async def test_a_neutralised_name_used_as_a_lookup_fails_closed(
+async def test_a_name_read_back_finds_the_record_it_was_read_from(
     server: FastMCP, states: Any
 ) -> None:
-    """A name the agent read cannot select a record whose real name differs.
+    """Name lookups compare neutralised names on both sides.
 
-    The lookup compares against the controller's own name, so the cleaned
-    spelling finds nothing and the tool says so. It never matches a
-    different record, and nothing is written.
+    The agent only ever sees the cleaned spelling, so passing it back must
+    find the record it was read from, not fail and not find another.
     """
     network, _, _ = states
-    network.networks[-1]["name"] = "Lab\u200b"
-    result = await server.call_tool("get_network_details", {"name": f"Lab{REPLACEMENT}"})
-    assert result.is_error is True
-    assert "not found" in json.loads(_text(result))["error"]
+    target = network.networks[-1]
+    target["name"] = "Lab\u200b"
+    out = await _call(server, "get_network_details", {"name": f"Lab{REPLACEMENT}"})
+    assert out["network"]["_id"] == target["_id"]
+
+
+async def test_a_lookalike_name_is_refused_not_resolved_to_the_real_record(
+    server: FastMCP, states: Any
+) -> None:
+    """The review's case: a hostile network named ``"Internet 1\\n"`` reads as
+    ``"Internet 1 "``. Before, ``get_network_details(name="Internet 1 ")``
+    stripped the input, compared the raw names, and returned the real WAN.
+    Now both records read the same after neutralising, so either spelling is
+    refused as ambiguous and names both ids.
+    """
+    network, _, _ = states
+    wan = next(n for n in network.networks if n["name"] == "Internet 1")
+    hostile = {**wan, "_id": "hostile-wan-0001", "name": "Internet 1\n"}
+    hostile.pop("legacy_id", None)
+    network.networks.append(hostile)
+    for spelling in ("Internet 1 ", "Internet 1"):
+        result = await server.call_tool("get_network_details", {"name": spelling})
+        assert result.is_error is True, spelling
+        error = json.loads(_text(result))["error"]
+        assert "multiple networks" in error
+        assert wan["_id"] in error and "hostile-wan-0001" in error
+    # The id still selects exactly one.
+    out = await _call(server, "get_network_details", {"network_id": wan["_id"]})
+    assert out["network"]["name"] == "Internet 1"
+
+
+def test_zone_and_policy_lookups_refuse_lookalikes() -> None:
+    """``pick_zone`` and ``pick_policy`` take names from the agent and refuse a
+    lookalike pair; restore's raw lookup (flag off) is unchanged."""
+    zones = [{"id": "z-real", "name": "LAN"}, {"id": "z-evil", "name": "LAN\n"}]
+    assert len(zp.find_by_id_or_name(zones, "LAN")) == 1
+    assert len(zp.find_by_id_or_name(zones, "LAN", refuse_lookalikes=True)) == 2
+    assert len(zp.find_by_id_or_name(zones, "LAN ", refuse_lookalikes=True)) == 2
+    with pytest.raises(PolicyLookupError):
+        pick_zone(zones, "LAN", "source zone")
+    assert pick_zone(zones, "z-real", "source zone") == "z-real"
+    assert pick_zone([{"id": "z1", "name": "IoT"}], "iot", "source zone") == "z1"
 
 
 async def test_protect_image_body_is_returned_whole(server: FastMCP, states: Any) -> None:

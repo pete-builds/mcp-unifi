@@ -22,6 +22,7 @@ from mcp_unifi.modules.network._common import (
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._verify import verified_update
 from mcp_unifi.redaction import redact
+from mcp_unifi.untrusted import lookalike_key
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -167,10 +168,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             if target is None:
                 return err(f"network {network_id} not found")
         else:
+            # Both sides neutralised (ADR 0013): the agent reads names
+            # cleaned, so a record whose raw name differs only in hidden or
+            # control characters must count as a match, and two such records
+            # are ambiguous and refused below rather than one picked silently.
+            wanted = lookalike_key(name)
             matches = [
                 n
                 for n in networks
-                if isinstance(n, dict) and str(n.get("name", "")).lower() == name.strip().lower()
+                if isinstance(n, dict) and lookalike_key(str(n.get("name", ""))) == wanted
             ]
             if not matches:
                 return err(f"network named {name!r} not found")

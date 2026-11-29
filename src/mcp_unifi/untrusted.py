@@ -51,9 +51,11 @@ rewrites every string value and every string dict key:
    other ZWJ and every other tag character is removed. Letters of every
    script, accents and combining marks, CJK, Arabic, Hebrew and emoji are
    never touched.
-4. A string longer than :data:`MAX_TEXT_CHARS` characters is cut so that it
-   ends with a marker stating the original length, and the whole result,
-   marker included, is at most :data:`MAX_TEXT_CHARS` long.
+4. A string received longer than :data:`MAX_TEXT_CHARS` characters is cut
+   so that it ends with a marker stating the original length, and the whole
+   result, marker included, is at most :data:`MAX_TEXT_CHARS` long. Only the
+   kept head is examined, so the cost per string is bounded by the cap
+   whatever the input length.
 
 The walk is deterministic and idempotent: running it twice gives the same
 result as running it once, because nothing it writes is something it
@@ -276,19 +278,39 @@ def neutralize_text(text: str, changes: TextChanges | None = None) -> str:
         # nothing this module removes.
         return text
     local = TextChanges()
-    cleaned = _clean(text, local)
-    if len(cleaned) > MAX_TEXT_CHARS:
+    if len(text) > MAX_TEXT_CHARS:
+        # The cap is on the string as received, so the work is bounded by the
+        # cap, not by the input: a 10 MB name is sliced, never walked. Only
+        # the kept head is cleaned (with no context beyond the cut, so a ZWJ
+        # or variation selector left at the end is judged as the last
+        # character it now is), and the counts cover that head. The marker
+        # states the original length.
         marker = TRUNCATION_MARKER.format(length=len(text))
-        # Clean the cut again: a ZWJ or variation selector whose context was
-        # cut away must not survive at the new end. Cleaning never lengthens.
-        head = _clean(cleaned[: MAX_TEXT_CHARS - len(marker)], local)
+        head = text[: MAX_TEXT_CHARS - len(marker)]
+        if not (head.isascii() and head.isprintable()):
+            head = _clean(head, local)
         cleaned = head + marker
         local.strings_truncated += 1
+    else:
+        cleaned = _clean(text, local)
     if cleaned != text:
         local.strings_changed += 1
     if changes is not None:
         changes.add(local)
     return cleaned
+
+
+def lookalike_key(name: str) -> str:
+    """The form two names share when they read the same after neutralising.
+
+    Neutralised, trimmed and case-folded. Name lookups that take a name from
+    the agent compare this on both sides, so a name the agent read back
+    (``"Internet 1 "`` from a record really named ``"Internet 1\\n"``) finds
+    every record that displays that way, and the lookup refuses when there
+    is more than one, instead of silently picking the record whose raw name
+    happens to equal the input.
+    """
+    return neutralize_text(name).strip().casefold()
 
 
 def _walk(value: Any, changes: TextChanges) -> Any:
@@ -297,28 +319,55 @@ def _walk(value: Any, changes: TextChanges) -> Any:
     if isinstance(value, str):
         return neutralize_text(value, changes)
     if isinstance(value, dict):
-        out: dict[Any, Any] = {}
-        for key, item in value.items():
-            new_key = key
-            if isinstance(key, str) and not isinstance(key, Verbatim):
-                new_key = neutralize_text(key, changes)
-                if new_key != key:
-                    changes.keys_changed += 1
-                # Two keys that differ only in removed characters would
-                # collapse into one and lose a value. Keep both, numbered.
-                if new_key in out:
-                    base = new_key
-                    suffix = 2
-                    while new_key in out:
-                        new_key = f"{base} [{suffix}]"
-                        suffix += 1
-            out[new_key] = _walk(item, changes)
-        return out
+        return _walk_dict(value, changes)
     if isinstance(value, list):
         return [_walk(item, changes) for item in value]
     if isinstance(value, tuple):
         return tuple(_walk(item, changes) for item in value)
     return value
+
+
+def _walk_dict(value: dict[Any, Any], changes: TextChanges) -> dict[Any, Any]:
+    """Rebuild a dict with neutralised keys and values, losing no entry.
+
+    Keys that are already clean keep their names, whatever their position: a
+    hostile key that cleans to the text of a real key never takes the real
+    key's name. A cleaned key that collides with a kept key or an earlier
+    cleaned key gets `` [2]``, `` [3]`` and so on, with its text shortened so
+    the result stays within :data:`MAX_TEXT_CHARS`. Every key the walk writes
+    is clean and unique, so a second walk changes nothing.
+    """
+    cleaned: list[tuple[Any, Any, bool]] = []
+    for key, item in value.items():
+        if isinstance(key, str) and not isinstance(key, Verbatim):
+            new_key = neutralize_text(key, changes)
+            cleaned.append((new_key, item, new_key != key))
+        else:
+            cleaned.append((key, item, False))
+    taken = {key for key, _, changed in cleaned if not changed}
+    out: dict[Any, Any] = {}
+    for key, item, changed in cleaned:
+        if changed:
+            changes.keys_changed += 1
+            if key in taken:
+                key = _suffixed(key, taken)
+            taken.add(key)
+        out[key] = _walk(item, changes)
+    return out
+
+
+def _suffixed(key: str, taken: set[Any]) -> str:
+    """``key`` plus the first free `` [n]``, within the cap and already clean."""
+    n = 2
+    while True:
+        suffix = f" [{n}]"
+        # Clean the shortened head on its own: a ZWJ or selector left at the
+        # cut must go now, or a second walk would remove it and rename the key.
+        head = _clean(key[: MAX_TEXT_CHARS - len(suffix)], TextChanges())
+        candidate = head + suffix
+        if candidate not in taken:
+            return candidate
+        n += 1
 
 
 def neutralize_untrusted_text(data: object) -> Any:
@@ -390,6 +439,7 @@ __all__ = [
     "TextChanges",
     "UntrustedTextLogMiddleware",
     "Verbatim",
+    "lookalike_key",
     "neutralize_text",
     "neutralize_untrusted_text",
 ]
