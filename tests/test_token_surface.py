@@ -378,6 +378,20 @@ CASES: list[tuple[str, dict[str, Any], str, Any, Any]] = [
     ),
     (
         "set_radio_channel",
+        {"device_mac": AP_MAC, "channel": "36", "dry_run": True},
+        "band",
+        "na",
+        "5ghz",
+    ),
+    (
+        "set_radio_min_rssi",
+        {"device_mac": AP_MAC, "enabled": False, "dry_run": True},
+        "band",
+        "2G",
+        "",
+    ),
+    (
+        "set_radio_channel",
         {"device_mac": AP_MAC, "band": "5g", "channel": "36", "dry_run": True},
         "width_mhz",
         80,
@@ -505,6 +519,19 @@ async def test_every_case_is_published_in_the_schema(server: FastMCP) -> None:
         options = prop.get("anyOf", [prop])
         constrained = [o for o in options if "enum" in o or "minimum" in o or "maximum" in o]
         assert constrained, (tool, param, prop)
+
+
+async def test_every_constrained_parameter_has_a_case(server: FastMCP) -> None:
+    """A new enum or bound must come with a valid and an invalid value above."""
+    async with Client(server) as client:
+        tools = await client.list_tools()
+    constrained = set()
+    for tool in tools:
+        for name, prop in (tool.input_schema or {}).get("properties", {}).items():
+            options = prop.get("anyOf", [prop])
+            if any("enum" in o or "minimum" in o or "maximum" in o for o in options):
+                constrained.add((tool.name, name))
+    assert constrained == {(c[0], c[2]) for c in CASES}
 
 
 def _enum(alias: Any) -> set[Any]:
