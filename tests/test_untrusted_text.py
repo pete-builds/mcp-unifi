@@ -581,10 +581,67 @@ def test_zone_and_policy_lookups_refuse_lookalikes() -> None:
     assert len(zp.find_by_id_or_name(zones, "LAN")) == 1
     assert len(zp.find_by_id_or_name(zones, "LAN", refuse_lookalikes=True)) == 2
     assert len(zp.find_by_id_or_name(zones, "LAN ", refuse_lookalikes=True)) == 2
-    with pytest.raises(PolicyLookupError):
+    with pytest.raises(PolicyLookupError, match="pass one id: z-real, z-evil"):
         pick_zone(zones, "LAN", "source zone")
     assert pick_zone(zones, "z-real", "source zone") == "z-real"
     assert pick_zone([{"id": "z1", "name": "IoT"}], "iot", "source zone") == "z1"
+
+
+async def test_policy_tools_refuse_a_lookalike_policy_name(server: FastMCP, states: Any) -> None:
+    """``pick_policy`` through the tools: a real policy and a hostile copy whose
+    name reads the same are refused by name, both ids named, nothing written."""
+    network, _, _ = states
+    network.zone_firewall.migrate()
+    created = await _call(
+        server,
+        "create_firewall_policy",
+        {
+            "name": "Block lab",
+            "action": "block",
+            "source_zone": "Internal",
+            "destination_zone": "Internal",
+            "source_addresses": ["10.0.77.0/24"],
+        },
+    )
+    assert "error" not in created, created
+    hostile = {**network.zone_firewall.policies[0], "id": "evil-policy-0001", "name": "Block lab\n"}
+    network.zone_firewall.policies.append(hostile)
+    before = json.dumps(network.zone_firewall.policies, sort_keys=True)
+    for tool, args in (
+        ("update_firewall_policy", {"policy": "Block lab", "enabled": False}),
+        ("delete_firewall_policy", {"policy": "Block lab ", "dry_run": True}),
+    ):
+        result = await server.call_tool(tool, args)
+        assert result.is_error is True, tool
+        error = json.loads(_text(result))["error"]
+        assert "2 policies are named" in error, error
+        assert created["id"] in error and "evil-policy-0001" in error
+    assert json.dumps(network.zone_firewall.policies, sort_keys=True) == before
+
+
+async def test_create_policy_refuses_a_lookalike_zone_with_ids(
+    server: FastMCP, states: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network, _, _ = states
+    network.zone_firewall.migrate()
+    fw = network.zone_firewall
+    real_zones = fw.zones
+
+    def zones_with_a_lookalike(networks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        listed = real_zones(networks)
+        internal = next(z for z in listed if z["name"] == "Internal")
+        return [*listed, {**internal, "id": "evil-zone-0001", "name": "Internal\n"}]
+
+    monkeypatch.setattr(fw, "zones", zones_with_a_lookalike)
+    result = await server.call_tool(
+        "create_firewall_policy",
+        {"name": "x", "action": "block", "source_zone": "Internal", "destination_zone": "External"},
+    )
+    assert result.is_error is True
+    error = json.loads(_text(result))["error"]
+    assert "matches 2 zones" in error
+    assert fw.zone_ids["Internal"] in error and "evil-zone-0001" in error
+    assert fw.policies == []
 
 
 async def test_protect_image_body_is_returned_whole(server: FastMCP, states: Any) -> None:

@@ -61,6 +61,12 @@ def pick_zone(zones: list[dict[str, Any]], ref: str, label: str) -> str:
     matches = zp.find_by_id_or_name(zones, ref, refuse_lookalikes=True)
     if len(matches) == 1 and isinstance(matches[0].get("id"), str):
         return str(matches[0]["id"])
+    if len(matches) > 1:
+        # Names alone cannot tell a lookalike pair apart ("LAN" and "LAN"
+        # plus a newline both read "LAN"), so name the ids, as the network
+        # and policy lookups do.
+        ids = ", ".join(str(m.get("id")) for m in matches)
+        raise PolicyLookupError(f"{label} {ref!r} matches {len(matches)} zones; pass one id: {ids}")
     names = ", ".join(sorted(str(z.get("name")) for z in zones if isinstance(z, dict)))
     raise PolicyLookupError(f"{label} {ref!r} matches no single zone; zones are: {names}")
 
