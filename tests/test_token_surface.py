@@ -92,8 +92,13 @@ def _text(result: Any) -> str:
 
 
 def _is_minified(text: str) -> bool:
-    """True when ``text`` is exactly the minified form of the JSON it holds."""
-    return text == dumps_minified(json.loads(text))
+    """True when ``text`` is exactly the minified form of the JSON it holds.
+
+    The oracle is ``json.dumps`` with the separators written out here, not
+    :func:`dumps_minified`: checking the writer against itself would pass
+    whatever layout it produced.
+    """
+    return text == json.dumps(json.loads(text), separators=(",", ":"))
 
 
 # ---------------------------------------------------------------------------
@@ -570,7 +575,13 @@ async def test_unknown_controller_message_has_no_extra_quotes(server: FastMCP) -
 async def test_console_tools_report_an_unknown_controller_without_quotes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The console tools resolve the controller themselves, outside stub mode."""
+    """The console tools resolve the controller themselves, outside stub mode.
+
+    An unknown name is refused by the registry first. The console module's own
+    raise covers a name the registry knows but the settings no longer list,
+    reached here by emptying the settings' controller list after the server is
+    built.
+    """
     for var in ("STUB_MODE", "MCP_TRANSPORT", "MCP_UNIFI_CONTROLLERS_FILE", "UNIFI_HOST"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network")
@@ -582,10 +593,18 @@ async def test_console_tools_report_an_unknown_controller_without_quotes(
         auth_required=False,
     )
     server = build_server(settings)
+    tools = ("get_console_health", "get_console_info", "get_console_firmware")
     async with Client(server) as client:
-        for tool in ("get_console_health", "get_console_info", "get_console_firmware"):
+        for tool in tools:
             result = await client.call_tool_mcp(tool, {"controller": "nope"})
             assert result.is_error is True, tool
             assert json.loads(_text(result))["error"] == (
                 "Unknown controller 'nope'. Available: default."
+            ), tool
+        settings.controllers.clear()
+        for tool in tools:
+            result = await client.call_tool_mcp(tool, {"controller": "default"})
+            assert result.is_error is True, tool
+            assert json.loads(_text(result))["error"] == (
+                "Unknown controller 'default'. Available: (none)."
             ), tool
