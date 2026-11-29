@@ -6,6 +6,8 @@ draft: false
 
 # `set_port_state`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Override settings on a single switch port.
 
 Side effects:

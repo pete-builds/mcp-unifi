@@ -6,6 +6,8 @@ draft: false
 
 # `list_smart_detections`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List smart-detection events (person, vehicle, animal, package).
 
 Side effects: None (read-only).

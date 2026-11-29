@@ -6,6 +6,8 @@ draft: false
 
 # `set_guest_portal`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Change the guest captive-portal configuration.
 
 Set ``portal_enabled=False`` to remove the click-through "Connect"

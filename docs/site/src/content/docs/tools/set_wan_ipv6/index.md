@@ -6,6 +6,8 @@ draft: false
 
 # `set_wan_ipv6`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set the WAN uplink's IPv6 connection type and prefix delegation.
 
 Side effects:

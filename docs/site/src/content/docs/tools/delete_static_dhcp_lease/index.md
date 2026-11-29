@@ -6,6 +6,8 @@ draft: false
 
 # `delete_static_dhcp_lease`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a static DHCP reservation.
 
 v0.7.0: this tool no longer deletes on its own. It returns a preview

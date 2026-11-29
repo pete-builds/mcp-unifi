@@ -6,6 +6,8 @@ draft: false
 
 # `list_door_groups`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every door group defined on the controller.
 
 Side effects: None (read-only).

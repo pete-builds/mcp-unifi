@@ -6,6 +6,8 @@ draft: false
 
 # `list_content_filters`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List DNS content-filtering profiles (category blocking, safe-search).
 
 Side effects: None (read-only).

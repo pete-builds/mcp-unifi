@@ -6,6 +6,8 @@ draft: false
 
 # `provision_homelab_service`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Stand up a homelab service: DHCP lease + firewall allow + (optional) port forwards.
 
 Side effects:

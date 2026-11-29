@@ -53,7 +53,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_system_info", mutates=False)
+    @audited("get_system_info", mutates=False, risk="low")
     async def get_system_info(controller: str = "default") -> str:
         """Report controller/system info: version, uptime, device type.
 
@@ -79,7 +79,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_gateway_stats", mutates=False)
+    @audited("get_gateway_stats", mutates=False, risk="low")
     async def get_gateway_stats(controller: str = "default") -> str:
         """Report gateway resource stats: CPU, memory, temperature, throughput.
 
@@ -105,7 +105,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_device_stats", mutates=False)
+    @audited("get_device_stats", mutates=False, risk="low")
     async def get_device_stats(mac: str, controller: str = "default") -> str:
         """Report per-device stats for one UniFi device by MAC.
 
@@ -135,7 +135,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_client_stats", mutates=False)
+    @audited("get_client_stats", mutates=False, risk="low")
     async def get_client_stats(mac: str, controller: str = "default") -> str:
         """Report per-client traffic, signal, and uptime for one client by MAC.
 
@@ -167,7 +167,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_client_sessions", mutates=False)
+    @audited("get_client_sessions", mutates=False, risk="low")
     async def get_client_sessions(
         mac: str = "",
         hours: int = 24,
@@ -208,7 +208,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_anomalies", mutates=False)
+    @audited("get_anomalies", mutates=False, risk="low")
     async def get_anomalies(controller: str = "default") -> str:
         """List client-impacting anomalies the controller has detected.
 

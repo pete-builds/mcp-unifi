@@ -6,6 +6,8 @@ draft: false
 
 # `delete_route`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a static route.
 
 This tool no longer deletes on its own. It returns a preview envelope

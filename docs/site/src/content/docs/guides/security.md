@@ -26,7 +26,7 @@ Each tool declares its own classification at registration:
 
 ```python
 @mcp.tool()
-@audited("list_networks", mutates=False)
+@audited("list_networks", mutates=False, risk="low")
 async def list_networks(...) -> str: ...
 ```
 
@@ -46,6 +46,27 @@ Judgment calls, recorded so they are not re-litigated:
 - **`backup_config` is a read.** It is a fan-out of GETs returned to the caller; it writes nothing to the controller. Taking a backup is exactly what you want to still be able to do in read-only mode.
 - **`get_console_health` and `get_console_firmware` are reads** even though the console path may POST a login. Authenticating is how the server reads UniFi OS at all, and `get_console_health` is the one tool that still answers when the Network application is down.
 - **Every `delete_*` tool mutates**, including its preview phase. Preview-then-confirm is an interlock against mistakes, not an access control. Outstanding previews are capped (50 per client, 500 in total); past the cap a new preview is refused until one is confirmed or expires, and none is evicted to make room.
+
+## Risk tiers
+
+`mutates` answers "does this change anything?". Every tool also declares how much harm a call can do, as one of four tiers:
+
+| Tier | Meaning | Examples |
+|---|---|---|
+| `low` | A read whose output is ordinary operating state. | `list_devices`, `get_site_health`, `list_firewall_policies` |
+| `medium` | A read whose output is itself sensitive (camera images, named people and their door access, the whole configuration), or a change that interrupts nothing and moves no security boundary. | `get_snapshot`, `list_access_events`, `backup_config`, `rename_device`, `trigger_speedtest`, `create_static_dhcp_lease` |
+| `high` | A change that interrupts a client, device or service, or moves a security boundary. | `block_client`, `restart_device`, `set_port_state`, `create_firewall_policy`, `create_port_forward`, `update_wlan` |
+| `critical` | Replaces configuration wholesale, removes a network, SSID, firewall rule or policy, or changes the WAN. | `restore_config`, `delete_vlan`, `delete_wlan`, `delete_firewall_policy`, `set_wan_ipv6`, `confirm_destructive_action` |
+
+The declaration is a required argument next to `mutates`:
+
+```python
+@audited("delete_vlan", mutates=True, risk="critical")
+```
+
+Leave it out, or misspell it, and the server refuses to start. CI checks every registered tool against its other classifications: a read is `low` or `medium`, a write is at least `medium`, a tool annotated destructive is at least `high`, and `confirm_destructive_action` is never below any action it can execute. Every tool's page in the [tool reference](/mcp-unifi/tools/) shows its tier, and the reference index lists them all.
+
+Today the tier is a label: no call is refused or prompted because of it. It is the input for the approval and per-client policy features on the roadmap. The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
 
 ## Secret handling
 

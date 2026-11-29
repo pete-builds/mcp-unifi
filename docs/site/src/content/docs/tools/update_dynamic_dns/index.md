@@ -6,6 +6,8 @@ draft: false
 
 # `update_dynamic_dns`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing Dynamic DNS config.
 
 Side effects:

@@ -6,6 +6,8 @@ draft: false
 
 # `list_threat_detections`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List what Threat Management (IDS/IPS) detected or blocked, newest first.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `update_static_dhcp_lease`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Convert or update an existing client to a fixed-IP reservation.
 
 Use this instead of ``create_static_dhcp_lease`` when the MAC already

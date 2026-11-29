@@ -6,6 +6,8 @@ draft: false
 
 # `restore_config`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Restore controller state from a ``backup_config`` envelope.
 
 Side effects:

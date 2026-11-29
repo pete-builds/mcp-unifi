@@ -6,6 +6,8 @@ draft: false
 
 # `get_device_stats`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report per-device stats for one UniFi device by MAC.
 
 Side effects: None (read-only).

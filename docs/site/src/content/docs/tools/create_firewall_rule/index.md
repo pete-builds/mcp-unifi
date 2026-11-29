@@ -6,6 +6,8 @@ draft: false
 
 # `create_firewall_rule`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a legacy-ruleset firewall rule on the controller.
 
 On Zone-Based Firewall sites (every site on UniFi Network 11) this tool

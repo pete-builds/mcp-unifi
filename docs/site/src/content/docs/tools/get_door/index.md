@@ -6,6 +6,8 @@ draft: false
 
 # `get_door`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch one door's full record by ID.
 
 Side effects: None (read-only).

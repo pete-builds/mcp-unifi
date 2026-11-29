@@ -6,6 +6,8 @@ draft: false
 
 # `list_port_forwards`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every port-forward (DNAT) rule on the controller.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `set_lan_ipv6`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set the IPv6 configuration of one LAN/VLAN network.
 
 Side effects:

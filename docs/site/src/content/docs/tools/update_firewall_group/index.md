@@ -6,6 +6,8 @@ draft: false
 
 # `update_firewall_group`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Rename a firewall group or replace its members (read-modify-write).
 
 Side effects:

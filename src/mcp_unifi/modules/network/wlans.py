@@ -35,7 +35,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_wlans", mutates=False)
+    @audited("list_wlans", mutates=False, risk="low")
     async def list_wlans(controller: str = "default") -> str:
         """List every WiFi SSID configured on the controller.
 
@@ -67,7 +67,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_ap_groups", mutates=False)
+    @audited("list_ap_groups", mutates=False, risk="low")
     async def list_ap_groups(controller: str = "default") -> str:
         """List access-point groups configured on the controller.
 
@@ -95,7 +95,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_wlan", mutates=True)
+    @audited("create_wlan", mutates=True, risk="high")
     async def create_wlan(
         name: BoundedName,
         passphrase: BoundedSecret,
@@ -196,7 +196,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_wlan", mutates=True)
+    @audited("update_wlan", mutates=True, risk="high")
     async def update_wlan(
         wlan_id: str,
         updates: dict[str, Any],
@@ -270,7 +270,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_wlan", mutates=True)
+    @audited("delete_wlan", mutates=True, risk="critical")
     async def delete_wlan(
         wlan_id: str,
         controller: str = "default",

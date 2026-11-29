@@ -6,6 +6,8 @@ draft: false
 
 # `get_client_sessions`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List recent client connection sessions over a time window.
 
 Side effects: None (read-only).

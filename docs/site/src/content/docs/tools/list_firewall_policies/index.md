@@ -6,6 +6,8 @@ draft: false
 
 # `list_firewall_policies`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every Zone-Based Firewall policy on the controller (v2 API).
 
 Side effects: None (read-only).

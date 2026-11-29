@@ -143,7 +143,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_guest_portal", mutates=False)
+    @audited("get_guest_portal", mutates=False, risk="low")
     async def get_guest_portal(controller: str = "default") -> str:
         """Show the guest captive-portal configuration for the site.
 
@@ -183,7 +183,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(redact(_project(record)))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_guest_portal", mutates=True)
+    @audited("set_guest_portal", mutates=True, risk="high")
     async def set_guest_portal(
         portal_enabled: bool | None = None,
         auth: str | None = None,

@@ -188,13 +188,13 @@ def test_conflicting_classification_is_rejected() -> None:
     """One tool name cannot carry two answers."""
     from mcp_unifi.modules._audit import ToolClassificationConflictError
 
-    @audited("write_gate_conflict_probe", mutates=False)
+    @audited("write_gate_conflict_probe", mutates=False, risk="low")
     async def probe() -> str:
         return "{}"
 
     with pytest.raises(ToolClassificationConflictError):
 
-        @audited("write_gate_conflict_probe", mutates=True)
+        @audited("write_gate_conflict_probe", mutates=True, risk="medium")
         async def probe_again() -> str:
             return "{}"
 

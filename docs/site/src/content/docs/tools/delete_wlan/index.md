@@ -6,6 +6,8 @@ draft: false
 
 # `delete_wlan`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a WiFi SSID.
 
 v0.7.0: this tool no longer deletes on its own. It returns a preview

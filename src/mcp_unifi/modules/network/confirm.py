@@ -56,7 +56,7 @@ def register(mcp: FastMCP, settings: Settings, _registry: ControllerRegistry) ->
     # that keyed on ``create_``/``update_``/``delete_``/``set_`` would leave it
     # callable — a "read-only" server that still executes a queued delete. It
     # runs the mutation; it is mutating.
-    @audited("confirm_destructive_action", mutates=True)
+    @audited("confirm_destructive_action", mutates=True, risk="critical")
     async def confirm_destructive_action(token: str) -> str:
         """Execute a queued destructive action by its preview token.
 

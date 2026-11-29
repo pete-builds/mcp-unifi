@@ -6,6 +6,8 @@ draft: false
 
 # `get_guest_portal`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show the guest captive-portal configuration for the site.
 
 The portal is a **site setting** (``guest_access``), not a property of

@@ -6,6 +6,8 @@ draft: false
 
 # `list_access_users`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every user enrolled in the Access system.
 
 Side effects: None (read-only).

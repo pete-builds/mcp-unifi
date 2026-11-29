@@ -6,6 +6,8 @@ draft: false
 
 # `confirm_destructive_action`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Execute a queued destructive action by its preview token.
 
 Side effects:

@@ -6,6 +6,8 @@ draft: false
 
 # `get_wan_ipv6`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show the current IPv6 configuration of the WAN uplink(s).
 
 Side effects: None (read-only). Call this before ``set_wan_ipv6`` to

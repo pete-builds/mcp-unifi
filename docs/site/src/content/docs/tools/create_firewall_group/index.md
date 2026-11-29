@@ -6,6 +6,8 @@ draft: false
 
 # `create_firewall_group`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a reusable firewall group of addresses, IPv6 addresses, or ports.
 
 Side effects:

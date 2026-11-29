@@ -6,6 +6,8 @@ draft: false
 
 # `create_dynamic_dns`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a Dynamic DNS update configuration.
 
 Side effects:

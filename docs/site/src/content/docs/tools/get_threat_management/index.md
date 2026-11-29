@@ -6,6 +6,8 @@ draft: false
 
 # `get_threat_management`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return current Threat Management (IDS/IPS) configuration.
 
 Side effects: None (read-only).

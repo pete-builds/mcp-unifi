@@ -6,6 +6,8 @@ draft: false
 
 # `create_port_profile`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a switch port profile.
 
 Side effects:

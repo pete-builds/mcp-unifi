@@ -122,7 +122,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_honeypots", mutates=False)
+    @audited("list_honeypots", mutates=False, risk="low")
     async def list_honeypots(controller: str = "default") -> str:
         """List configured honeypots and the global honeypot toggle.
 
@@ -156,7 +156,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_honeypot", mutates=True)
+    @audited("create_honeypot", mutates=True, risk="medium")
     async def create_honeypot(
         network_id: str,
         ip: str,
@@ -248,7 +248,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(_enrich(new_entry, networks))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_honeypot", mutates=True)
+    @audited("delete_honeypot", mutates=True, risk="high")
     async def delete_honeypot(
         id: str,
         controller: str = "default",

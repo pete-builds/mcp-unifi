@@ -28,7 +28,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_site_health", mutates=False)
+    @audited("get_site_health", mutates=False, risk="low")
     async def get_site_health(controller: str = "default") -> str:
         """Report per-subsystem health (wan, lan, wlan, www, vpn).
 
@@ -51,7 +51,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_wan_status", mutates=False)
+    @audited("get_wan_status", mutates=False, risk="low")
     async def get_wan_status(controller: str = "default") -> str:
         """Report current WAN status: link, ISP, public IP, throughput, latency.
 
@@ -75,7 +75,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_events", mutates=False)
+    @audited("list_events", mutates=False, risk="low")
     async def list_events(limit: int = 50, hours: int = 24, controller: str = "default") -> str:
         """List the controller's event log (connections, WAN changes, updates, admin activity).
 
@@ -119,7 +119,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_alarms", mutates=False)
+    @audited("list_alarms", mutates=False, risk="low")
     async def list_alarms(
         limit: int = 50,
         archived: bool = False,
@@ -167,7 +167,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_threat_detections", mutates=False)
+    @audited("list_threat_detections", mutates=False, risk="low")
     async def list_threat_detections(
         hours: int = 24,
         client: str = "",
@@ -224,7 +224,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # work on command, not merely that it cannot edit config — an agent that can
     # trigger speed tests in a loop is a denial-of-service on the uplink.
     # ``get_speedtest_results`` (read) still returns previously-run tests.
-    @audited("trigger_speedtest", mutates=True)
+    @audited("trigger_speedtest", mutates=True, risk="medium")
     async def trigger_speedtest(controller: str = "default") -> str:
         """Kick off a UniFi speed test on the WAN link.
 
@@ -247,7 +247,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_speedtest_results", mutates=False)
+    @audited("get_speedtest_results", mutates=False, risk="low")
     async def get_speedtest_results(limit: int = 10, controller: str = "default") -> str:
         """List recent speed-test results, newest first.
 
@@ -273,7 +273,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_top_talkers", mutates=False)
+    @audited("list_top_talkers", mutates=False, risk="low")
     async def list_top_talkers(limit: int = 10, controller: str = "default") -> str:
         """List the connected clients that have moved the most data.
 

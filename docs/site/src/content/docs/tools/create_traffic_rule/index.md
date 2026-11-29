@@ -6,6 +6,8 @@ draft: false
 
 # `create_traffic_rule`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a v2 traffic rule from a full rule object.
 
 Side effects:

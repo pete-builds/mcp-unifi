@@ -6,6 +6,8 @@ draft: false
 
 # `list_alarms`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List controller alarms: the critical system log, or archived legacy alarms.
 
 Side effects: None (read-only).

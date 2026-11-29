@@ -6,6 +6,8 @@ draft: false
 
 # `get_console_health`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Diagnose the gateway's two layers separately: UniFi OS and Network.
 
 Start here when anything UniFi-related is failing. Every other tool in

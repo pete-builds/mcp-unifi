@@ -6,6 +6,8 @@ draft: false
 
 # `list_credentials`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every credential enrolled in the Access controller.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `list_honeypots`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List configured honeypots and the global honeypot toggle.
 
 Side effects: None (read-only).

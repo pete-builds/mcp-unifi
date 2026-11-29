@@ -6,6 +6,8 @@ draft: false
 
 # `get_client_stats`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report per-client traffic, signal, and uptime for one client by MAC.
 
 Side effects: None (read-only).

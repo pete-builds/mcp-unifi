@@ -6,6 +6,8 @@ draft: false
 
 # `list_port_profiles`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List switch port profiles configured on the controller.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `list_dhcp_leases`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List static DHCP reservations on the controller.
 
 Side effects: None (read-only).

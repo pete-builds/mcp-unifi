@@ -6,6 +6,8 @@ draft: false
 
 # `toggle_traffic_route`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Enable or disable a traffic route without editing its other fields.
 
 Side effects:

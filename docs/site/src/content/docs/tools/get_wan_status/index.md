@@ -6,6 +6,8 @@ draft: false
 
 # `get_wan_status`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report current WAN status: link, ISP, public IP, throughput, latency.
 
 Side effects: None (read-only).

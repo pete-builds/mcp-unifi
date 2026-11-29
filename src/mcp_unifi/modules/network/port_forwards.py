@@ -50,7 +50,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_port_forwards", mutates=False)
+    @audited("list_port_forwards", mutates=False, risk="low")
     async def list_port_forwards(controller: str = "default") -> str:
         """List every port-forward (DNAT) rule on the controller.
 
@@ -73,7 +73,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_port_forward", mutates=True)
+    @audited("create_port_forward", mutates=True, risk="high")
     async def create_port_forward(
         name: BoundedName,
         fwd: str,
@@ -148,7 +148,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_port_forward", mutates=True)
+    @audited("update_port_forward", mutates=True, risk="high")
     async def update_port_forward(
         forward_id: str,
         updates: dict[str, Any],
@@ -226,7 +226,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_port_forward", mutates=True)
+    @audited("delete_port_forward", mutates=True, risk="high")
     async def delete_port_forward(
         forward_id: str,
         controller: str = "default",
