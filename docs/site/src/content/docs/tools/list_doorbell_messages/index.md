@@ -6,6 +6,8 @@ draft: false
 
 # `list_doorbell_messages`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List doorbell cameras (those with ``isDoorbell=True``).
 
 Side effects: None (read-only).

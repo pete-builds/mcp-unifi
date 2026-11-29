@@ -6,6 +6,8 @@ draft: false
 
 # `get_device_radios`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show per-radio RF settings for an access point.
 
 Side effects: None (read-only). Use this before any

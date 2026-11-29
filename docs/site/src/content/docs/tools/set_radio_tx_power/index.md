@@ -6,6 +6,8 @@ draft: false
 
 # `set_radio_tx_power`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set the transmit power mode of one radio on an access point.
 
 Side effects:

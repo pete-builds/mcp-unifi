@@ -6,6 +6,8 @@ draft: false
 
 # `diagnose_site`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Diagnose a whole site in one call: verdict, findings, and what to check next.
 
 Call this FIRST for "is my network healthy?" or "what is wrong?". It

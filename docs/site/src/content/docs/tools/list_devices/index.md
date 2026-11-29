@@ -6,6 +6,8 @@ draft: false
 
 # `list_devices`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every UniFi device adopted by this controller.
 
 Side effects: None (read-only).

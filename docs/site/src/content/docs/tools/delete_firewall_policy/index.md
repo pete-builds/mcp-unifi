@@ -6,6 +6,8 @@ draft: false
 
 # `delete_firewall_policy`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a Zone-Based Firewall policy you created.
 
 This tool does not delete on its own. It returns a preview envelope

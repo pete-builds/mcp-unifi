@@ -6,6 +6,8 @@ draft: false
 
 # `get_gateway_stats`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report gateway resource stats: CPU, memory, temperature, throughput.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `audit_expiring_credentials`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return credentials expiring within ``days_ahead`` days.
 
 Side effects: None (read-only).

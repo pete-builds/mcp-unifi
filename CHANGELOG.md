@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-11-29
+
+> **Errors you can trust, and an audit log you can check.** Every failure and
+> refusal now sets `isError: true`, and every audit record can be tied to the
+> change it belongs to and checked for edits.
+>
+> **Behaviour changes to check before upgrading:** clients whose MCP library
+> raises on `isError` (fastmcp's `Client.call_tool` does by default) will now
+> see an exception where they used to get a result carrying the error
+> envelope, and need `raise_on_error=False` to read it. The audit `schema`
+> field moves from `"1"` to `"2"`; existing logs are never rewritten. Details
+> under Changed.
+
+### Added
+
+- **Audit records can be followed and checked.** Every audit record now carries a unique `event_id` and an `operation_id`. A destructive preview and the `confirm_destructive_action` that executes it share one `operation_id`, so `jq 'select(.operation_id == "…")'` returns the whole change in order. Each record also carries `prev_hash` and `hash`, forming a SHA-256 chain, and the new `mcp-unifi-audit-verify` command checks it. Within one segment, an edited, removed, reordered or inserted record is detected, unless whoever changed the file also recomputed the hashes. Not detected: records removed from the end of a segment or the end of the file, a removed, duplicated or reordered whole segment or whole rotated file, a full rewrite. Exit codes: 0 verified, 1 break, 2 usage, 3 verified with warnings (needs a look; not a pass, not proof of tampering). ADR 0011 has the reasoning. (#272)
+
+### Changed
+
+- **Every tool failure and every refusal now sets `isError: true`.** Tool errors and read-only refusals used to return the `{"error": ..., "stub_mode": ...}` envelope with `isError: false`, so a client keying on `isError` read a failed call as a success. The response middleware now sets the flag for every envelope, for every client revision and response mode. Clients whose MCP library raises on `isError` (fastmcp's `Client.call_tool` does by default) will now see an exception where they used to get a result, and need `raise_on_error=False` to read the envelope. (#271)
+- **A per-client scope denial is now the standard error envelope**, `{"error": "Tool '<name>' is not available to this client.", "stub_mode": ...}`, instead of a plain-text error. The message is unchanged and still names nothing, and `denied_by: "scope"` is still recorded in the audit log only. (#271)
+- **Compact mode no longer summarises an error.** With `MCP_UNIFI_COMPACT_RESPONSES=true`, an error's text block is the full envelope. (#271)
+- Audit `schema` is now `"2"` (about 280 bytes more per record). Existing logs are never rewritten: the first record after an upgrade starts a new chain segment marked `chain_start: "after_unchained"`, and older records verify as "unchained". Replay reads both. (#272)
+- `mcp-unifi-replay --real` marks its records as replays before they are hashed, instead of rewriting `client_id` on the way to the sink. (#272)
+
 ## [0.31.0] - 2026-11-28
 
 > **UniFi Network 11.** Network 11.0.97 moved every site to the Zone-Based

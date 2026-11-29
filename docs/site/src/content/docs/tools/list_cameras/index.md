@@ -6,6 +6,8 @@ draft: false
 
 # `list_cameras`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every camera bonded to the Protect controller.
 
 Side effects: None (read-only).

@@ -921,7 +921,7 @@ async def test_a_cancelled_call_keeps_its_operation_id() -> None:
     set_audit_log(AuditLog(sink=_Sink()))
     started = asyncio.Event()
 
-    @audited("synthetic_cancelled_confirm", mutates=True)
+    @audited("synthetic_cancelled_confirm", mutates=True, risk="medium")
     async def synthetic_cancelled_confirm() -> str:
         continue_operation("op-from-the-preview")
         started.set()

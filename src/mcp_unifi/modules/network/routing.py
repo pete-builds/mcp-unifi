@@ -74,7 +74,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_routes", mutates=False)
+    @audited("list_routes", mutates=False, risk="low")
     async def list_routes(controller: str = "default") -> str:
         """List user-defined static (next-hop) routes on the controller.
 
@@ -100,7 +100,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_route_details", mutates=False)
+    @audited("get_route_details", mutates=False, risk="low")
     async def get_route_details(route_id: str, controller: str = "default") -> str:
         """Show one static route's full record by ``_id``.
 
@@ -128,7 +128,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(target)
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_route", mutates=True)
+    @audited("create_route", mutates=True, risk="high")
     async def create_route(
         name: BoundedName,
         destination: str,
@@ -204,7 +204,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_route", mutates=True)
+    @audited("update_route", mutates=True, risk="high")
     async def update_route(
         route_id: str,
         updates: dict[str, Any],
@@ -262,7 +262,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_route", mutates=True)
+    @audited("delete_route", mutates=True, risk="high")
     async def delete_route(
         route_id: str,
         controller: str = "default",

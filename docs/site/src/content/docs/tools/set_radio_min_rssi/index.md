@@ -6,6 +6,8 @@ draft: false
 
 # `set_radio_min_rssi`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Enable, tune, or disable minimum RSSI on one radio of an AP.
 
 Side effects:

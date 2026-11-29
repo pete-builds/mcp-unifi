@@ -6,6 +6,8 @@ draft: false
 
 # `set_teleport_enabled`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Toggle the Teleport VPN listener.
 
 Side effects:

@@ -57,6 +57,22 @@ def test_collect_tools_succeeds() -> None:
         assert "input_schema" in tool
 
 
+def test_manifest_carries_each_tools_declared_risk_tier() -> None:
+    """The generated ``risk`` field is the decorator's value, not a guess (ADR 0012)."""
+    from mcp_unifi.modules._audit import risk_of
+
+    tools = asyncio.run(generate_tool_manifest._collect_tools())
+    wrong = sorted(t["name"] for t in tools if t["risk"] != risk_of(t["name"]))
+    assert wrong == []
+    by_name = {t["name"]: t["risk"] for t in tools}
+    assert by_name["delete_vlan"] == "critical"
+    assert by_name["list_devices"] == "low"
+    page = generate_tool_manifest._render_tool_page(
+        next(t for t in tools if t["name"] == "delete_vlan")
+    )
+    assert "**Risk tier:** `critical`" in page
+
+
 def test_collect_tools_sorted_by_name() -> None:
     """Output ordering is the sole driver of file-write ordering, so verify it."""
     tools = asyncio.run(generate_tool_manifest._collect_tools())

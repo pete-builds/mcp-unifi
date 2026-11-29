@@ -59,7 +59,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_traffic_rules", mutates=False)
+    @audited("list_traffic_rules", mutates=False, risk="low")
     async def list_traffic_rules(controller: str = "default") -> str:
         """List v2 traffic rules (app/domain/IP-based allow & block policies).
 
@@ -83,7 +83,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_traffic_rule_details", mutates=False)
+    @audited("get_traffic_rule_details", mutates=False, risk="low")
     async def get_traffic_rule_details(rule_id: str, controller: str = "default") -> str:
         """Show one traffic rule's full record by ``_id``.
 
@@ -111,7 +111,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(target)
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_traffic_rule", mutates=True)
+    @audited("create_traffic_rule", mutates=True, risk="high")
     async def create_traffic_rule(
         rule: dict[str, Any],
         controller: str = "default",
@@ -166,7 +166,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_traffic_rule", mutates=True)
+    @audited("update_traffic_rule", mutates=True, risk="high")
     async def update_traffic_rule(
         rule_id: str,
         updates: dict[str, Any],
@@ -223,7 +223,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("toggle_traffic_rule", mutates=True)
+    @audited("toggle_traffic_rule", mutates=True, risk="high")
     async def toggle_traffic_rule(
         rule_id: str,
         enabled: bool,
@@ -289,7 +289,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_traffic_routes", mutates=False)
+    @audited("list_traffic_routes", mutates=False, risk="low")
     async def list_traffic_routes(controller: str = "default") -> str:
         """List v2 traffic routes (policy-based routing, e.g. VPN-client routes).
 
@@ -314,7 +314,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_traffic_route_details", mutates=False)
+    @audited("get_traffic_route_details", mutates=False, risk="low")
     async def get_traffic_route_details(route_id: str, controller: str = "default") -> str:
         """Show one traffic route's full record by ``_id``.
 
@@ -342,7 +342,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(target)
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_traffic_route", mutates=True)
+    @audited("update_traffic_route", mutates=True, risk="high")
     async def update_traffic_route(
         route_id: str,
         updates: dict[str, Any] | None = None,
@@ -412,7 +412,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("toggle_traffic_route", mutates=True)
+    @audited("toggle_traffic_route", mutates=True, risk="high")
     async def toggle_traffic_route(
         route_id: str,
         enabled: bool,

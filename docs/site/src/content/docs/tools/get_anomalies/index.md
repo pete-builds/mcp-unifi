@@ -6,6 +6,8 @@ draft: false
 
 # `get_anomalies`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List client-impacting anomalies the controller has detected.
 
 Side effects: None (read-only).

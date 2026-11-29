@@ -793,7 +793,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # the controller (this is NOT the UniFi OS ".unf backup file" endpoint,
     # which would create a file on the console). Taking a backup is exactly
     # what an operator wants to still be able to do in read-only mode.
-    @audited("backup_config", mutates=False)
+    @audited("backup_config", mutates=False, risk="medium")
     async def backup_config(controller: str = "default") -> str:
         """Snapshot every persistent resource on the controller into one envelope.
 
@@ -884,7 +884,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_round_trip_json(envelope)
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("restore_config", mutates=True)
+    @audited("restore_config", mutates=True, risk="critical")
     async def restore_config(
         backup_json: BoundedJson,
         controller: str = "default",

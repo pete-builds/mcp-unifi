@@ -6,6 +6,8 @@ draft: false
 
 # `create_port_forward`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a port-forward (DNAT) rule on the WAN.
 
 Side effects:

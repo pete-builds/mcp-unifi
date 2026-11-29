@@ -6,6 +6,8 @@ draft: false
 
 # `get_event_thumbnail`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch the JPEG thumbnail for a Protect event, base64-encoded.
 
 Side effects: None (read-only).

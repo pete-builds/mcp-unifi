@@ -6,6 +6,8 @@ draft: false
 
 # `create_guest_network`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Provision an isolated guest network end-to-end: VLAN + guest SSID + drop rule.
 
 Side effects:

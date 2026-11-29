@@ -6,6 +6,8 @@ draft: false
 
 # `delete_honeypot`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a honeypot entry.
 
 v0.7.0 destructive pattern: this tool does not delete on its own.

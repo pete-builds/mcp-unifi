@@ -6,6 +6,8 @@ draft: false
 
 # `list_top_talkers`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List the connected clients that have moved the most data.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `rename_device`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Rename an adopted UniFi device (AP, switch, or gateway).
 
 Side effects:

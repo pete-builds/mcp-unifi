@@ -6,6 +6,8 @@ draft: false
 
 # `get_snapshot`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch a current JPEG snapshot from a camera, base64-encoded.
 
 Side effects: None (read-only).

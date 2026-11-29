@@ -6,6 +6,8 @@ draft: false
 
 # `list_ap_groups`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List access-point groups configured on the controller.
 
 Side effects: None (read-only).

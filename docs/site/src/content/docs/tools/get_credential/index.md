@@ -6,6 +6,8 @@ draft: false
 
 # `get_credential`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch one credential's full record by ID.
 
 Side effects: None (read-only).

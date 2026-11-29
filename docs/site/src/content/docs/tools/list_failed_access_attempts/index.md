@@ -6,6 +6,8 @@ draft: false
 
 # `list_failed_access_attempts`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return only ``result == "denied"`` events within the window.
 
 Side effects: None (read-only).

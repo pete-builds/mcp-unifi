@@ -170,7 +170,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_clients", mutates=False)
+    @audited("list_clients", mutates=False, risk="low")
     async def list_clients(controller: str = "default") -> str:
         """List currently active wireless and wired clients.
 
@@ -194,7 +194,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("block_client", mutates=True)
+    @audited("block_client", mutates=True, risk="high")
     async def block_client(
         mac: str,
         controller: str = "default",
@@ -240,7 +240,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("unblock_client", mutates=True)
+    @audited("unblock_client", mutates=True, risk="high")
     async def unblock_client(
         mac: str,
         controller: str = "default",
@@ -287,7 +287,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=DESTRUCTIVE)
     # Classified mutating: nothing is persisted, but it deauths a live client off
     # the network. Transient effects on someone's connectivity are still effects.
-    @audited("reconnect_client", mutates=True)
+    @audited("reconnect_client", mutates=True, risk="high")
     async def reconnect_client(
         mac: str,
         controller: str = "default",
@@ -334,7 +334,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_clients", mutates=True)
+    @audited("update_clients", mutates=True, risk="medium")
     async def update_clients(
         updates: Annotated[list[ClientUpdate], Field(min_length=1, max_length=MAX_CLIENT_UPDATES)],
         controller: str = "default",

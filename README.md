@@ -12,7 +12,7 @@
 
 ## Install in Claude
 
-Paste this into Claude Desktop's config file, put in your gateway's address and API key, then fully quit and reopen Claude Desktop. It runs the v0.31.0 release through `uvx` (install [uv](https://docs.astral.sh/uv/) first), reads your own network, and cannot change anything on it.
+Paste this into Claude Desktop's config file, put in your gateway's address and API key, then fully quit and reopen Claude Desktop. It runs the v0.32.0 release through `uvx` (install [uv](https://docs.astral.sh/uv/) first), reads your own network, and cannot change anything on it.
 
 ```json
 {
@@ -21,7 +21,7 @@ Paste this into Claude Desktop's config file, put in your gateway's address and 
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/pete-builds/mcp-unifi@v0.31.0",
+        "git+https://github.com/pete-builds/mcp-unifi@v0.32.0",
         "mcp-unifi"
       ],
       "env": {
@@ -50,7 +50,7 @@ claude mcp add --transport stdio --scope user unifi \
   --env MCP_UNIFI_READONLY=true \
   --env UNIFI_HOST=192.168.1.1 \
   --env UNIFI_API_KEY=<your-local-api-key> \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.31.0 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.32.0 mcp-unifi
 ```
 
 **What has been tested where.** The `uvx` route: tested on macOS (Apple silicon) in stub mode. Windows: not tested yet. The one-click `.dxt` bundle on the releases page: built on Linux, and it fails at startup on macOS (and, for the same reason, cannot work on Windows). It is built for Linux x86_64 only, where Claude Desktop is in beta, and it has not been tried there. Details under [Install](#install).
@@ -118,7 +118,8 @@ Full guides for each install path live in the [docs site](https://pete-builds.gi
 
 ## Design
 
-- **Read-only mode.** `MCP_UNIFI_READONLY=true` makes the server structurally unable to change anything: mutating tools are hidden from `tools/list` *and* refused on `tools/call`, so naming a hidden tool gets a normal error envelope instead of a write. Classification is declared per tool at registration (`@audited("list_networks", mutates=False)`), never inferred from tool names — twelve mutating tools, `confirm_destructive_action` among them, carry no `create_`/`update_`/`delete_`/`set_` prefix. Registration fails if a tool has not declared a classification, so a new tool cannot default into being callable. Defense in depth on top of a read-only UniFi API key, not a replacement for it.
+- **Read-only mode.** `MCP_UNIFI_READONLY=true` makes the server structurally unable to change anything: mutating tools are hidden from `tools/list` *and* refused on `tools/call`, so naming a hidden tool gets a normal error envelope instead of a write. Classification is declared per tool at registration (`@audited("list_networks", mutates=False, risk="low")`), never inferred from tool names — twelve mutating tools, `confirm_destructive_action` among them, carry no `create_`/`update_`/`delete_`/`set_` prefix. Registration fails if a tool has not declared a classification, so a new tool cannot default into being callable. Defense in depth on top of a read-only UniFi API key, not a replacement for it.
+- **Risk tiers.** Every tool also declares `risk=` as `low`, `medium`, `high` or `critical`, and the server refuses to start if one is missing or misspelt. CI checks that reads stay at `low` or `medium`, writes are at least `medium`, and anything annotated destructive is at least `high`. Each tool's page in the reference shows its tier; the rubric is [ADR 0012](docs/decisions/0012-every-tool-declares-a-risk-tier.md). The tier is a label today: it is the base for approval prompts and per-client policy, not an enforcement point yet.
 - **Safety primitives.** Every destructive tool accepts `dry_run=True` and returns the predicted change set without writing. Composite tools (`create_iot_network`, `create_guest_network`, `provision_homelab_service`, `provision_camera`) capture pre-state and roll back applied steps on partial failure. Every tool call lands in a JSONL audit log with secrets scrubbed; the included `mcp-unifi-replay` CLI can re-issue a log against a fresh controller. A destructive preview and the confirm that executes it share one `operation_id`, and each record carries the hash of the one before it. Within one segment, `mcp-unifi-audit-verify` detects an edited, removed, reordered or inserted record, unless whoever changed the file also recomputed the hashes. It does not detect records removed from the end of a segment or the end of the file, a removed, duplicated or reordered whole segment or whole rotated file, or a full rewrite ([ADR 0011](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0011-audit-records-are-correlated-and-hash-chained.md)).
 - **Single image, multi-controller.** One container runs Network, Protect, and Access together. The same process manages multiple UniFi sites in parallel via the `controller` parameter and a YAML controllers file (`MCP_UNIFI_CONTROLLERS_FILE`). No need to run a separate process per controller.
 - **API-key-first auth.** Uses the local API key from Settings → Control Plane → Integrations against the `/proxy/network/api` endpoint. No username/password storage, no cloud account, no Site Manager dependency.

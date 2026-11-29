@@ -6,6 +6,8 @@ draft: false
 
 # `get_console_firmware`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show UniFi OS firmware and available-update state.
 
 Requires a **console session**, not the Network API key: UniFi OS's own

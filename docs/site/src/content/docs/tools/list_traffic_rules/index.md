@@ -6,6 +6,8 @@ draft: false
 
 # `list_traffic_rules`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List v2 traffic rules (app/domain/IP-based allow & block policies).
 
 Side effects: None (read-only).

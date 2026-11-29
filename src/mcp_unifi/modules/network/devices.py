@@ -181,7 +181,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_devices", mutates=False)
+    @audited("list_devices", mutates=False, risk="low")
     async def list_devices(controller: str = "default", compact: bool = False) -> str:
         """List every UniFi device adopted by this controller.
 
@@ -223,7 +223,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("restart_device", mutates=True)
+    @audited("restart_device", mutates=True, risk="high")
     async def restart_device(
         mac: str,
         controller: str = "default",
@@ -280,7 +280,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # physically starts flashing and stays that way until something turns it off.
     # A control that let an agent change what the hardware is doing in the room
     # while calling itself read-only would be misnamed.
-    @audited("locate_device", mutates=True)
+    @audited("locate_device", mutates=True, risk="medium")
     async def locate_device(
         mac: str,
         on: bool = True,
@@ -333,7 +333,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_port_state", mutates=True)
+    @audited("set_port_state", mutates=True, risk="high")
     async def set_port_state(
         device_mac: str,
         port_idx: int,
@@ -418,7 +418,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_device_radios", mutates=False)
+    @audited("get_device_radios", mutates=False, risk="low")
     async def get_device_radios(device_mac: str, controller: str = "default") -> str:
         """Show per-radio RF settings for an access point.
 
@@ -538,7 +538,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_radio_tx_power", mutates=True)
+    @audited("set_radio_tx_power", mutates=True, risk="high")
     async def set_radio_tx_power(
         device_mac: str,
         band: str,
@@ -591,7 +591,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_radio_min_rssi", mutates=True)
+    @audited("set_radio_min_rssi", mutates=True, risk="high")
     async def set_radio_min_rssi(
         device_mac: str,
         band: str,
@@ -642,7 +642,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_radio_channel", mutates=True)
+    @audited("set_radio_channel", mutates=True, risk="high")
     async def set_radio_channel(
         device_mac: str,
         band: str,
@@ -724,7 +724,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # traffic impact) but it is still a persisted PUT to the controller's
     # device record, and it is the identifier every other tool's output and
     # every dashboard reads back. Cosmetic writes are still writes.
-    @audited("rename_device", mutates=True)
+    @audited("rename_device", mutates=True, risk="medium")
     async def rename_device(
         device_mac: str,
         name: BoundedName,

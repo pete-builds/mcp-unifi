@@ -6,6 +6,8 @@ draft: false
 
 # `update_firewall_rule`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing firewall rule.
 
 On Zone-Based Firewall sites (every site on UniFi Network 11) this tool

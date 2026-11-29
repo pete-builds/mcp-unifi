@@ -6,6 +6,8 @@ draft: false
 
 # `get_system_info`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report controller/system info: version, uptime, device type.
 
 Side effects: None (read-only).

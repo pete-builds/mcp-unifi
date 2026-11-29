@@ -6,6 +6,8 @@ draft: false
 
 # `get_network_details`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show one network's full record, grouped into readable sections.
 
 Side effects: None (read-only). This is the deep view that complements

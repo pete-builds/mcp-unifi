@@ -6,6 +6,8 @@ draft: false
 
 # `get_recent_access_events`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return the most recent N events across every door.
 
 Side effects: None (read-only).

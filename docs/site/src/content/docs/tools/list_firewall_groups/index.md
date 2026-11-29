@@ -6,6 +6,8 @@ draft: false
 
 # `list_firewall_groups`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List reusable firewall groups (address, IPv6-address, and port groups).
 
 Side effects: None (read-only).

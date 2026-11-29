@@ -118,7 +118,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_doors", mutates=False)
+    @audited("list_doors", mutates=False, risk="low")
     async def list_doors(controller: str = "default") -> str:
         """List every door bonded to the Access controller.
 
@@ -142,7 +142,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_door", mutates=False)
+    @audited("get_door", mutates=False, risk="low")
     async def get_door(door_id: str, controller: str = "default") -> str:
         """Fetch one door's full record by ID.
 
@@ -169,7 +169,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_door_groups", mutates=False)
+    @audited("list_door_groups", mutates=False, risk="low")
     async def list_door_groups(controller: str = "default") -> str:
         """List every door group defined on the controller.
 
@@ -195,7 +195,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_access_policies", mutates=False)
+    @audited("list_access_policies", mutates=False, risk="low")
     async def list_access_policies(controller: str = "default") -> str:
         """List every access policy on the controller.
 
@@ -219,7 +219,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_access_policy", mutates=False)
+    @audited("get_access_policy", mutates=False, risk="low")
     async def get_access_policy(policy_id: str, controller: str = "default") -> str:
         """Fetch one access policy's full record by ID.
 
@@ -250,7 +250,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_credentials", mutates=False)
+    @audited("list_credentials", mutates=False, risk="medium")
     async def list_credentials(controller: str = "default") -> str:
         """List every credential enrolled in the Access controller.
 
@@ -277,7 +277,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_credential", mutates=False)
+    @audited("get_credential", mutates=False, risk="medium")
     async def get_credential(credential_id: str, controller: str = "default") -> str:
         """Fetch one credential's full record by ID.
 
@@ -304,7 +304,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("audit_expiring_credentials", mutates=False)
+    @audited("audit_expiring_credentials", mutates=False, risk="medium")
     async def audit_expiring_credentials(
         days_ahead: int = 30,
         credential_type: str = "",
@@ -403,7 +403,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_visitors", mutates=False)
+    @audited("list_visitors", mutates=False, risk="medium")
     async def list_visitors(controller: str = "default") -> str:
         """List every visitor pass on the controller (active and expired).
 
@@ -431,7 +431,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_visitor", mutates=False)
+    @audited("get_visitor", mutates=False, risk="medium")
     async def get_visitor(visitor_id: str, controller: str = "default") -> str:
         """Fetch one visitor pass's full record by ID.
 
@@ -461,7 +461,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_access_events", mutates=False)
+    @audited("list_access_events", mutates=False, risk="medium")
     async def list_access_events(
         hours_back: int = 24,
         result: str = "",
@@ -504,7 +504,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_recent_access_events", mutates=False)
+    @audited("get_recent_access_events", mutates=False, risk="medium")
     async def get_recent_access_events(
         limit: int = 20,
         controller: str = "default",
@@ -534,7 +534,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("summarize_access_activity", mutates=False)
+    @audited("summarize_access_activity", mutates=False, risk="medium")
     async def summarize_access_activity(
         hours_back: int = 24,
         controller: str = "default",
@@ -624,7 +624,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(summary)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_failed_access_attempts", mutates=False)
+    @audited("list_failed_access_attempts", mutates=False, risk="medium")
     async def list_failed_access_attempts(
         hours_back: int = 24,
         door_id: str = "",
@@ -666,7 +666,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_access_devices", mutates=False)
+    @audited("list_access_devices", mutates=False, risk="low")
     async def list_access_devices(controller: str = "default") -> str:
         """List hubs, readers, relays, and intercoms bonded to the controller.
 
@@ -690,7 +690,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_access_device", mutates=False)
+    @audited("get_access_device", mutates=False, risk="low")
     async def get_access_device(device_id: str, controller: str = "default") -> str:
         """Fetch one Access device's full record by ID.
 
@@ -721,7 +721,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_access_system_info", mutates=False)
+    @audited("get_access_system_info", mutates=False, risk="low")
     async def get_access_system_info(controller: str = "default") -> str:
         """Return controller version, license tier, and capacity.
 
@@ -745,7 +745,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_access_users", mutates=False)
+    @audited("list_access_users", mutates=False, risk="medium")
     async def list_access_users(controller: str = "default") -> str:
         """List every user enrolled in the Access system.
 

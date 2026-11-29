@@ -6,6 +6,8 @@ draft: false
 
 # `list_traffic_routes`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List v2 traffic routes (policy-based routing, e.g. VPN-client routes).
 
 Side effects: None (read-only).

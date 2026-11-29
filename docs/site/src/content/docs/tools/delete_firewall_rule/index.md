@@ -6,6 +6,8 @@ draft: false
 
 # `delete_firewall_rule`
 
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a firewall rule.
 
 On Zone-Based Firewall sites (every site on UniFi Network 11) this tool

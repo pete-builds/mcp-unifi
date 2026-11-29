@@ -6,6 +6,8 @@ draft: false
 
 # `list_dynamic_dns`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List Dynamic DNS update configurations on the controller.
 
 Side effects: None (read-only).

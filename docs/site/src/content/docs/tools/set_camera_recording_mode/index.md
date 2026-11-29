@@ -6,6 +6,8 @@ draft: false
 
 # `set_camera_recording_mode`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set a camera's recording mode (``always``, ``motion``, or ``never``).
 
 Side effects:

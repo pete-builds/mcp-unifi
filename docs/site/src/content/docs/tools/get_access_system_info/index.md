@@ -6,6 +6,8 @@ draft: false
 
 # `get_access_system_info`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return controller version, license tier, and capacity.
 
 Side effects: None (read-only).

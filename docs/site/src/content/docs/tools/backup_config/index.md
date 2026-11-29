@@ -6,6 +6,8 @@ draft: false
 
 # `backup_config`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Snapshot every persistent resource on the controller into one envelope.
 
 Side effects: None (read-only).

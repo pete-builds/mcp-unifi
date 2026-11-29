@@ -6,6 +6,8 @@ draft: false
 
 # `update_content_filter`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing content-filtering profile (read-modify-write).
 
 Side effects:

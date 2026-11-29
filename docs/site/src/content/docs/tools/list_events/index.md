@@ -6,6 +6,8 @@ draft: false
 
 # `list_events`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List the controller's event log (connections, WAN changes, updates, admin activity).
 
 Side effects: None (read-only).
