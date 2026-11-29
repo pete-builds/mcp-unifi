@@ -6,7 +6,7 @@ draft: false
 
 # `create_static_dhcp_lease`
 
-**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
 
 Reserve a fixed IP for a client by MAC.
 

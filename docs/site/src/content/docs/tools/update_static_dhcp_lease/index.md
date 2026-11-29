@@ -6,7 +6,7 @@ draft: false
 
 # `update_static_dhcp_lease`
 
-**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
 
 Convert or update an existing client to a fixed-IP reservation.
 

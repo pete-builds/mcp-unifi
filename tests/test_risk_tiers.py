@@ -13,9 +13,11 @@ their own tests:
 
 A tool that breaks either rule is a disagreement between two declarations,
 which is mechanically findable, and the test names it. Placements the rules
-cannot reach (which reads are ``medium``, which writes are ``critical``) are
-pinned below so changing one is a visible diff, and the full table is in the
-generated tool manifest, which CI already holds in sync.
+cannot reach are pinned as three exact sets: the critical tools, the medium
+reads and the medium writes. With rules 1 and 2 those sets fix every tier:
+a read outside the medium reads can only be ``low``, and a write outside the
+medium writes and the critical set can only be ``high``. So no tool can move
+without a test changing, regenerated docs or not.
 
 The rules read the live registration of all three modules, never a hand list,
 so a tool added later is checked the day it is added.
@@ -135,31 +137,70 @@ async def test_a_destructive_hint_is_at_least_high() -> None:
     assert wrong == []
 
 
+#: Names that reach the pending-actions registry. Outside ``_pending.py`` each
+#: may appear only in the exact shapes ``_queued_actions`` understands.
+_REGISTRY_NAMES = frozenset({"get_pending_actions", "PendingActionsRegistry", "_REGISTRY"})
+
+
 def _queued_actions() -> set[str]:
     """Every ``action=`` a tool hands to ``get_pending_actions().put(...)``.
 
     Read from source, because a pending action only exists at runtime after
     a preview call. These are the actions ``confirm_destructive_action`` can
     execute.
+
+    The scan fails rather than miss a queue call written another way: outside
+    ``_pending.py`` the registry may only be imported by its own name (no
+    ``as``, no module import of ``_pending``) and used as
+    ``get_pending_actions().put(action=<literal>, ...)`` or
+    ``get_pending_actions().claim(...)``. An alias, a stored registry, or a
+    computed action name is an error naming the file and line.
     """
     actions: set[str] = set()
+    problems: list[str] = []
     for path in SRC_MODULES.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "put"
-                and isinstance(node.func.value, ast.Call)
-                and getattr(node.func.value.func, "id", None) == "get_pending_actions"
-            ):
-                continue
-            for kw in node.keywords:
-                if kw.arg == "action":
-                    assert isinstance(kw.value, ast.Constant), (
-                        f"{path.name}: pending action name is not a literal, "
-                        "so this test cannot check its tier"
-                    )
-                    actions.add(str(kw.value.value))
+        if path.name == "_pending.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        where = f"{path.relative_to(SRC_MODULES)}"
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                problems.extend(
+                    f"{where}:{node.lineno}: imports {a.name}"
+                    for a in node.names
+                    if a.name.endswith("_pending")
+                )
+            elif isinstance(node, ast.ImportFrom):
+                for a in node.names:
+                    if a.name == "_pending" or (a.name in _REGISTRY_NAMES and a.asname):
+                        problems.append(f"{where}:{node.lineno}: imports {a.name} as {a.asname}")
+            elif isinstance(node, ast.Name | ast.Attribute):
+                name = node.id if isinstance(node, ast.Name) else node.attr
+                if name not in _REGISTRY_NAMES:
+                    continue
+                call = parents.get(node)
+                use = parents.get(call) if isinstance(call, ast.Call) else None
+                if not (
+                    name == "get_pending_actions"
+                    and isinstance(call, ast.Call)
+                    and call.func is node
+                    and isinstance(use, ast.Attribute)
+                    and use.attr in {"put", "claim"}
+                    and isinstance(parents.get(use), ast.Call)
+                ):
+                    problems.append(f"{where}:{node.lineno}: {name} used outside the known shapes")
+                    continue
+                if use.attr != "put":
+                    continue
+                action = [kw.value for kw in parents[use].keywords if kw.arg == "action"]  # type: ignore[attr-defined]
+                if len(action) != 1 or not isinstance(action[0], ast.Constant):
+                    problems.append(f"{where}:{node.lineno}: put() without a literal action=")
+                else:
+                    actions.add(str(action[0].value))
+    assert problems == [], "pending-action queue calls this scan cannot read:\n" + "\n".join(
+        problems
+    )
     return actions
 
 
@@ -195,6 +236,10 @@ EXPECTED_CRITICAL = frozenset(
         "delete_wlan",
         "restore_config",
         "set_wan_ipv6",
+        # Patches any network id, the WAN networkconf included: disabling or
+        # readdressing the WAN is "changes the WAN". Can drop to high once
+        # update_vlan refuses purpose == "wan".
+        "update_vlan",
     }
 )
 
@@ -219,6 +264,20 @@ EXPECTED_MEDIUM_READS = frozenset(
 )
 
 
+#: ADR 0012: writes that interrupt nothing, move no boundary, and cannot take
+#: an address or a name something else is using.
+EXPECTED_MEDIUM_WRITES = frozenset(
+    {
+        "create_firewall_group",
+        "create_port_profile",
+        "locate_device",
+        "rename_device",
+        "trigger_speedtest",
+        "update_clients",
+    }
+)
+
+
 async def test_the_critical_set_is_exactly_the_adr_list() -> None:
     tools = await _tools()
     assert {n for n in tools if risk_of(n) == "critical"} == EXPECTED_CRITICAL
@@ -232,6 +291,15 @@ async def test_the_medium_reads_are_exactly_the_adr_list() -> None:
     assert medium_reads == EXPECTED_MEDIUM_READS
 
 
+async def test_the_medium_writes_are_exactly_the_adr_list() -> None:
+    """Every other write is high or critical, so lowering one to medium goes red here."""
+    tools = await _tools()
+    medium_writes = {
+        n for n, t in tools.items() if MUTATING_TAG in t.tags and risk_of(n) == "medium"
+    }
+    assert medium_writes == EXPECTED_MEDIUM_WRITES
+
+
 @pytest.mark.parametrize(
     ("tool", "tier"),
     [
@@ -239,16 +307,24 @@ async def test_the_medium_reads_are_exactly_the_adr_list() -> None:
         ("trigger_speedtest", "medium"),
         ("locate_device", "medium"),
         ("rename_device", "medium"),
-        # Forced up to high by destructiveHint; ADR 0012 names both.
-        ("delete_static_dhcp_lease", "high"),
+        # Forced up to high by destructiveHint; ADR 0012 names it.
         ("delete_honeypot", "high"),
+        # Can take an address or a LAN name a live host is using.
+        ("create_static_dhcp_lease", "high"),
+        ("update_static_dhcp_lease", "high"),
+        ("delete_static_dhcp_lease", "high"),
+        ("create_honeypot", "high"),
+        # service="custom" reports the WAN address to any host and can
+        # repoint a hostname already in use.
+        ("create_dynamic_dns", "high"),
         # The controller refuses to delete a group still in use, so removing
         # one cannot change what traffic is allowed.
         ("delete_firewall_group", "high"),
         # Can strand a remote operator; kept at high, ADR 0012 says why.
         ("set_teleport_enabled", "high"),
         ("update_wlan", "high"),
-        ("update_vlan", "high"),
+        # Reaches the WAN networkconf.
+        ("update_vlan", "critical"),
     ],
 )
 async def test_judgment_calls_are_pinned(tool: str, tier: str) -> None:

@@ -115,7 +115,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_static_dhcp_lease", mutates=True, risk="medium")
+    @audited("create_static_dhcp_lease", mutates=True, risk="high")
     async def create_static_dhcp_lease(
         mac: str,
         ip: str,
@@ -221,7 +221,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_static_dhcp_lease", mutates=True, risk="medium")
+    @audited("update_static_dhcp_lease", mutates=True, risk="high")
     async def update_static_dhcp_lease(
         mac: str,
         fixed_ip: str,

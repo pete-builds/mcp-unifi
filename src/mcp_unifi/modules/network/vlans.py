@@ -293,7 +293,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_vlan", mutates=True, risk="high")
+    @audited("update_vlan", mutates=True, risk="critical")
     async def update_vlan(
         network_id: str,
         updates: dict[str, Any],

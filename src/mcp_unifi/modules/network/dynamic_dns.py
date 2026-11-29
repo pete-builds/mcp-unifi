@@ -111,7 +111,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(redact(target))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_dynamic_dns", mutates=True, risk="medium")
+    @audited("create_dynamic_dns", mutates=True, risk="high")
     async def create_dynamic_dns(
         service: str,
         host_name: BoundedHostname,

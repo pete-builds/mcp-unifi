@@ -54,9 +54,9 @@ Judgment calls, recorded so they are not re-litigated:
 | Tier | Meaning | Examples |
 |---|---|---|
 | `low` | A read whose output is ordinary operating state. | `list_devices`, `get_site_health`, `list_firewall_policies` |
-| `medium` | A read whose output is itself sensitive (camera images, named people and their door access, the whole configuration), or a change that interrupts nothing and moves no security boundary. | `get_snapshot`, `list_access_events`, `backup_config`, `rename_device`, `trigger_speedtest`, `create_static_dhcp_lease` |
+| `medium` | A read whose output is itself sensitive (camera images, named people and their door access, the whole configuration), or a change that interrupts nothing, moves no security boundary, and cannot take an address or name another host uses. | `get_snapshot`, `list_access_events`, `backup_config`, `rename_device`, `trigger_speedtest`, `create_firewall_group` |
 | `high` | A change that interrupts a client, device or service, or moves a security boundary. | `block_client`, `restart_device`, `set_port_state`, `create_firewall_policy`, `create_port_forward`, `update_wlan` |
-| `critical` | Replaces configuration wholesale, removes a network, SSID, firewall rule or policy, or changes the WAN. | `restore_config`, `delete_vlan`, `delete_wlan`, `delete_firewall_policy`, `set_wan_ipv6`, `confirm_destructive_action` |
+| `critical` | Replaces configuration wholesale, removes a network, SSID, firewall rule or policy, or can change the WAN. | `restore_config`, `delete_vlan`, `delete_wlan`, `delete_firewall_policy`, `set_wan_ipv6`, `update_vlan` (it accepts the WAN network), `confirm_destructive_action` |
 
 The declaration is a required argument next to `mutates`:
 

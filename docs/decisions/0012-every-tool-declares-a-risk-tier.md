@@ -44,9 +44,9 @@ A tier describes the worst thing one call can do with any arguments it accepts.
 | Tier | Definition |
 |---|---|
 | `low` | A read whose output is ordinary operating state or configuration. |
-| `medium` | A read whose output is itself sensitive: camera images, records of named people and their physical access, or the whole configuration in one envelope. Or a change that interrupts nothing and moves no security boundary: a label, an LED, a speed test, a DHCP reservation, an object that does nothing until something references it. |
-| `high` | A change that interrupts a client, device or service, or moves a security boundary: who can get onto the network, what traffic is allowed or where it goes, whether a camera records. Also any removal not listed under critical. |
-| `critical` | Replaces configuration wholesale, removes a network or SSID, removes a firewall rule or policy, changes the WAN, or executes queued removals. |
+| `medium` | A read whose output is itself sensitive: camera images, records of named people and their physical access, or the whole configuration in one envelope. Or a change that interrupts nothing, moves no security boundary, and cannot take an address or a name something else is using: a label, an LED, a speed test, an object that does nothing until something references it. |
+| `high` | A change that interrupts a client, device or service, or moves a security boundary: who can get onto the network, what traffic is allowed or where it goes, which host an address or a name reaches, whether a camera records. Also any removal not listed under critical. |
+| `critical` | Replaces configuration wholesale, removes a network or SSID, removes a firewall rule or policy, can change the WAN (any tool that accepts the WAN network as a target counts), or executes queued removals. |
 
 For a preview-gated tool (every `delete_*`, `restore_config`, `set_guest_portal`) the
 tier is the tier of the change it queues, even though the call itself only previews.
@@ -62,16 +62,16 @@ receives would tier by the failure of a different control.
 | Tier | Reads | Writes | Total |
 |---|---|---|---|
 | low | 63 | 0 | 63 |
-| medium | 13 | 10 | 23 |
-| high | 0 | 49 | 49 |
-| critical | 0 | 7 | 7 |
+| medium | 13 | 6 | 19 |
+| high | 0 | 52 | 52 |
+| critical | 0 | 8 | 8 |
 
 The per-tool table is generated: every page under `docs/site/src/content/docs/tools/`
 shows its tier, the index lists all of them, and `tool-manifest.json` carries a `risk`
 field. CI fails when the generated files drift from the decorators.
 
-**critical (7):** `restore_config`, `delete_vlan`, `delete_wlan`,
-`delete_firewall_rule`, `delete_firewall_policy`, `set_wan_ipv6`,
+**critical (8):** `restore_config`, `delete_vlan`, `delete_wlan`,
+`delete_firewall_rule`, `delete_firewall_policy`, `set_wan_ipv6`, `update_vlan`,
 `confirm_destructive_action`.
 
 **medium reads (13):** `backup_config`, `get_snapshot`, `get_event_thumbnail`,
@@ -79,10 +79,8 @@ field. CI fails when the generated files drift from the decorators.
 `get_visitor`, `list_access_users`, `list_access_events`, `get_recent_access_events`,
 `summarize_access_activity`, `list_failed_access_attempts`.
 
-**medium writes (10):** `rename_device`, `locate_device`, `trigger_speedtest`,
-`update_clients`, `create_static_dhcp_lease`, `update_static_dhcp_lease`,
-`create_port_profile`, `create_firewall_group`, `create_honeypot`,
-`create_dynamic_dns`.
+**medium writes (6):** `rename_device`, `locate_device`, `trigger_speedtest`,
+`update_clients`, `create_port_profile`, `create_firewall_group`.
 
 Every other write is `high`; every other read is `low`.
 
@@ -97,10 +95,16 @@ the day it is added:
    a policy told it is minor would be getting two stories.
 4. `confirm_destructive_action` is ranked at least as high as every action any tool
    queues for it (read from the `get_pending_actions().put(action=...)` calls in
-   source), and every queued action name is a registered tool with a tier.
+   source), and every queued action name is a registered tool with a tier. The scan
+   refuses any other way of reaching the registry outside `_pending.py` (an import
+   alias, a stored registry, a computed action name), so a queue call it cannot read
+   fails the test instead of being skipped.
 
-The critical set and the medium reads are pinned as exact sets, and nine individual
-judgment calls are pinned by name, so moving any of them is a visible test change.
+The critical set, the medium reads and the medium writes are pinned as exact sets.
+With rules 1 and 2 that fixes every tool: a read outside the medium reads can only be
+`low`, and a write outside the medium writes and the critical set can only be `high`.
+No tier can move, regenerated docs or not, without a test changing. Thirteen judgment
+calls are also pinned by name, so the reason sits next to the value.
 
 ### `confirm_destructive_action` is critical
 
@@ -114,22 +118,44 @@ accepted until the policy layer reads the pending action.
 
 ### Placements against a rule's spirit, and the close calls
 
-- **Raised by rule 3 above where the rubric alone puts them.** `delete_static_dhcp_lease`
-  (the device keeps its address until its lease renews) and `delete_honeypot` (removes
-  a decoy address) are `high` only because they are annotated destructive. The rubric
-  would say `medium`. Rule 3 wins so the annotation and the tier never disagree.
+- **`update_vlan` is `critical`.** `list_networks` returns the WAN networkconf record
+  (`purpose: "wan"`), and `update_vlan` patches any network id without checking its
+  purpose. On the stub, `update_vlan(network_id=<WAN id>, updates={"enabled": False})`
+  returns the WAN record with `enabled: false` and `verified: true`. That is "changes
+  the WAN", the same as `set_wan_ipv6`, and "one more call reverts it" does not help an
+  operator whose path to the controller ran over that WAN. A later change that makes
+  `update_vlan` refuse `purpose == "wan"` can move it back to `high`; the pinned
+  critical set will make that a deliberate edit.
+- **Raised by rule 3 above where the rubric alone puts it.** `delete_honeypot` removes a
+  decoy address and interrupts nothing. It is `high` only because it is annotated
+  destructive. Rule 3 wins so the annotation and the tier never disagree.
+- **Anything that can take an address or a name a live host uses is `high`.**
+  `create_static_dhcp_lease` and `update_static_dhcp_lease` do not check that the IP is
+  free, so the reserved client can collide with a live host at its next renewal, and
+  `update_static_dhcp_lease` also takes `local_dns_record`, which points a LAN name at
+  that client. `create_honeypot`'s docstring says "unallocated", but the code only
+  refuses an address outside the subnet or the gateway, network or broadcast address,
+  so it can claim a live server's IP. `delete_static_dhcp_lease` lets the client's
+  address move at renewal, breaking anything aimed at it. `create_dynamic_dns` with
+  `service="custom"` reports the WAN address to any host it is given, and any service
+  can repoint a hostname that something already resolves.
 - **`delete_firewall_group` is `high`, not `critical`.** Its docstring says the
   controller rejects deleting a group that any rule still references, so the removal
   cannot change what traffic is allowed. Not live-verified on Network 11.
 - **Firewall rule and policy deletes are `critical`; creates and updates are `high`.**
-  An update leaves the record in place, with its id and position in the ordered list,
-  and the preview shows the values to put back. A delete loses both, and matched
-  traffic falls through to the next rule or the zone default, which can open a hole or
-  cut a path the operator is using.
-- **`update_wlan` and `update_vlan` are `high`.** A passphrase change disconnects every
-  client on the SSID, and a subnet change can strand the operator's own session. They
-  stay `high` because the object survives and a revert is one more update from another
-  path. Critical is kept for removal.
+  An update leaves the record in place, with its id and position in the ordered list.
+  For `update_firewall_policy` the dry run shows the before and after bodies, so the
+  values to put back are known; `update_firewall_rule`'s dry run only echoes the patch,
+  so the old values have to be read first with `list_firewall_rules`. A delete loses
+  the id and the position, and matched traffic falls through to the next rule or the
+  zone default, which can open a hole or cut a path the operator is using.
+  **For the policy layer:** `update_firewall_policy(enabled=False)` or a change to
+  `action="allow"` has the same effect on traffic as deleting the policy, yet it is
+  `high` because it is reversible in place. A client capped at `high` can still do it.
+  A cap at `high` limits how hard a change is to undo, not how much traffic it moves.
+- **`update_wlan` is `high`.** A passphrase change disconnects every client on the
+  SSID. It stays `high` because the SSID survives and a revert is one more update over
+  a wired path or another SSID. Unlike `update_vlan`, it cannot reach the WAN.
 - **`set_teleport_enabled` and `set_port_state` are `high`.** Disabling Teleport or the
   operator's uplink port can cut off the operator. Same reasoning: a revert is one call
   from any other path.
@@ -152,9 +178,8 @@ accepted until the policy layer reads the pending action.
 - **Objects that do nothing until referenced are `medium`:** `create_firewall_group`,
   `create_port_profile`. Changing one that is in use is `high`
   (`update_firewall_group`, `update_port_profile`).
-- **`create_dynamic_dns` is `medium`; `update_dynamic_dns` is `high`.** A new entry
-  publishes the WAN address under a name and interrupts nothing. An update can disable
-  or repoint an entry remote access already depends on.
+- **`update_dynamic_dns` is `high`** for the same reason as the create: it can
+  disable or repoint an entry remote access already depends on.
 - **`trigger_speedtest` is `medium`.** It saturates the WAN for up to a minute. That
   degrades, it does not cut, and it ends on its own.
 - **Reads kept at `low` that touch people or secrets.** `list_clients`,

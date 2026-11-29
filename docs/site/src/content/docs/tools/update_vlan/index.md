@@ -6,7 +6,7 @@ draft: false
 
 # `update_vlan`
 
-**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+**Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
 
 Patch fields on an existing VLAN/network record.
 

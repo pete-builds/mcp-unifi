@@ -156,7 +156,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_honeypot", mutates=True, risk="medium")
+    @audited("create_honeypot", mutates=True, risk="high")
     async def create_honeypot(
         network_id: str,
         ip: str,

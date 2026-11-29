@@ -189,7 +189,7 @@
         "type": "object"
       },
       "name": "create_dynamic_dns",
-      "risk": "medium"
+      "risk": "high"
     },
     {
       "description": "Create a reusable firewall group of addresses, IPv6 addresses, or ports.\n\nSide effects:\n- Adds a new reusable object. It does nothing on its own until a\n  firewall rule or policy references it by ``_id``.\n- Mutates controller state. Use dry_run=True to preview the change\n  without applying.\n\nExample: create_firewall_group(name=\"IoT Subnets\", group_type=\"address-group\", members=[\"10.50.0.0/24\", \"10.60.0.0/24\"])",
@@ -615,7 +615,7 @@
         "type": "object"
       },
       "name": "create_honeypot",
-      "risk": "medium"
+      "risk": "high"
     },
     {
       "description": "Provision an isolated IoT network end-to-end: VLAN + SSID + drop rule.\n\nSide effects:\n- Step 1: creates a VLAN-tagged network at the given ``subnet`` (or\n  ``10.0.<vlan_id>.0/24`` by default).\n- Step 2: creates a WPA2 WiFi SSID bound to the new network. Access\n  points start broadcasting within seconds.\n- Step 3 (when ``isolate=True``): creates a LAN_IN drop rule blocking\n  the IoT subnet from reaching ``main_lan_subnet``. On a site running\n  the Zone-Based Firewall it creates a BLOCK zone policy with the same\n  subnets instead, through the Integration API (``firewall_policy`` in\n  the response).\n- Mutates controller state. Use dry_run=True to preview the change\n  without applying.\n- Rollback: if any sub-step fails, all prior sub-steps are reverted\n  (firewall_rule or firewall_policy \u2192 wlan \u2192 network) and the response\n  includes ``rolled_back`` and ``partial`` keys.\n\nThe ``passphrase`` is **redacted** to ``\"[REDACTED]\"`` everywhere this\ntool emits it: the ``dry_run`` preview, the created WLAN record, and\nthe ``partial`` record on a rollback. There is no opt-in flag.\n\nChecked before anything is written, ``dry_run`` included: the IoT\nsubnet and its DHCP range must be valid IPv4 (a ``vlan_id`` above 255\ndoes not fit the default template), and with ``isolate=True``\n``main_lan_subnet`` must overlap a network that exists on the site.\nOtherwise the call is refused, and for ``main_lan_subnet`` the error\nlists the site's subnets; the default ``192.168.1.0/24`` is not right\nfor every site.\n\nExample: create_iot_network(name=\"iot\", vlan_id=50, passphrase=\"hunter2hunter2\", main_lan_subnet=\"192.168.1.0/24\")",
@@ -897,7 +897,7 @@
         "type": "object"
       },
       "name": "create_static_dhcp_lease",
-      "risk": "medium"
+      "risk": "high"
     },
     {
       "description": "Create a v2 traffic rule from a full rule object.\n\nSide effects:\n- Adds a new app/domain/IP allow-or-block policy that takes effect\n  immediately on matching traffic.\n- Mutates controller state. Use dry_run=True to preview the change\n  without applying.\n\nThe v2 traffic-rule schema is rich and version-dependent, so this tool\ntakes the full rule object as a dict rather than fixed parameters.\nBuild it from a ``get_traffic_rule_details`` example on a similar rule,\nor from the UniFi UI's network inspector.\n\nExample: create_traffic_rule(rule={\"action\": \"BLOCK\", \"matching_target\": \"INTERNET\", \"target_devices\": [], \"enabled\": True})",
@@ -4329,7 +4329,7 @@
         "type": "object"
       },
       "name": "update_static_dhcp_lease",
-      "risk": "medium"
+      "risk": "high"
     },
     {
       "description": "Patch fields on an existing traffic route (read-modify-write).\n\nSide effects:\n- Modifies the named policy route in place. The v2 PUT replaces the\n  whole object, so this reads the current route first and merges your\n  changes onto it before writing \u2014 only the keys you supply change.\n- Changes where matched traffic is routed (and, via\n  ``kill_switch_enabled``, whether it is dropped when the route's\n  interface is down). Takes effect immediately.\n- Mutates controller state. Use dry_run=True to preview the change\n  without applying.\n\nExample: update_traffic_route(route_id=\"65f...\", kill_switch_enabled=True)",
@@ -4450,7 +4450,7 @@
         "type": "object"
       },
       "name": "update_vlan",
-      "risk": "high"
+      "risk": "critical"
     },
     {
       "description": "Patch fields on an existing WiFi SSID.\n\nSide effects:\n- Modifies the named WLAN in place. Only fields supplied in\n  ``updates`` change; everything else is preserved.\n- Changes to ``security``, ``wpa_mode``, or ``x_passphrase`` may\n  disconnect connected clients until they re-authenticate.\n- Passphrases passed via ``x_passphrase`` are redacted in the\n  response.\n- Mutates controller state. Use dry_run=True to preview the change\n  without applying.\n\nVerified write: after applying, the WLAN is re-read from the\ncontroller and the response carries a ``verification`` block listing\n``persisted_fields``, ``unchanged_fields`` (already correct before\nthe write), ``dropped_fields`` (silently discarded by the\ncontroller), ``coerced_fields`` (stored with a different value or\ntype), and ``unverifiable_fields``. ``x_passphrase`` is always\nunverifiable because it reads back redacted. A response with\n``verified: false`` and ``mutation_applied: true`` means the\ncontroller accepted the write but did not store it exactly \u2014 that is\n**not a rollback**, and the record may be in a mixed state.\n\nExample: update_wlan(wlan_id=\"65f...\", updates={\"enabled\": False})",

@@ -6,7 +6,7 @@ draft: false
 
 # `create_honeypot`
 
-**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
 
 Add a honeypot trap to a network.
 
