@@ -147,6 +147,7 @@ from mcp_unifi.modules._params import (
 from mcp_unifi.modules.network import _backup_zbf as zbf
 from mcp_unifi.modules.network._common import (
     format_json,
+    format_round_trip_json,
     make_err,
     network_refs,
     upsert_dhcp_lease,
@@ -877,7 +878,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 "secrets_stripped": secrets_stripped,
             },
         )
-        return format_json(envelope)
+        # Not format_json: this envelope is restore_config's input, and
+        # restore matches records by name, so its controller text must come
+        # back exactly as read. Redacted, never neutralised (ADR 0013).
+        return format_round_trip_json(envelope)
 
     @mcp.tool(annotations=DESTRUCTIVE)
     @audited("restore_config", mutates=True)

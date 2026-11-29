@@ -76,6 +76,7 @@ from typing import Any
 from mcp_unifi.modules._audit import current_operation_id
 from mcp_unifi.modules.network._common import dump_json
 from mcp_unifi.redaction import redact
+from mcp_unifi.untrusted import neutralize_untrusted_text
 
 #: How long a preview token stays valid before it's swept. Tracks the spec.
 TOKEN_TTL_SECONDS: float = 300.0  # 5 minutes
@@ -373,11 +374,20 @@ def format_preview_envelope(pending: PendingAction) -> str:
     ``[REDACTED]`` token would make every delete unconfirmable. So the
     envelope is redacted first (the ``resource`` snapshot can carry a WLAN
     or network record) and the top-level token is restored afterwards. This
-    is the only place a tool response is serialised without going through
-    ``format_json``.
+    is one of two places a tool response is serialised without going through
+    ``format_json`` (``backup_config`` is the other).
+
+    The envelope is also neutralised like every ``format_json`` response (the
+    ``resource`` snapshot holds controller names; ADR 0013), and the token is
+    restored after that too. The token is the server's own UUID4 and the
+    caller must hand it back byte for byte, so it never passes through the
+    sanitiser at all, rather than relying on a UUID holding nothing the
+    sanitiser would change. What ``confirm_destructive_action`` executes is
+    the action stored server side under that token, never the displayed
+    ``resource``, so neutralising the display cannot change what is deleted.
     """
     envelope = build_preview_envelope(pending)
-    out = redact(envelope)
+    out = neutralize_untrusted_text(redact(envelope))
     out["token"] = envelope["token"]
     return dump_json(out)
 

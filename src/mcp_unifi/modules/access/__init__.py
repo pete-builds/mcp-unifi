@@ -46,7 +46,9 @@ def format_json(data: object) -> str:
     records carry ``pass_code`` and similar; routing every response through
     :func:`redact` closes the door, policy, device, and user reads too, so no
     Access record can surface a secret-shaped field unredacted. Redaction is
-    idempotent, so the explicit calls that remain are harmless.
+    idempotent, so the explicit calls that remain are harmless. The shared
+    serialiser also neutralises controller text (door, user and visitor
+    names, event messages) the same way for every module; see ADR 0013.
     """
     return _format_json(redact(data))
 

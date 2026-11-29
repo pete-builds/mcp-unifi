@@ -62,6 +62,7 @@ from mcp_unifi.dispatcher import build_registry, register_modules
 from mcp_unifi.logging_setup import configure_logging
 from mcp_unifi.responses import AdaptiveResponseMiddleware, SimulatedDataNoticeMiddleware
 from mcp_unifi.scoping import WILDCARD, ScopeMiddleware, WriteGateMiddleware
+from mcp_unifi.untrusted import UntrustedTextLogMiddleware
 
 logger = logging.getLogger("mcp_unifi.server")
 
@@ -196,8 +197,12 @@ def build_server(
     # sat outside it and could only raise a bare ToolError.
     _install_adaptive_response_middleware(mcp, settings)
     _install_scope_middleware(mcp, settings)
-    # Added last, so it sits innermost, closest to the tool.
+    # Added after the gates, so it sits closest to the tool.
     _install_write_gate_middleware(mcp, settings)
+    # Innermost: it only tallies what the tool body itself serialises, and
+    # logs one WARNING (tool name and counts, never text) when controller
+    # text was neutralised. Changes nothing in the result. ADR 0013.
+    mcp.add_middleware(UntrustedTextLogMiddleware())
     return mcp
 
 

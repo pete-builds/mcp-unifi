@@ -56,6 +56,17 @@ Judgment calls, recorded so they are not re-litigated:
 - References are deliberately **not** redacted. `radiusprofile_id` names a profile; it is not the shared secret, and redacting it would break the tools that resolve it.
 - The audit log applies the same scrub to tool kwargs before writing.
 
+## Untrusted controller text
+
+Device and client names, hostnames, SSIDs, notes and alarm messages are written by whoever controls the device, so every tool response is cleaned after redaction:
+
+- Bidi controls, zero-width and other invisible format characters, Unicode tag characters, control characters and stacked variation selectors become one `U+FFFD` per run. A name `Gateway` followed by a zero-width space reads `Gateway\ufffd`, never a perfect copy of `Gateway`.
+- Tabs and line breaks become spaces.
+- Any string over 4096 characters is cut to 4096, ending in `[truncated from N characters]` after an ellipsis, N being the original length.
+- Letters of every script, emoji (joined sequences and flags included), ids, MACs and IPs are untouched.
+
+`backup_config` is deliberately not altered, because `restore_config` matches records by name and must get them back exactly; the preview token and Protect image bodies are never altered either. Each altered call logs one WARNING on `mcp_unifi.untrusted` with the tool name and counts, never the text. Reasoning and trade-offs: [ADR 0013](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0013-controller-text-is-neutralised-at-the-serialiser.md).
+
 ## Container-level hardening (baked into the image)
 
 The published image (`ghcr.io/pete-builds/mcp-unifi`) contributes:

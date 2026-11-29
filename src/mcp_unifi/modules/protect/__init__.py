@@ -30,6 +30,7 @@ from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules.network._common import format_json as _format_json
 from mcp_unifi.modules.network._common import make_err
 from mcp_unifi.redaction import redact
+from mcp_unifi.untrusted import Verbatim
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -48,6 +49,8 @@ def format_json(data: object) -> str:
     id validator in :mod:`mcp_unifi.clients.ids` is the only reason a response
     here cannot be a Network record. Redacting on the way out is the second
     layer, and it is the same layer the Network module already applies.
+    The shared serialiser also neutralises controller text (camera names,
+    doorbell messages) the same way for every module; see ADR 0013.
     """
     return _format_json(redact(data))
 
@@ -81,6 +84,18 @@ def _bounds_error(*, hours_back: int | None = None, limit: int | None = None) ->
     if limit is not None and not 1 <= limit <= MAX_LIMIT:
         return f"limit must be between 1 and {MAX_LIMIT}"
     return None
+
+
+def _image_body(data: bytes) -> Verbatim:
+    """Base64 of a camera image, marked to pass the text sanitiser untouched.
+
+    The image is the answer, and a base64 body is far over the per-string cap
+    the sanitiser applies to controller text (a 1 MB JPEG is 1.4 million
+    characters). Its alphabet holds nothing the sanitiser removes, and
+    :func:`_image_error` has already bounded its size, so marking it
+    :class:`~mcp_unifi.untrusted.Verbatim` is safe.
+    """
+    return Verbatim(base64.b64encode(data).decode())
 
 
 def _image_error(data: bytes, what: str) -> str | None:
@@ -298,7 +313,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             data = await backend.get_snapshot(camera_id)
             if msg := _image_error(data, "snapshot"):
                 return err(msg)
-            encoded = base64.b64encode(data).decode()
+            encoded = _image_body(data)
             return format_json(
                 {
                     "camera_id": camera_id,
@@ -336,7 +351,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             data = await backend.get_event_thumbnail(event_id)
             if msg := _image_error(data, "thumbnail"):
                 return err(msg)
-            encoded = base64.b64encode(data).decode()
+            encoded = _image_body(data)
             return format_json(
                 {
                     "event_id": event_id,
