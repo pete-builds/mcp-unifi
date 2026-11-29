@@ -28,7 +28,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_port_profiles", mutates=False)
+    @audited("list_port_profiles", mutates=False, risk="low")
     async def list_port_profiles(controller: str = "default") -> str:
         """List switch port profiles configured on the controller.
 
@@ -53,7 +53,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_port_profile", mutates=True)
+    @audited("create_port_profile", mutates=True, risk="medium")
     async def create_port_profile(
         name: BoundedName,
         native_networkconf_id: str = "",
@@ -115,7 +115,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_port_profile", mutates=True)
+    @audited("update_port_profile", mutates=True, risk="high")
     async def update_port_profile(
         profile_id: str,
         updates: dict[str, Any],
@@ -172,7 +172,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_port_profile", mutates=True)
+    @audited("delete_port_profile", mutates=True, risk="high")
     async def delete_port_profile(
         profile_id: str,
         controller: str = "default",

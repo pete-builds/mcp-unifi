@@ -59,7 +59,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_content_filters", mutates=False)
+    @audited("list_content_filters", mutates=False, risk="low")
     async def list_content_filters(controller: str = "default") -> str:
         """List DNS content-filtering profiles (category blocking, safe-search).
 
@@ -85,7 +85,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_content_filter_details", mutates=False)
+    @audited("get_content_filter_details", mutates=False, risk="low")
     async def get_content_filter_details(filter_id: str, controller: str = "default") -> str:
         """Show one content-filtering profile's full record by ``_id``.
 
@@ -115,7 +115,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(target)
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_content_filter", mutates=True)
+    @audited("update_content_filter", mutates=True, risk="high")
     async def update_content_filter(
         filter_id: str,
         updates: dict[str, Any],
@@ -186,7 +186,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_content_filter", mutates=True)
+    @audited("delete_content_filter", mutates=True, risk="high")
     async def delete_content_filter(
         filter_id: str,
         controller: str = "default",

@@ -6,6 +6,8 @@ draft: false
 
 # `audit_network_drift`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Compare current controller state to a declared YAML spec.
 
 Read-only — never mutates the controller. Returns a structured diff

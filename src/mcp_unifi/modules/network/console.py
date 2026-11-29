@@ -404,7 +404,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # rather than changing any managed state, and the same login backs the other
     # console read tools. If logging in were classified mutating, read-only mode
     # would lose the one tool that still answers when Network is down.
-    @audited("get_console_health", mutates=False)
+    @audited("get_console_health", mutates=False, risk="low")
     async def get_console_health(controller: str = "default") -> str:
         """Diagnose the gateway's two layers separately: UniFi OS and Network.
 
@@ -475,7 +475,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(verdict)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_console_info", mutates=False)
+    @audited("get_console_info", mutates=False, risk="low")
     async def get_console_info(controller: str = "default") -> str:
         """Show UniFi OS console identity and connectivity, independent of Network.
 
@@ -566,7 +566,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(info)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_console_firmware", mutates=False)
+    @audited("get_console_firmware", mutates=False, risk="low")
     async def get_console_firmware(controller: str = "default") -> str:
         """Show UniFi OS firmware and available-update state.
 

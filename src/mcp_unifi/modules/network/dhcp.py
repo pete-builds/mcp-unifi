@@ -91,7 +91,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_dhcp_leases", mutates=False)
+    @audited("list_dhcp_leases", mutates=False, risk="low")
     async def list_dhcp_leases(controller: str = "default") -> str:
         """List static DHCP reservations on the controller.
 
@@ -115,7 +115,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_static_dhcp_lease", mutates=True)
+    @audited("create_static_dhcp_lease", mutates=True, risk="high")
     async def create_static_dhcp_lease(
         mac: str,
         ip: str,
@@ -221,7 +221,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_static_dhcp_lease", mutates=True)
+    @audited("update_static_dhcp_lease", mutates=True, risk="high")
     async def update_static_dhcp_lease(
         mac: str,
         fixed_ip: str,
@@ -375,7 +375,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_static_dhcp_lease", mutates=True)
+    @audited("delete_static_dhcp_lease", mutates=True, risk="high")
     async def delete_static_dhcp_lease(
         lease_id: str,
         controller: str = "default",

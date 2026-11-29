@@ -248,7 +248,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return False
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_iot_network", mutates=True)
+    @audited("create_iot_network", mutates=True, risk="high")
     async def create_iot_network(
         name: BoundedName,
         vlan_id: int,
@@ -527,7 +527,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=CREATE)
-    @audited("provision_homelab_service", mutates=True)
+    @audited("provision_homelab_service", mutates=True, risk="high")
     async def provision_homelab_service(
         name: BoundedName,
         mac: str,
@@ -795,7 +795,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("quarantine_client", mutates=True)
+    @audited("quarantine_client", mutates=True, risk="high")
     async def quarantine_client(
         mac: str,
         reason: BoundedText = "",
@@ -855,7 +855,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_guest_network", mutates=True)
+    @audited("create_guest_network", mutates=True, risk="high")
     async def create_guest_network(
         name: BoundedName,
         ssid: BoundedSsid,
@@ -1131,7 +1131,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("audit_open_ports", mutates=False)
+    @audited("audit_open_ports", mutates=False, risk="low")
     async def audit_open_ports(controller: str = "default") -> str:
         """Audit WAN-facing exposure: port forwards plus WAN accept rules and policies.
 

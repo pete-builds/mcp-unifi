@@ -6,6 +6,8 @@ draft: false
 
 # `create_route`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a static next-hop route.
 
 Side effects:

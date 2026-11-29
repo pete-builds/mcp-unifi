@@ -992,7 +992,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("diagnose_site", mutates=False)
+    @audited("diagnose_site", mutates=False, risk="low")
     async def diagnose_site(controller: str = "default") -> str:
         """Diagnose a whole site in one call: verdict, findings, and what to check next.
 

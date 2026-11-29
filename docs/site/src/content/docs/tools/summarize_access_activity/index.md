@@ -6,6 +6,8 @@ draft: false
 
 # `summarize_access_activity`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Aggregate badge events by door, user, and outcome.
 
 Side effects: None (read-only).

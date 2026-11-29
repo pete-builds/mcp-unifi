@@ -589,7 +589,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("audit_network_drift", mutates=False)
+    @audited("audit_network_drift", mutates=False, risk="low")
     async def audit_network_drift(
         spec_yaml: BoundedYaml,
         controller: str = "default",

@@ -93,7 +93,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_firewall_policy", mutates=True)
+    @audited("create_firewall_policy", mutates=True, risk="high")
     async def create_firewall_policy(
         name: BoundedName,
         action: str,
@@ -220,7 +220,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_firewall_policy", mutates=True)
+    @audited("update_firewall_policy", mutates=True, risk="high")
     async def update_firewall_policy(
         policy: str,
         name: BoundedName = "",
@@ -340,7 +340,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json({**shown, "verification": verification})
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_firewall_policy", mutates=True)
+    @audited("delete_firewall_policy", mutates=True, risk="critical")
     async def delete_firewall_policy(
         policy: str,
         controller: str = "default",

@@ -6,6 +6,8 @@ draft: false
 
 # `audit_open_ports`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Audit WAN-facing exposure: port forwards plus WAN accept rules and policies.
 
 Side effects: None (read-only).

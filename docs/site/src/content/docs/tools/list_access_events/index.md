@@ -6,6 +6,8 @@ draft: false
 
 # `list_access_events`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List badge-scan / door events with filters.
 
 Side effects: None (read-only).

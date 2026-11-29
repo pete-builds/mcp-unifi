@@ -6,6 +6,8 @@ draft: false
 
 # `get_site_health`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Report per-subsystem health (wan, lan, wlan, www, vpn).
 
 Side effects: None (read-only).

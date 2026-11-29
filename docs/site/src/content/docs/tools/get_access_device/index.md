@@ -6,6 +6,8 @@ draft: false
 
 # `get_access_device`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch one Access device's full record by ID.
 
 Side effects: None (read-only).

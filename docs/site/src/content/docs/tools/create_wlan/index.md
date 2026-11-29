@@ -6,6 +6,8 @@ draft: false
 
 # `create_wlan`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a WiFi SSID bound to an existing network/VLAN.
 
 Side effects:

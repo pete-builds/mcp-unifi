@@ -6,6 +6,8 @@ draft: false
 
 # `delete_dynamic_dns`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Preview deletion of a Dynamic DNS config.
 
 This tool does not delete on its own. It returns a preview envelope

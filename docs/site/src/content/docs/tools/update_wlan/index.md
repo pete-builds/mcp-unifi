@@ -6,6 +6,8 @@ draft: false
 
 # `update_wlan`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing WiFi SSID.
 
 Side effects:

@@ -6,6 +6,8 @@ draft: false
 
 # `list_motion_events`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List motion events in the last ``hours_back`` hours.
 
 Side effects: None (read-only).

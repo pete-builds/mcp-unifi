@@ -6,6 +6,8 @@ draft: false
 
 # `set_motion_sensitivity`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set a camera's motion sensitivity (0-100).
 
 Side effects:

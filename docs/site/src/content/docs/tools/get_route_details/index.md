@@ -6,6 +6,8 @@ draft: false
 
 # `get_route_details`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show one static route's full record by ``_id``.
 
 Side effects: None (read-only). Call this before ``update_route`` to

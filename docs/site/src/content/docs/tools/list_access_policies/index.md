@@ -6,6 +6,8 @@ draft: false
 
 # `list_access_policies`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every access policy on the controller.
 
 Side effects: None (read-only).

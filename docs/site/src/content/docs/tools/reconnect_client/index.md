@@ -6,6 +6,8 @@ draft: false
 
 # `reconnect_client`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Force a client to reconnect (kick-sta).
 
 Side effects:

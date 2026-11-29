@@ -6,6 +6,8 @@ draft: false
 
 # `get_console_info`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show UniFi OS console identity and connectivity, independent of Network.
 
 Answers from the UniFi OS layer, so it keeps working while the UniFi

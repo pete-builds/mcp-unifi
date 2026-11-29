@@ -76,7 +76,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_teleport_config", mutates=False)
+    @audited("get_teleport_config", mutates=False, risk="low")
     async def get_teleport_config(controller: str = "default") -> str:
         """Return Teleport VPN state and any wireguard-server networks.
 
@@ -126,7 +126,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         )
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("set_teleport_enabled", mutates=True)
+    @audited("set_teleport_enabled", mutates=True, risk="high")
     async def set_teleport_enabled(
         enabled: bool,
         controller: str = "default",

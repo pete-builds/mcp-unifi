@@ -6,6 +6,8 @@ draft: false
 
 # `unblock_client`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Unblock a previously-blocked client by MAC.
 
 Side effects:

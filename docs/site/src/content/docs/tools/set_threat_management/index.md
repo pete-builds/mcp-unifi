@@ -6,6 +6,8 @@ draft: false
 
 # `set_threat_management`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Update Threat Management (IDS/IPS) configuration.
 
 Side effects:

@@ -6,6 +6,8 @@ draft: false
 
 # `trigger_speedtest`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Kick off a UniFi speed test on the WAN link.
 
 Side effects: None on the controller's persistent state. Issues a

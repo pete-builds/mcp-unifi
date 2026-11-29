@@ -6,6 +6,8 @@ draft: false
 
 # `restart_device`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Restart an adopted UniFi device (gateway, AP, or switch).
 
 Side effects:

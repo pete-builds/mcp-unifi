@@ -273,7 +273,7 @@ async def test_readonly_refusal_is_queryable_on_the_span(
 async def test_tool_exception_records_type_but_not_message(tracer: FakeTracer) -> None:
     """Exception messages are free-form and can echo caller input; drop them."""
 
-    @audited("exploding_probe", mutates=False)
+    @audited("exploding_probe", mutates=False, risk="low")
     async def exploding_probe() -> str:
         raise ValueError("secret-looking detail nobody should export")
 
@@ -300,7 +300,7 @@ async def test_span_controller_matches_the_audit_record_after_annotation(
     """
     from mcp_unifi.modules._audit import annotate_audit
 
-    @audited("late_controller_probe", mutates=True)
+    @audited("late_controller_probe", mutates=True, risk="medium")
     async def late_controller_probe(token: str) -> str:
         annotate_audit(controller="office")
         return "{}"

@@ -66,7 +66,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return err(_zbf_refusal(tool, policy_tool)) if zone_based else None
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_firewall_rules", mutates=False)
+    @audited("list_firewall_rules", mutates=False, risk="low")
     async def list_firewall_rules(controller: str = "default") -> str:
         """List every legacy-ruleset firewall rule on the controller.
 
@@ -97,7 +97,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_firewall_policies", mutates=False)
+    @audited("list_firewall_policies", mutates=False, risk="low")
     async def list_firewall_policies(controller: str = "default") -> str:
         """List every Zone-Based Firewall policy on the controller (v2 API).
 
@@ -132,7 +132,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_firewall_zones", mutates=False)
+    @audited("list_firewall_zones", mutates=False, risk="low")
     async def list_firewall_zones(controller: str = "default") -> str:
         """List the Zone-Based Firewall zones on the controller (v2 API).
 
@@ -161,7 +161,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_firewall_rule", mutates=True)
+    @audited("create_firewall_rule", mutates=True, risk="high")
     async def create_firewall_rule(
         name: BoundedName,
         ruleset: str,
@@ -305,7 +305,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_firewall_rule", mutates=True)
+    @audited("update_firewall_rule", mutates=True, risk="high")
     async def update_firewall_rule(
         rule_id: str,
         updates: dict[str, Any],
@@ -377,7 +377,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_firewall_rule", mutates=True)
+    @audited("delete_firewall_rule", mutates=True, risk="critical")
     async def delete_firewall_rule(
         rule_id: str,
         controller: str = "default",
@@ -472,7 +472,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # ------------------------------------------------------------------
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_firewall_groups", mutates=False)
+    @audited("list_firewall_groups", mutates=False, risk="low")
     async def list_firewall_groups(controller: str = "default") -> str:
         """List reusable firewall groups (address, IPv6-address, and port groups).
 
@@ -499,7 +499,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_firewall_group_details", mutates=False)
+    @audited("get_firewall_group_details", mutates=False, risk="low")
     async def get_firewall_group_details(group_id: str, controller: str = "default") -> str:
         """Show one firewall group's full record by ``_id``.
 
@@ -529,7 +529,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(target)
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_firewall_group", mutates=True)
+    @audited("create_firewall_group", mutates=True, risk="medium")
     async def create_firewall_group(
         name: BoundedName,
         group_type: str,
@@ -589,7 +589,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_firewall_group", mutates=True)
+    @audited("update_firewall_group", mutates=True, risk="high")
     async def update_firewall_group(
         group_id: str,
         name: BoundedName = "",
@@ -678,7 +678,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=DESTRUCTIVE)
-    @audited("delete_firewall_group", mutates=True)
+    @audited("delete_firewall_group", mutates=True, risk="high")
     async def delete_firewall_group(
         group_id: str,
         controller: str = "default",

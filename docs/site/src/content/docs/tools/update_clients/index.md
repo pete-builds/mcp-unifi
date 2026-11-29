@@ -6,6 +6,8 @@ draft: false
 
 # `update_clients`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set or clear the display name and note of one or more clients by MAC.
 
 Cosmetic only: no IP reservation, network, AP or group is touched.

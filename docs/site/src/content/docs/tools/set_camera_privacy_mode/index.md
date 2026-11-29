@@ -6,6 +6,8 @@ draft: false
 
 # `set_camera_privacy_mode`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Toggle a camera's privacy mask (lens cover) on or off.
 
 Side effects:

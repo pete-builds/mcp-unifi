@@ -6,6 +6,8 @@ draft: false
 
 # `list_visitors`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every visitor pass on the controller (active and expired).
 
 Side effects: None (read-only).

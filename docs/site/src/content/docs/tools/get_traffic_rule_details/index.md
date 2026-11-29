@@ -6,6 +6,8 @@ draft: false
 
 # `get_traffic_rule_details`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show one traffic rule's full record by ``_id``.
 
 Side effects: None (read-only). Call this before

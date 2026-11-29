@@ -6,6 +6,8 @@ draft: false
 
 # `list_routes`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List user-defined static (next-hop) routes on the controller.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `get_camera`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch a single camera's full record by ID.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `list_networks`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 List every network/VLAN configured on the controller.
 
 Side effects: None (read-only).

@@ -6,6 +6,8 @@ draft: false
 
 # `update_traffic_route`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing traffic route (read-modify-write).
 
 Side effects:

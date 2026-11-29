@@ -6,6 +6,8 @@ draft: false
 
 # `provision_camera`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Configure a camera end-to-end: recording mode + sensitivity + privacy.
 
 Only the settings you pass are changed. A setting you leave out keeps

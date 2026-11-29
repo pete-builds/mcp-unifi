@@ -6,6 +6,8 @@ draft: false
 
 # `set_radio_channel`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Set the channel and/or channel width of one radio on an AP.
 
 Side effects:

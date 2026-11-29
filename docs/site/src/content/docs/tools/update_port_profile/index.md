@@ -6,6 +6,8 @@ draft: false
 
 # `update_port_profile`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing port profile.
 
 Side effects:

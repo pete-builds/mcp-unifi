@@ -6,6 +6,8 @@ draft: false
 
 # `get_teleport_config`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Return Teleport VPN state and any wireguard-server networks.
 
 Side effects: None (read-only).

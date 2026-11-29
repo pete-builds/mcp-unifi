@@ -6,6 +6,8 @@ draft: false
 
 # `create_vlan`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Create a VLAN-tagged network on the controller.
 
 Side effects:

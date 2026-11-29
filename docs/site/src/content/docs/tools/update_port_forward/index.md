@@ -6,6 +6,8 @@ draft: false
 
 # `update_port_forward`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Patch fields on an existing port-forward rule.
 
 Side effects:

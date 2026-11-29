@@ -6,6 +6,8 @@ draft: false
 
 # `get_content_filter_details`
 
+**Risk tier:** `low` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Show one content-filtering profile's full record by ``_id``.
 
 Side effects: None (read-only). Call this before

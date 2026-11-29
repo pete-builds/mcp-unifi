@@ -6,6 +6,8 @@ draft: false
 
 # `block_client`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Block a client by MAC so it cannot rejoin until unblocked.
 
 Side effects:

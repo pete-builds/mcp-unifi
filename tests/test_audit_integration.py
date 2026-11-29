@@ -193,7 +193,7 @@ async def test_audit_records_failure_and_reraises(
 
     # ``mutates`` is required (v0.21.0 write gate); this synthetic tool is
     # never registered with FastMCP, so the value only has to be declared.
-    @audited("synthetic_tool", mutates=True)
+    @audited("synthetic_tool", mutates=True, risk="medium")
     async def boom(controller: str = "default", thing: str = "x") -> str:
         raise RuntimeError("explosive disassembly")
 
@@ -254,7 +254,7 @@ async def test_annotate_audit_overrides_controller_and_adds_args(
 
     log_path, _ = file_sink_audit_log
 
-    @audited("synthetic_annotated_tool", mutates=True)
+    @audited("synthetic_annotated_tool", mutates=True, risk="medium")
     async def synthetic_annotated_tool(token: str) -> str:
         annotate_audit(controller="office", preview_id="3f1a2b4c", action="delete_vlan")
         return json.dumps({"deleted": True})
@@ -275,7 +275,7 @@ async def test_annotate_audit_survives_a_raising_tool(
 
     log_path, _ = file_sink_audit_log
 
-    @audited("synthetic_annotated_raiser", mutates=True)
+    @audited("synthetic_annotated_raiser", mutates=True, risk="medium")
     async def synthetic_annotated_raiser() -> str:
         annotate_audit(controller="office")
         raise RuntimeError("boom")
@@ -357,7 +357,7 @@ async def test_cancelled_call_through_client_is_recorded_once() -> None:
     mcp = FastMCP("cancel-test")
 
     @mcp.tool()
-    @audited("synthetic_cancelled_delete", mutates=True)
+    @audited("synthetic_cancelled_delete", mutates=True, risk="medium")
     async def synthetic_cancelled_delete(rule_id: str) -> str:
         side_effects.append("sent")
         await asyncio.sleep(2)
@@ -391,7 +391,7 @@ async def test_cancelled_call_is_recorded_and_cancellation_propagates() -> None:
     set_audit_log(AuditLog(sink=sink))
     started = asyncio.Event()
 
-    @audited("synthetic_cancelled_write", mutates=True)
+    @audited("synthetic_cancelled_write", mutates=True, risk="medium")
     async def synthetic_cancelled_write(controller: str = "default") -> str:
         started.set()
         await asyncio.sleep(2)

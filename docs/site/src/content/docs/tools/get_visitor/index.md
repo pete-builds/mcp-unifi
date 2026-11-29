@@ -6,6 +6,8 @@ draft: false
 
 # `get_visitor`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Fetch one visitor pass's full record by ID.
 
 Side effects: None (read-only).

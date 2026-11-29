@@ -1,6 +1,6 @@
 """Audit decorator and write-classification for MCP tool functions.
 
-Step 4 wires every tool through a small ``@audited("<tool_name>", mutates=...)``
+Step 4 wires every tool through a small ``@audited("<tool_name>", mutates=..., risk=...)``
 wrapper so every invocation emits one :class:`mcp_unifi.audit.AuditEvent` to the
 configured sink. The decorator deliberately lives at the **tool layer** (not the
 backend method layer) so the captured envelope reflects user-facing tool intent:
@@ -31,6 +31,25 @@ FastMCP re-wraps tool callables during registration, so an attribute set here
 is not guaranteed to survive onto ``Tool.fn``. The registry is the value the
 dispatcher reads when it tags tools, and it is what the completeness test in
 ``tests/test_write_gate.py`` enumerates.
+
+Risk tier
+---------
+``risk`` is the second required keyword argument: one of ``"low"``,
+``"medium"``, ``"high"`` or ``"critical"`` (:data:`RISK_TIERS`, lowest first).
+It says how much harm a call can do, where ``mutates`` only says whether it
+changes anything. The rubric, and every placement that needed a judgment call,
+is ADR 0012 (``docs/decisions/0012-every-tool-declares-a-risk-tier.md``).
+
+It fails closed the same way ``mutates`` does: leave it out and decorating the
+tool raises ``TypeError`` when the module registers; pass anything outside
+:data:`RISK_TIERS` and it raises :class:`InvalidRiskTierError`. Nothing is
+defaulted. ``tests/test_risk_tiers.py`` holds the consistency rules that tie
+the tier to ``mutates`` and to the tool's ``destructiveHint``.
+
+This module records the tier and exposes it (:func:`risk_of`,
+:func:`tool_risks`). It enforces nothing: no call is refused or prompted
+because of its tier here. The tier is not written into audit records either,
+so the record format (schema ``"2"``, ADR 0011) is unchanged.
 
 Design notes
 ------------
@@ -78,29 +97,83 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextvars import ContextVar
 from functools import wraps
-from typing import Any, ParamSpec, TypeVar
+from types import MappingProxyType
+from typing import Any, Literal, ParamSpec, TypeVar, get_args
 
 from mcp_unifi import audit, telemetry
 
 P = ParamSpec("P")
 R = TypeVar("R")
 
+#: A tool's declared risk tier. See ADR 0012 for the rubric.
+Risk = Literal["low", "medium", "high", "critical"]
+
+#: Every valid tier, lowest first. The position is the tier's rank, which is
+#: what "at least high" means in the consistency rules and in any policy that
+#: caps a client at a maximum tier.
+RISK_TIERS: tuple[Risk, ...] = get_args(Risk)
+
 #: ``{tool_name: mutates}`` for every tool decorated with :func:`audited`.
 #: Populated at decoration time (i.e. when a module's ``register()`` runs).
 _CLASSIFICATION: dict[str, bool] = {}
 
+#: ``{tool_name: risk}``, populated alongside :data:`_CLASSIFICATION`.
+_RISK: dict[str, Risk] = {}
+
 
 class ToolClassificationConflictError(ValueError):
-    """Raised when one tool name is declared with two different ``mutates`` values.
+    """Raised when one tool name is declared twice with different classifications.
 
+    That covers a different ``mutates`` value and a different ``risk`` tier.
     Tool names are globally unique across modules, so two conflicting
     declarations mean either a copy-paste error or a genuine name collision.
     Either way the write gate could not answer "is this tool mutating?"
-    deterministically, so we refuse at registration rather than pick one.
+    (or a policy "how risky is it?") deterministically, so we refuse at
+    registration rather than pick one.
     """
+
+
+class InvalidRiskTierError(ValueError):
+    """Raised when ``@audited(..., risk=...)`` names a tier outside :data:`RISK_TIERS`.
+
+    Raised at decoration time, so the module fails to register and the server
+    does not start. A misspelt tier is never read as some default.
+    """
+
+
+def risk_rank(tier: str) -> int:
+    """Return the position of ``tier`` in :data:`RISK_TIERS` (``low`` is 0).
+
+    Raises:
+        InvalidRiskTierError: ``tier`` is not one of :data:`RISK_TIERS`.
+    """
+    try:
+        return RISK_TIERS.index(tier)
+    except ValueError:
+        raise InvalidRiskTierError(
+            f"unknown risk tier {tier!r}; expected one of {', '.join(RISK_TIERS)}"
+        ) from None
+
+
+def risk_of(tool_name: str) -> Risk | None:
+    """Return the declared risk tier for ``tool_name``, or ``None``.
+
+    ``None`` means the name was never decorated. A caller enforcing a policy
+    must treat that as a refusal, never as ``"low"``.
+    """
+    return _RISK.get(tool_name)
+
+
+def tool_risks() -> Mapping[str, Risk]:
+    """Return a read-only view of the whole ``{tool_name: risk}`` registry.
+
+    The view is live (a tool registered later shows up in it) and cannot be
+    written through.
+    """
+    return MappingProxyType(_RISK)
 
 
 def tool_mutates(tool_name: str) -> bool | None:
@@ -244,6 +317,7 @@ def audited(
     tool_name: str,
     *,
     mutates: bool,
+    risk: Risk,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
     """Wrap an async tool function so every call emits an audit event.
 
@@ -258,10 +332,24 @@ def audited(
             leaves it exactly as it found it. Read the tool's ``Side effects:``
             docstring section and make them agree. Tools declared ``True`` are
             hidden and refused when ``MCP_UNIFI_READONLY=true``.
+        risk: Required. ``"low"``, ``"medium"``, ``"high"`` or ``"critical"``,
+            by the rubric in ADR 0012. A read is ``low`` or ``medium``; a
+            write is at least ``medium``; a tool annotated destructive is at
+            least ``high``. ``tests/test_risk_tiers.py`` checks all three.
 
     The wrapped function preserves its original signature, so FastMCP's schema
     introspection sees the same parameters it would for the bare function.
+
+    Raises:
+        InvalidRiskTierError: ``risk`` is not one of :data:`RISK_TIERS`.
+        ToolClassificationConflictError: ``tool_name`` was already declared
+            with a different ``mutates`` or ``risk``.
     """
+    if not isinstance(risk, str) or risk not in RISK_TIERS:
+        raise InvalidRiskTierError(
+            f"tool {tool_name!r} declared risk={risk!r}; expected one of "
+            f"{', '.join(RISK_TIERS)}. See docs/decisions/0012 for the rubric."
+        )
     previous = _CLASSIFICATION.get(tool_name)
     if previous is not None and previous != mutates:
         raise ToolClassificationConflictError(
@@ -269,7 +357,15 @@ def audited(
             f"with mutates={mutates}. Tool names must be globally unique and "
             f"carry one classification."
         )
+    previous_risk = _RISK.get(tool_name)
+    if previous_risk is not None and previous_risk != risk:
+        raise ToolClassificationConflictError(
+            f"tool {tool_name!r} was declared with risk={previous_risk!r} and again "
+            f"with risk={risk!r}. Tool names must be globally unique and "
+            f"carry one classification."
+        )
     _CLASSIFICATION[tool_name] = mutates
+    _RISK[tool_name] = risk
 
     def decorator(fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
         @wraps(fn)
@@ -394,11 +490,17 @@ def audited(
 
 __all__ = [
     "CANCELLED_ERROR",
+    "RISK_TIERS",
+    "InvalidRiskTierError",
+    "Risk",
     "ToolClassificationConflictError",
     "annotate_audit",
     "audited",
     "classified_tools",
     "continue_operation",
     "current_operation_id",
+    "risk_of",
+    "risk_rank",
     "tool_mutates",
+    "tool_risks",
 ]

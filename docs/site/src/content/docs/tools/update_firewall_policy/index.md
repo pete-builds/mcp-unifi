@@ -6,6 +6,8 @@ draft: false
 
 # `update_firewall_policy`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Change a Zone-Based Firewall policy you created (Integration API).
 
 Side effects:

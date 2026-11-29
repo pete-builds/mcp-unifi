@@ -76,7 +76,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     err = make_err(settings)
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("list_networks", mutates=False)
+    @audited("list_networks", mutates=False, risk="low")
     async def list_networks(controller: str = "default") -> str:
         """List every network/VLAN configured on the controller.
 
@@ -109,7 +109,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
-    @audited("get_network_details", mutates=False)
+    @audited("get_network_details", mutates=False, risk="low")
     async def get_network_details(
         network_id: str = "",
         name: BoundedName = "",
@@ -211,7 +211,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_json(redact({"controller": controller, **sections}))
 
     @mcp.tool(annotations=CREATE)
-    @audited("create_vlan", mutates=True)
+    @audited("create_vlan", mutates=True, risk="high")
     async def create_vlan(
         name: BoundedName,
         vlan_id: int,
@@ -293,7 +293,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
-    @audited("update_vlan", mutates=True)
+    @audited("update_vlan", mutates=True, risk="critical")
     async def update_vlan(
         network_id: str,
         updates: dict[str, Any],
@@ -406,7 +406,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     # token: it is half of one destructive operation, and preview-then-confirm
     # is an interlock against mistakes, not an access control. Every ``delete_*``
     # tool is classified the same way, as is ``confirm_destructive_action``.
-    @audited("delete_vlan", mutates=True)
+    @audited("delete_vlan", mutates=True, risk="critical")
     async def delete_vlan(
         network_id: str,
         controller: str = "default",

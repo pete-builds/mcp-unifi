@@ -6,6 +6,8 @@ draft: false
 
 # `quarantine_client`
 
+**Risk tier:** `high` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Block a client and log the quarantine action with a reason.
 
 Side effects:

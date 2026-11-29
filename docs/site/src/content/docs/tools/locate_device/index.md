@@ -6,6 +6,8 @@ draft: false
 
 # `locate_device`
 
+**Risk tier:** `medium` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
+
 Toggle the LED locate beacon on a device.
 
 Side effects:
