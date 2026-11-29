@@ -23,6 +23,8 @@ import ipaddress
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from mcp_unifi.untrusted import lookalike_key
+
 #: ``action.type`` values the console accepts.
 ACTIONS: frozenset[str] = frozenset({"ALLOW", "BLOCK", "REJECT"})
 
@@ -270,18 +272,34 @@ def put_body(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
-def find_by_id_or_name(records: Iterable[dict[str, Any]], ref: str) -> list[dict[str, Any]]:
+def find_by_id_or_name(
+    records: Iterable[dict[str, Any]], ref: str, *, refuse_lookalikes: bool = False
+) -> list[dict[str, Any]]:
     """Records whose ``id`` equals ``ref``, else whose name matches it.
 
     Name matching ignores case. More than one result means the name is
     ambiguous and the caller should ask for the id.
+
+    ``refuse_lookalikes`` is for a ``ref`` the agent supplied. Tool output
+    neutralises controller text (ADR 0013), so the agent may hold the cleaned
+    spelling of a name: ``"LAN "`` for a zone really named ``"LAN\\n"``. With
+    the flag, every record whose name reads the same after neutralising is
+    returned, so a real ``"LAN"`` next to a hostile ``"LAN\\n"`` comes back as
+    two matches and the caller refuses, instead of the exact comparison
+    quietly picking one. Off for restore, which compares raw names on both
+    sides.
     """
     pool = [r for r in records if isinstance(r, dict)]
     by_id = [r for r in pool if r.get("id") == ref]
     if by_id:
         return by_id
     wanted = ref.strip().casefold()
-    return [r for r in pool if str(r.get("name", "")).casefold() == wanted]
+    exact = [r for r in pool if str(r.get("name", "")).casefold() == wanted]
+    if not refuse_lookalikes:
+        return exact
+    key = lookalike_key(ref)
+    alike = [r for r in pool if lookalike_key(str(r.get("name", ""))) == key]
+    return alike if len(alike) > len(exact) else exact
 
 
 def zone_of_network(zones: Iterable[dict[str, Any]], network_id: str) -> dict[str, Any] | None:

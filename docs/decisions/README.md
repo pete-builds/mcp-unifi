@@ -25,6 +25,7 @@ accepted costs**. A decision with no downside listed has not been examined.
 | [0010](0010-site-diagnosis-is-deterministic-rules-over-existing-reads.md) | Site diagnosis is deterministic rules over existing reads, with stable rule ids | Accepted; several fields not live-verified |
 | [0011](0011-audit-records-are-correlated-and-hash-chained.md) | Audit records carry an operation id and form a hash chain | Accepted |
 | [0012](0012-every-tool-declares-a-risk-tier.md) | Every tool declares a risk tier, checked against its other classifications | Accepted; recorded, not enforced |
+| [0013](0013-controller-text-is-neutralised-at-the-serialiser.md) | Controller text is neutralised at the serialiser, except where it must round-trip | Accepted |
 
 ## Template
 

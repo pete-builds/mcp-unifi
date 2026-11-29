@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.config import Settings
 from mcp_unifi.redaction import redact
+from mcp_unifi.untrusted import neutralize_untrusted_text
 
 if TYPE_CHECKING:
     from mcp_unifi.backends import Backend
@@ -18,11 +19,13 @@ if TYPE_CHECKING:
 def dump_json(data: object) -> str:
     """Serialise a payload to indented JSON **without** redacting it.
 
-    Not for tool responses. The one legitimate caller is
+    Not for tool responses. The legitimate callers are
     :func:`~mcp_unifi.modules.network._pending.format_preview_envelope`, which
-    has already run :func:`redact` over everything except the preview
-    ``token`` the caller must hand back to ``confirm_destructive_action``.
-    Every tool response goes through :func:`format_json`.
+    has already run :func:`redact` and
+    :func:`~mcp_unifi.untrusted.neutralize_untrusted_text` over everything
+    except the preview ``token`` the caller must hand back to
+    ``confirm_destructive_action``, and :func:`format_round_trip_json`. Every
+    other tool response goes through :func:`format_json`.
     """
     result: str = json.dumps(data, indent=2, default=str)
     return result
@@ -47,6 +50,29 @@ def format_json(data: object) -> str:
     The per-tool ``redact`` calls that already exist are harmless (the walk
     is idempotent) and stay as documentation of which records are known to
     carry secrets.
+
+    After redaction, every string is passed through
+    :func:`~mcp_unifi.untrusted.neutralize_untrusted_text`: controller text
+    (device and client names, SSIDs, alarm messages) is written by whoever can
+    name a device, so bidi controls, invisible characters and control
+    characters are replaced and each string is capped in length. Same reason
+    as redaction for doing it here: a new tool is covered before its author
+    thinks about it. ADR 0013.
+    """
+    return dump_json(neutralize_untrusted_text(redact(data)))
+
+
+def format_round_trip_json(data: object) -> str:
+    """Serialise a response the caller must hand back unchanged: redacted only.
+
+    For ``backup_config`` alone. Its envelope is the input of
+    ``restore_config``, which matches records by name and writes field values
+    back to the controller, so a rewritten name would plan a delete of the
+    live record plus a create of a renamed copy, and a capped value would be
+    restored cut. Controller text in it is therefore not neutralised (ADR
+    0013). ``dump_json`` escapes every non-ASCII character, so no bidi or
+    invisible character appears raw in the text block either way;
+    ``tests/test_untrusted_text.py`` pins that.
     """
     return dump_json(redact(data))
 
