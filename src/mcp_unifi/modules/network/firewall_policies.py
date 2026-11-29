@@ -17,7 +17,14 @@ from mcp_unifi.clients import zone_policy as zp
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
-from mcp_unifi.modules._params import BoundedName, BoundedText
+from mcp_unifi.modules._params import (
+    BoundedName,
+    BoundedText,
+    PolicyAction,
+    PolicyActionOrKeep,
+    PolicyIpVersion,
+    PolicyProtocol,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._verify import verified_update
@@ -104,11 +111,11 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("create_firewall_policy", mutates=True, risk="high")
     async def create_firewall_policy(
         name: BoundedName,
-        action: str,
+        action: PolicyAction,
         source_zone: str,
         destination_zone: str,
-        protocol: str = "all",
-        ip_version: str = "IPV4",
+        protocol: PolicyProtocol = "all",
+        ip_version: PolicyIpVersion = "IPV4",
         source_network_ids: list[str] | None = None,
         destination_network_ids: list[str] | None = None,
         source_addresses: list[str] | None = None,
@@ -173,8 +180,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             logging: ``True`` logs every match.
             enabled: ``False`` creates the policy disabled, for staging.
             description: Optional free-text description.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 exact body that would be sent.
         """
@@ -232,7 +238,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def update_firewall_policy(
         policy: str,
         name: BoundedName = "",
-        action: str = "",
+        action: PolicyActionOrKeep = "",
         enabled: bool | None = None,
         logging: bool | None = None,
         description: BoundedText | None = None,
@@ -274,8 +280,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             logging: ``True``/``False`` to turn match logging on or off.
             description: New description. ``None`` keeps it.
             updates: Other top-level v1 fields to replace whole.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after bodies without applying.
         """
         changes: dict[str, Any] = {}
@@ -373,8 +378,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             policy: The policy's v1 ``id`` or its exact name.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the
                 ``{"dry_run": true, ...}`` envelope.
         """

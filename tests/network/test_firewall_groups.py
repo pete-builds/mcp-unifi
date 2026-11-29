@@ -12,8 +12,10 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -66,13 +68,13 @@ async def test_create_firewall_group_stub(stub_server: FastMCP) -> None:
 
 
 async def test_create_firewall_group_rejects_bad_type(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "create_firewall_group",
-        {"name": "X", "group_type": "magic-group", "members": []},
-    )
-    assert "error" in result
-    assert "group_type" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="group_type"):
+        await _call(
+            stub_server,
+            "create_firewall_group",
+            {"name": "X", "group_type": "magic-group", "members": []},
+        )
 
 
 async def test_create_firewall_group_dry_run(stub_server: FastMCP, stub_state: StubState) -> None:

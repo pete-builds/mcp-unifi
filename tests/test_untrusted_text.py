@@ -747,6 +747,10 @@ async def _sweep(server: FastMCP, network: StubState) -> dict[str, Any]:
             args[name] = ids[name]
         if "dry_run" in schema.get("properties", {}):
             args["dry_run"] = True
+        # The widest output a tool can give: list_devices and list_clients
+        # project to a few fields by default, which would hide the probe key.
+        if "compact" in schema.get("properties", {}):
+            args["compact"] = False
         text = _text(await server.call_tool(tool.name, args))
         try:
             outputs[tool.name] = json.loads(text)

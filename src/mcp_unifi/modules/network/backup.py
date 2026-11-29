@@ -831,8 +831,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: backup_config(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -979,8 +978,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             backup_json: The envelope JSON string from ``backup_config``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` (default) returns the plan and writes nothing.
                 ``False`` returns a preview with a confirm token.
         """

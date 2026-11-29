@@ -51,7 +51,6 @@ refusals pass through it. What tells a refusal apart from a failure is
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -66,6 +65,7 @@ from mcp import types as mt
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi.modules._audit import tool_mutates
+from mcp_unifi.responses import dumps_minified
 
 logger = logging.getLogger("mcp_unifi.scoping")
 
@@ -390,7 +390,7 @@ def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
     for every envelope (see the module docstring), so there is one place that
     decides it rather than one per gate.
     """
-    payload = json.dumps({"error": message, "stub_mode": stub_mode}, indent=2, default=str)
+    payload = dumps_minified({"error": message, "stub_mode": stub_mode})
     return ToolResult(content=[mt.TextContent(type="text", text=payload)])
 
 

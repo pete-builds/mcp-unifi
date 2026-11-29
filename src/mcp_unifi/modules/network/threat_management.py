@@ -28,6 +28,9 @@ from mcp_unifi.annotations import READ_ONLY, WRITE_IDEMPOTENT
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    ThreatMode,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 
 if TYPE_CHECKING:
@@ -86,8 +89,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_threat_management(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -101,7 +103,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_threat_management", mutates=True, risk="high")
     async def set_threat_management(
         enabled: bool,
-        mode: str = "",
+        mode: ThreatMode = "",
         signature_categories: list[str] | None = None,
         controller: str = "default",
         dry_run: bool = False,
@@ -137,8 +139,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 signature-category strings (e.g. ``["emerging-malware",
                 "tor", "dshield"]``). Pass ``None`` to leave the active
                 categories untouched.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted patch plus the current (``before``) and resulting
                 (``after``) mode and categories.

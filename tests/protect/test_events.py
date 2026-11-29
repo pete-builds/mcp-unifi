@@ -5,7 +5,9 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from tests.protect.conftest import _call
@@ -77,13 +79,13 @@ async def test_list_smart_detections_vehicle_empty(
 
 
 async def test_list_smart_detections_invalid_type(protect_registry: FastMCP) -> None:
-    result = await _call(
-        protect_registry,
-        "list_smart_detections",
-        {"detection_type": "bigfoot"},
-    )
-    assert "error" in result
-    assert "detection_type" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="detection_type"):
+        await _call(
+            protect_registry,
+            "list_smart_detections",
+            {"detection_type": "bigfoot"},
+        )
 
 
 async def test_list_smart_detections_camera_filter(
@@ -205,9 +207,9 @@ async def test_event_tools_reject_out_of_range_limit_and_window(
         ("list_recordings", {"camera_id": "abc", "hours_back": 0}),
         ("list_recordings", {"camera_id": "abc", "hours_back": 721}),
     ):
-        result = await _call(protect_registry, tool, args)
-        assert isinstance(result, dict) and "error" in result, (tool, args)
-        assert "between 1 and" in result["error"]
+        # Refused by the input schema before the tool body runs.
+        with pytest.raises(ValidationError, match=r"limit|hours_back"):
+            await _call(protect_registry, tool, args)
 
 
 async def test_event_tools_accept_the_documented_maximums(protect_registry: FastMCP) -> None:

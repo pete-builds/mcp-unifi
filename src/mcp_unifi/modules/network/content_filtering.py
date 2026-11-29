@@ -74,8 +74,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_content_filters(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -101,8 +100,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             filter_id: The ``_id`` from ``list_content_filters``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -148,8 +146,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``allow_list`` / ``block_list`` (full per-domain lists),
                 ``client_macs`` / ``network_ids`` (full scope lists),
                 ``safe_search``, ``schedule``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -210,8 +207,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             filter_id: The ``_id`` from ``list_content_filters``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

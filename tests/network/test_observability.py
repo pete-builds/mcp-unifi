@@ -6,8 +6,10 @@ Split from the pre-Step-5 ``tests/test_tools.py``. Bodies are unchanged.
 from __future__ import annotations
 
 import httpx
+import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -37,8 +39,9 @@ async def test_list_events_stub(stub_server: FastMCP) -> None:
 
 
 async def test_list_events_invalid_limit(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "list_events", {"limit": 0})
-    assert "limit" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "list_events", {"limit": 0})
 
 
 async def test_list_alarms_stub(stub_server: FastMCP) -> None:
@@ -48,8 +51,9 @@ async def test_list_alarms_stub(stub_server: FastMCP) -> None:
 
 
 async def test_list_alarms_invalid_limit(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "list_alarms", {"limit": 0})
-    assert "limit" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "list_alarms", {"limit": 0})
 
 
 async def test_speedtest_round_trip_stub(stub_server: FastMCP) -> None:
@@ -66,8 +70,9 @@ async def test_speedtest_round_trip_stub(stub_server: FastMCP) -> None:
 
 
 async def test_get_speedtest_results_invalid_limit(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "get_speedtest_results", {"limit": 0})
-    assert "limit" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "get_speedtest_results", {"limit": 0})
 
 
 async def test_list_top_talkers_stub(stub_server: FastMCP, stub_state: StubState) -> None:
@@ -85,8 +90,9 @@ async def test_list_top_talkers_stub(stub_server: FastMCP, stub_state: StubState
 
 
 async def test_list_top_talkers_invalid_limit(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "list_top_talkers", {"limit": 0})
-    assert "limit" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "list_top_talkers", {"limit": 0})
 
 
 async def test_audit_open_ports_stub(stub_server: FastMCP) -> None:

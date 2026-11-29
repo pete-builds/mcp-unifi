@@ -40,6 +40,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.system_log import (
     HONEYPOT_SIGNATURE,
@@ -577,9 +578,10 @@ async def test_list_events_repeated_page_stops_the_read(real_server: FastMCP) ->
 
 
 async def test_list_events_rejects_out_of_range_hours(stub_server: FastMCP) -> None:
+    # Refused by the input schema before the tool body runs.
     for hours in (0, 721):
-        result = await _call(stub_server, "list_events", {"hours": hours})
-        assert "hours" in result["error"]
+        with pytest.raises(ValidationError, match="hours"):
+            await _call(stub_server, "list_events", {"hours": hours})
 
 
 # ---------------------------------------------------------------------------
@@ -929,8 +931,10 @@ async def test_list_threat_detections_stub(stub_server: FastMCP) -> None:
 
 
 async def test_list_threat_detections_rejects_out_of_range_args(stub_server: FastMCP) -> None:
-    assert "hours" in (await _call(stub_server, "list_threat_detections", {"hours": 0}))["error"]
-    assert "limit" in (await _call(stub_server, "list_threat_detections", {"limit": 0}))["error"]
+    with pytest.raises(ValidationError, match="hours"):
+        await _call(stub_server, "list_threat_detections", {"hours": 0})
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "list_threat_detections", {"limit": 0})
 
 
 async def test_descriptions_promise_errors_not_empty_lists(stub_server: FastMCP) -> None:

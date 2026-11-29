@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.modules.network import guest_portal
@@ -98,9 +99,9 @@ async def test_dry_run_does_not_mint_a_token_or_write(
 
 
 async def test_rejects_an_unknown_auth_mode(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "set_guest_portal", {"auth": "telepathy"})
-    assert "error" in result
-    assert "not allowed" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="auth"):
+        await _call(stub_server, "set_guest_portal", {"auth": "telepathy"})
 
 
 async def test_rejects_an_empty_patch(stub_server: FastMCP) -> None:

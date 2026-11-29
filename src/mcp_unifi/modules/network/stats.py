@@ -37,6 +37,10 @@ from mcp_unifi.annotations import READ_ONLY
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    LookbackHours,
+    ResultLimit,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.redaction import redact
 
@@ -68,8 +72,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_system_info(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -94,8 +97,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_gateway_stats(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -121,8 +123,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: MAC address of the device (gateway, AP, or switch).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -153,8 +154,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: MAC address of the connected client.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -170,8 +170,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("get_client_sessions", mutates=False, risk="low")
     async def get_client_sessions(
         mac: str = "",
-        hours: int = 24,
-        limit: int = 50,
+        hours: LookbackHours = 24,
+        limit: ResultLimit = 50,
         controller: str = "default",
     ) -> str:
         """List recent client connection sessions over a time window.
@@ -191,8 +191,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 sessions for all clients.
             hours: Look-back window in hours (default 24, max 720 = 30 days).
             limit: Max number of sessions to return (default 50, max 1000).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= hours <= 720:
             return err("hours must be between 1 and 720")
@@ -222,8 +221,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_anomalies(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)

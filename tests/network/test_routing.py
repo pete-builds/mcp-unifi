@@ -14,6 +14,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -65,18 +66,18 @@ async def test_create_route_stub(stub_server: FastMCP) -> None:
 
 
 async def test_create_route_rejects_bad_distance(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "create_route",
-        {
-            "name": "X",
-            "destination": "10.0.0.0/24",
-            "next_hop": "10.0.0.1",
-            "distance": 999,
-        },
-    )
-    assert "error" in result
-    assert "distance" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="distance"):
+        await _call(
+            stub_server,
+            "create_route",
+            {
+                "name": "X",
+                "destination": "10.0.0.0/24",
+                "next_hop": "10.0.0.1",
+                "distance": 999,
+            },
+        )
 
 
 async def test_create_route_dry_run(stub_server: FastMCP, stub_state: StubState) -> None:
@@ -270,8 +271,6 @@ async def test_real_delete_route_handles_500_on_lookup(real_server: FastMCP) -> 
         ({"destination": "banana"}, "not a CIDR"),
         ({"destination": "10.0.0.0/33"}, "not a CIDR"),
         ({"next_hop": "also banana"}, "not an IP address"),
-        ({"distance": 0}, "out of range"),
-        ({"distance": 256}, "out of range"),
     ],
 )
 async def test_create_route_refuses_invalid_fields(
@@ -282,6 +281,20 @@ async def test_create_route_refuses_invalid_fields(
     for dry_run in (True, False):
         result = await _call(stub_server, "create_route", {**args, "dry_run": dry_run})
         assert expected in result.get("error", ""), result
+    assert stub_state.routes == before
+
+
+@pytest.mark.parametrize("distance", [0, 256])
+async def test_create_route_schema_refuses_an_out_of_range_distance(
+    stub_server: FastMCP, stub_state: StubState, distance: int
+) -> None:
+    args = {"name": "r", "destination": "10.99.0.0/24", "next_hop": "192.168.1.254"}
+    before = list(stub_state.routes)
+    for dry_run in (True, False):
+        with pytest.raises(ValidationError, match="distance"):
+            await _call(
+                stub_server, "create_route", {**args, "distance": distance, "dry_run": dry_run}
+            )
     assert stub_state.routes == before
 
 

@@ -654,8 +654,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             spec_yaml: The spec document, as a YAML string.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             spec = yaml.safe_load(spec_yaml)

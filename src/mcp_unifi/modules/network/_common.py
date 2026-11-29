@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.config import Settings
 from mcp_unifi.redaction import redact
+from mcp_unifi.responses import dumps_minified
 from mcp_unifi.untrusted import neutralize_untrusted_text
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 def dump_json(data: object) -> str:
-    """Serialise a payload to indented JSON **without** redacting it.
+    """Serialise a payload to minified JSON **without** redacting it.
 
     Not for tool responses. The legitimate callers are
     :func:`~mcp_unifi.modules.network._pending.format_preview_envelope`, which
@@ -26,9 +26,11 @@ def dump_json(data: object) -> str:
     except the preview ``token`` the caller must hand back to
     ``confirm_destructive_action``, and :func:`format_round_trip_json`. Every
     other tool response goes through :func:`format_json`.
+
+    Minified by :func:`~mcp_unifi.responses.dumps_minified`: layout only, so
+    the parsed value is exactly what the indented form parsed to.
     """
-    result: str = json.dumps(data, indent=2, default=str)
-    return result
+    return dumps_minified(data)
 
 
 def format_json(data: object) -> str:

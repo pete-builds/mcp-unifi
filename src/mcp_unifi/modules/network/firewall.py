@@ -12,6 +12,7 @@ from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules._params import (
     BoundedName,
+    FirewallGroupType,
 )
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
@@ -86,8 +87,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_firewall_rules(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -121,8 +121,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_firewall_policies(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -150,8 +149,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_firewall_zones(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -245,8 +243,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             logging: ``True`` logs every match to the controller's firewall
                 log. Only sent to the controller when true.
             enabled: ``False`` creates the rule disabled for staging.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -341,8 +338,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``action``, ``protocol``, ``rule_index``, ``src_address``,
                 ``dst_address``, ``src_networkconf_id``,
                 ``dst_networkconf_id``, ``src_port``, ``dst_port``, ``name``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -403,8 +399,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             rule_id: The ``_id`` from ``list_firewall_rules``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.
@@ -488,8 +483,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_firewall_groups(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -514,8 +508,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             group_id: The ``_id`` from ``list_firewall_groups``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -532,7 +525,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("create_firewall_group", mutates=True, risk="medium")
     async def create_firewall_group(
         name: BoundedName,
-        group_type: str,
+        group_type: FirewallGroupType,
         members: list[str],
         controller: str = "default",
         dry_run: bool = False,
@@ -556,8 +549,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 CIDRs or IPs (``"10.50.0.0/24"``). For IPv6 address groups:
                 IPv6 CIDRs/IPs. For port groups: ports or ranges
                 (``"443"``, ``"8000-8100"``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -619,8 +611,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             name: New display name. Empty (default) keeps the current name.
             members: New full member list (replaces the old one). ``None``
                 (default) keeps the current members.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after diff without applying it.
         """
         if not name and members is None:
@@ -702,8 +693,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             group_id: The ``_id`` from ``list_firewall_groups``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

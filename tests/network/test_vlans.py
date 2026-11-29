@@ -13,6 +13,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -28,12 +29,13 @@ async def test_list_networks_stub(stub_server: FastMCP) -> None:
 
 
 async def test_create_vlan_validates_range(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "create_vlan",
-        {"name": "Bad", "vlan_id": 1, "subnet": "10.0.1.0/24"},
-    )
-    assert "out of range" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="vlan_id"):
+        await _call(
+            stub_server,
+            "create_vlan",
+            {"name": "Bad", "vlan_id": 1, "subnet": "10.0.1.0/24"},
+        )
 
 
 async def test_create_vlan_uses_default_dhcp_range(

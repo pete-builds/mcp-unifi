@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import time
 
+import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.access_stubs import AccessStubState
 from tests.access.conftest import _call
@@ -96,19 +98,19 @@ async def test_audit_expiring_credentials_excludes_non_expiring(
 
 
 async def test_audit_expiring_credentials_invalid_type(access_registry: FastMCP) -> None:
-    result = await _call(
-        access_registry,
-        "audit_expiring_credentials",
-        {"credential_type": "biometric"},
-    )
-    assert "error" in result
-    assert "credential_type" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="credential_type"):
+        await _call(
+            access_registry,
+            "audit_expiring_credentials",
+            {"credential_type": "biometric"},
+        )
 
 
 async def test_audit_expiring_credentials_negative_days(access_registry: FastMCP) -> None:
-    result = await _call(access_registry, "audit_expiring_credentials", {"days_ahead": -1})
-    assert "error" in result
-    assert "days_ahead" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="days_ahead"):
+        await _call(access_registry, "audit_expiring_credentials", {"days_ahead": -1})
 
 
 async def test_credential_reads_redact_enrolment_material(

@@ -17,6 +17,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi import backends
 from mcp_unifi.clients.stats_shape import (
@@ -121,13 +122,15 @@ async def test_get_client_sessions_limit(stub_server: FastMCP) -> None:
 
 
 async def test_get_client_sessions_invalid_hours(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "get_client_sessions", {"hours": 0})
-    assert "hours" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="hours"):
+        await _call(stub_server, "get_client_sessions", {"hours": 0})
 
 
 async def test_get_client_sessions_invalid_limit(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "get_client_sessions", {"limit": 0})
-    assert "limit" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="limit"):
+        await _call(stub_server, "get_client_sessions", {"limit": 0})
 
 
 async def test_get_anomalies_stub(stub_server: FastMCP) -> None:

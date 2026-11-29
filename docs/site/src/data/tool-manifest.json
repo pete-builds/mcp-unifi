@@ -14,11 +14,18 @@
           "credential_type": {
             "default": "",
             "description": "Optional ``\"nfc\"``, ``\"pin\"``, or ``\"mobile\"``\nfilter. Empty (default) returns every type.",
+            "enum": [
+              "",
+              "nfc",
+              "pin",
+              "mobile"
+            ],
             "type": "string"
           },
           "days_ahead": {
             "default": 30,
             "description": "Look-ahead window in days. Defaults to 30.",
+            "minimum": 0,
             "type": "integer"
           }
         },
@@ -34,7 +41,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "spec_yaml": {
@@ -58,7 +65,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -74,7 +81,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -90,7 +97,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -136,7 +143,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -198,7 +205,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -208,6 +215,11 @@
           },
           "group_type": {
             "description": "One of ``\"address-group\"`` (IPv4 CIDRs/IPs),\n``\"ipv6-address-group\"`` (IPv6 CIDRs/IPs), or ``\"port-group\"``\n(TCP/UDP port numbers and ranges).",
+            "enum": [
+              "address-group",
+              "ipv6-address-group",
+              "port-group"
+            ],
             "type": "string"
           },
           "members": {
@@ -240,6 +252,11 @@
         "properties": {
           "action": {
             "description": "``\"allow\"``, ``\"block\"`` or ``\"reject\"``.",
+            "enum": [
+              "allow",
+              "block",
+              "reject"
+            ],
             "type": "string"
           },
           "allow_return_traffic": {
@@ -264,7 +281,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "description": {
@@ -325,6 +342,11 @@
           "ip_version": {
             "default": "IPV4",
             "description": "``\"IPV4\"`` (default), ``\"IPV6\"`` or ``\"IPV4_AND_IPV6\"``.",
+            "enum": [
+              "IPV4",
+              "IPV6",
+              "IPV4_AND_IPV6"
+            ],
             "type": "string"
           },
           "logging": {
@@ -340,6 +362,14 @@
           "protocol": {
             "default": "all",
             "description": "``\"all\"`` (default), ``\"tcp\"``, ``\"udp\"``, ``\"tcp_udp\"``,\n``\"icmp\"`` (IPv4) or ``\"icmpv6\"`` (IPv6). A port match needs\ntcp, udp or tcp_udp.",
+            "enum": [
+              "all",
+              "tcp",
+              "udp",
+              "tcp_udp",
+              "icmp",
+              "icmpv6"
+            ],
             "type": "string"
           },
           "source_addresses": {
@@ -399,7 +429,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -524,7 +554,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -570,6 +600,8 @@
           },
           "vlan_id": {
             "description": "802.1Q VLAN ID, 2-4094.",
+            "maximum": 4094,
+            "minimum": 2,
             "type": "integer"
           }
         },
@@ -591,7 +623,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -624,7 +656,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -664,6 +696,8 @@
           },
           "vlan_id": {
             "description": "802.1Q VLAN ID, 2-4094. Also drives the default subnet.",
+            "maximum": 4094,
+            "minimum": 2,
             "type": "integer"
           }
         },
@@ -684,7 +718,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -748,7 +782,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -807,7 +841,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "destination": {
@@ -817,6 +851,8 @@
           "distance": {
             "default": 1,
             "description": "Administrative distance (1-255). Lower wins when two\nroutes match the same destination. Defaults to ``1``.",
+            "maximum": 255,
+            "minimum": 1,
             "type": "integer"
           },
           "dry_run": {
@@ -856,7 +892,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -906,7 +942,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -935,7 +971,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dhcp_start": {
@@ -970,6 +1006,8 @@
           },
           "vlan_id": {
             "description": "802.1Q VLAN ID, 2-4094.",
+            "maximum": 4094,
+            "minimum": 2,
             "type": "integer"
           }
         },
@@ -1010,7 +1048,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1075,7 +1113,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1103,7 +1141,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "ddns_id": {
@@ -1131,7 +1169,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1159,7 +1197,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1187,7 +1225,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1215,7 +1253,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1243,7 +1281,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1271,7 +1309,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1299,7 +1337,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1327,7 +1365,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1355,7 +1393,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1383,7 +1421,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -1411,7 +1449,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1489,7 +1527,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1509,7 +1547,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1528,17 +1566,21 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours": {
             "default": 24,
             "description": "Look-back window in hours (default 24, max 720 = 30 days).",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 50,
             "description": "Max number of sessions to return (default 50, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           },
           "mac": {
@@ -1559,7 +1601,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "mac": {
@@ -1582,7 +1624,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1598,7 +1640,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1614,7 +1656,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1630,7 +1672,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "filter_id": {
@@ -1676,7 +1718,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -1699,7 +1741,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "mac": {
@@ -1745,7 +1787,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "ddns_id": {
@@ -1768,7 +1810,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "event_id": {
@@ -1791,7 +1833,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "group_id": {
@@ -1814,7 +1856,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1830,7 +1872,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1846,7 +1888,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "name": {
@@ -1879,6 +1921,8 @@
           "limit": {
             "default": 20,
             "description": "Maximum events returned (1 to 1000). Defaults to 20.",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -1894,7 +1938,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "route_id": {
@@ -1917,7 +1961,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1937,7 +1981,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1956,12 +2000,14 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "limit": {
             "default": 10,
             "description": "Max number of results to return (default 10, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -1977,7 +2023,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -1993,7 +2039,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2009,7 +2055,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2025,7 +2071,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "route_id": {
@@ -2048,7 +2094,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "rule_id": {
@@ -2094,7 +2140,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "wan_name": {
@@ -2115,7 +2161,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2158,16 +2204,25 @@
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours (1 to 720). Defaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 100,
             "description": "Maximum events returned (1 to 1000). Defaults to 100.",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           },
           "result": {
             "default": "",
             "description": "Optional ``\"granted\"`` or ``\"denied\"`` filter. Empty\n(default) returns both.",
+            "enum": [
+              "",
+              "granted",
+              "denied"
+            ],
             "type": "string"
           }
         },
@@ -2220,17 +2275,21 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours": {
             "default": 24,
             "description": "How far back to read the critical log, in hours (default\n24, max 720). Not used for archived alarms.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 50,
             "description": "Max number of alarms to return (default 50, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2246,7 +2305,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2262,7 +2321,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2272,13 +2331,18 @@
       "risk": "low"
     },
     {
-      "description": "List currently active wireless and wired clients.\n\nSide effects: None (read-only).\n\nMirrors the controller's Insights \u2192 Clients view: MAC, hostname, IP,\nnetwork, signal/satisfaction (wireless only), AP or switch port\n(wired), uptime, and last_seen.\n\nExample: list_clients(controller=\"default\")",
+      "description": "List currently active wireless and wired clients.\n\nSide effects: None (read-only).\n\nMirrors the controller's Insights \u2192 Clients view. By default each\nrecord keeps: mac, name, hostname, oui, ip, network, network_id,\nis_guest, is_wired, essid, ap_mac, radio, channel, signal,\nsatisfaction, sw_mac, sw_port, uptime, last_seen, blocked,\nuse_fixedip, fixed_ip, note, tx_bytes, rx_bytes (a field the\ncontroller did not send is left out).\n\nExample: list_clients(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "compact": {
+            "default": true,
+            "description": "``False`` returns the full controller record per client\n(packet and retry counters, rate tables, radio internals).",
+            "type": "boolean"
+          },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2294,7 +2358,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2320,18 +2384,18 @@
       "risk": "medium"
     },
     {
-      "description": "List every UniFi device adopted by this controller.\n\nSide effects: None (read-only).\n\nReturns one record per device (gateway, AP, switch). By default that\nis the full controller record (``_id``, ``mac``, ``type``, ``model``,\n``name``, ``ip``, ``version``, ``state``, ``uptime``, ``num_sta``,\n``satisfaction`` and every other field the controller carries, which\nruns to roughly 35 KB per device). With ``compact=True`` each record\nis reduced to ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``\nand ``state``, which is what an inventory or \"which AP is that\"\nquestion needs and fits a context window at any fleet size.\n\nExample: list_devices(controller=\"default\", compact=True)",
+      "description": "List every UniFi device adopted by this controller.\n\nSide effects: None (read-only).\n\nReturns one record per device (gateway, AP, switch). By default each\nrecord keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,\n``state``, ``version``, ``upgradable``, ``uptime`` and ``num_sta``,\nwhich answers inventory, \"which AP is that\" and firmware questions at\nany fleet size. ``compact=False`` returns the full controller record\n(port tables, radio tables, stats: roughly 35 KB per device).\n\nExample: list_devices(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "compact": {
-            "default": false,
-            "description": "``True`` returns the seven identity fields per device\ninstead of the full record. Default ``False`` keeps the\nexisting full output.",
+            "default": true,
+            "description": "``False`` returns the full controller record per device.",
             "type": "boolean"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2347,7 +2411,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2379,7 +2443,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2395,7 +2459,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2411,7 +2475,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2427,17 +2491,21 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours": {
             "default": 24,
             "description": "How far back to read, in hours (default 24, max 720).",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 50,
             "description": "Max number of events to return (default 50, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2464,11 +2532,15 @@
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours (1 to 720). Defaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 100,
             "description": "Maximum events returned (1 to 1000). Defaults to 100.",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2484,7 +2556,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2500,7 +2572,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2516,7 +2588,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2532,7 +2604,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2548,7 +2620,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2569,17 +2641,21 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours from now (1 to 720).\nDefaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 50,
             "description": "Maximum number of events returned, newest first (1 to\n1000). Defaults to 50.",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2595,7 +2671,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2611,7 +2687,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2627,7 +2703,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2647,12 +2723,14 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours (1 to 720). Defaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2671,7 +2749,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2692,22 +2770,32 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "detection_type": {
             "default": "person",
             "description": "One of ``\"person\"``, ``\"vehicle\"``, ``\"animal\"``,\n``\"package\"``. Defaults to ``\"person\"``.",
+            "enum": [
+              "person",
+              "vehicle",
+              "animal",
+              "package"
+            ],
             "type": "string"
           },
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours (1 to 720). Defaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 20,
             "description": "Maximum number of events returned, newest first (1 to\n1000). Defaults to 20.",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2728,17 +2816,21 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "hours": {
             "default": 24,
             "description": "How far back to read, in hours (default 24, max 720).",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           },
           "limit": {
             "default": 100,
             "description": "Max number of detections to return (default 100, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2754,12 +2846,14 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "limit": {
             "default": 10,
             "description": "Max number of clients to return (default 10, max 1000).",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -2775,7 +2869,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2791,7 +2885,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2823,7 +2917,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -2839,7 +2933,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -2876,7 +2970,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -2899,6 +2993,11 @@
           "recording_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "always",
+                  "motion",
+                  "never"
+                ],
                 "type": "string"
               },
               {
@@ -2911,6 +3010,7 @@
           "retention_days": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -2923,6 +3023,8 @@
           "sensitivity": {
             "anyOf": [
               {
+                "maximum": 100,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -2948,7 +3050,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3012,7 +3114,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3046,7 +3148,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3074,7 +3176,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -3108,7 +3210,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3141,7 +3243,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3169,7 +3271,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3202,7 +3304,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3212,6 +3314,11 @@
           },
           "mode": {
             "description": "One of ``\"always\"``, ``\"motion\"``, ``\"never\"``.",
+            "enum": [
+              "always",
+              "motion",
+              "never"
+            ],
             "type": "string"
           }
         },
@@ -3232,6 +3339,11 @@
           "auth": {
             "anyOf": [
               {
+                "enum": [
+                  "none",
+                  "hotspot",
+                  "custom"
+                ],
                 "type": "string"
               },
               {
@@ -3243,7 +3355,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3254,6 +3366,7 @@
           "expire_minutes": {
             "anyOf": [
               {
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -3325,11 +3438,16 @@
           "address_assignment": {
             "default": "",
             "description": "``\"slaac\"`` or ``\"dhcpv6\"``. Empty leaves it\nunchanged.",
+            "enum": [
+              "",
+              "slaac",
+              "dhcpv6"
+            ],
             "type": "string"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dns_auto": {
@@ -3367,6 +3485,12 @@
           "interface_type": {
             "default": "",
             "description": "``\"none\"``, ``\"pd\"`` (use the WAN-delegated\nprefix), or ``\"static\"``. Empty leaves it unchanged. When set to\n``\"pd\"`` the WAN binding is added automatically.",
+            "enum": [
+              "",
+              "none",
+              "pd",
+              "static"
+            ],
             "type": "string"
           },
           "network_id": {
@@ -3376,6 +3500,8 @@
           "prefix_id": {
             "default": -1,
             "description": "Sub-prefix id (e.g. ``0``, ``1``) selecting which /64 to\ncarve from the delegated /56, so multiple PD LANs don't collide.\nOnly valid with ``interface_type=\"pd\"``. Default ``-1`` means\n\"not supplied\" \u2014 the LAN keeps the controller-managed ``auto``\ncarve (only the primary LAN gets a /64). Supplying a value (``0``\nand up) writes ``ipv6_pd_prefixid`` AND pins\n``ipv6_setting_preference=\"manual\"`` so the controller honours the\npinned sub-prefix and the LAN carves its OWN /64. The\nDefault/MGMT LAN already holds id ``0``, so a second LAN needs a\ndistinct id (``1``, ``2``, ...). At most ``65535`` (a /48).",
+            "maximum": 65535,
+            "minimum": -1,
             "type": "integer"
           },
           "ra_enabled": {
@@ -3410,7 +3536,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3420,6 +3546,8 @@
           },
           "sensitivity": {
             "description": "Integer 0-100. Out-of-range values are rejected.",
+            "maximum": 100,
+            "minimum": 0,
             "type": "integer"
           }
         },
@@ -3439,7 +3567,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -3470,6 +3598,7 @@
           },
           "port_idx": {
             "description": "1-based port index.",
+            "minimum": 1,
             "type": "integer"
           },
           "portconf_id": {
@@ -3494,6 +3623,14 @@
         "properties": {
           "band": {
             "description": "``\"2g\"``, ``\"5g\"``, or ``\"6g\"`` (raw UniFi ids ``ng``,\n``na``, ``6e`` also accepted).",
+            "enum": [
+              "2g",
+              "5g",
+              "6g",
+              "ng",
+              "na",
+              "6e"
+            ],
             "type": "string"
           },
           "channel": {
@@ -3503,7 +3640,7 @@
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -3518,6 +3655,15 @@
           "width_mhz": {
             "default": 0,
             "description": "Channel width: 20, 40, 80, 160, 240, or 320.\n``0`` (default) leaves the width unchanged.",
+            "enum": [
+              0,
+              20,
+              40,
+              80,
+              160,
+              240,
+              320
+            ],
             "type": "integer"
           }
         },
@@ -3537,11 +3683,19 @@
         "properties": {
           "band": {
             "description": "``\"2g\"``, ``\"5g\"``, or ``\"6g\"`` (raw UniFi ids ``ng``,\n``na``, ``6e`` also accepted).",
+            "enum": [
+              "2g",
+              "5g",
+              "6g",
+              "ng",
+              "na",
+              "6e"
+            ],
             "type": "string"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -3560,6 +3714,8 @@
           "rssi_dbm": {
             "default": 0,
             "description": "Threshold in dBm (negative, e.g. ``-75``). Required\nwhen ``enabled=True``.",
+            "maximum": 0,
+            "minimum": -100,
             "type": "integer"
           }
         },
@@ -3580,11 +3736,19 @@
         "properties": {
           "band": {
             "description": "``\"2g\"``, ``\"5g\"``, or ``\"6g\"`` (raw UniFi ids ``ng``,\n``na``, ``6e`` also accepted).",
+            "enum": [
+              "2g",
+              "5g",
+              "6g",
+              "ng",
+              "na",
+              "6e"
+            ],
             "type": "string"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "device_mac": {
@@ -3598,6 +3762,13 @@
           },
           "mode": {
             "description": "``\"auto\"``, ``\"high\"``, ``\"medium\"``, ``\"low\"``, or\n``\"custom\"`` (requires ``power_dbm``).",
+            "enum": [
+              "auto",
+              "high",
+              "medium",
+              "low",
+              "custom"
+            ],
             "type": "string"
           },
           "power_dbm": {
@@ -3623,7 +3794,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3651,7 +3822,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3666,6 +3837,12 @@
           "mode": {
             "default": "",
             "description": "When ``enabled=True``, one of ``\"ids\"`` (detection-only)\nor ``\"ips\"`` (inline blocking). Empty (default) keeps the\ncurrent mode, or ``\"ids\"`` if inspection is off. Ignored\nwhen ``enabled=False``.",
+            "enum": [
+              "",
+              "off",
+              "ids",
+              "ips"
+            ],
             "type": "string"
           },
           "signature_categories": {
@@ -3700,16 +3877,28 @@
           "connection_type": {
             "default": "",
             "description": "``\"disabled\"``, ``\"dhcpv6\"``, ``\"pppoe\"``, or\n``\"static\"``. Empty leaves it unchanged. Most ISPs that hand\nout IPv6 (incl. Empire Access) use ``\"dhcpv6\"``.",
+            "enum": [
+              "",
+              "disabled",
+              "dhcpv6",
+              "pppoe",
+              "static"
+            ],
             "type": "string"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dns_preference": {
             "default": "",
             "description": "``\"auto\"`` or ``\"manual\"`` for IPv6 DNS. Empty\nleaves it unchanged.",
+            "enum": [
+              "",
+              "auto",
+              "manual"
+            ],
             "type": "string"
           },
           "dry_run": {
@@ -3725,6 +3914,12 @@
           "prefix_delegation": {
             "default": "",
             "description": "``\"none\"`` or ``\"prefix-delegation\"`` (alias for\nthe controller's wire value ``\"pd\"``; ``\"pd\"`` is also accepted).\nEmpty leaves it unchanged. Prefix delegation is required for your\nLANs to receive IPv6 subnets.",
+            "enum": [
+              "",
+              "none",
+              "prefix-delegation",
+              "pd"
+            ],
             "type": "string"
           },
           "wan_name": {
@@ -3751,6 +3946,8 @@
           "hours_back": {
             "default": 24,
             "description": "Look-back window in hours (1 to 720). Defaults to 24.",
+            "maximum": 720,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -3766,7 +3963,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3799,7 +3996,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3832,7 +4029,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           }
         },
@@ -3848,7 +4045,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3876,7 +4073,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3946,7 +4143,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -3980,7 +4177,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "ddns_id": {
@@ -4014,7 +4211,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4064,11 +4261,17 @@
           "action": {
             "default": "",
             "description": "New action: ``\"allow\"``, ``\"block\"`` or ``\"reject\"``.\nEmpty keeps the current one.",
+            "enum": [
+              "",
+              "allow",
+              "block",
+              "reject"
+            ],
             "type": "string"
           },
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "description": {
@@ -4152,7 +4355,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4186,7 +4389,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4220,7 +4423,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4254,7 +4457,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4288,7 +4491,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4338,7 +4541,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4391,7 +4594,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4425,7 +4628,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {
@@ -4459,7 +4662,7 @@
         "properties": {
           "controller": {
             "default": "default",
-            "description": "Name of the UniFi controller to target. Defaults to\n``\"default\"``.",
+            "description": "Name of the UniFi controller to target.",
             "type": "string"
           },
           "dry_run": {

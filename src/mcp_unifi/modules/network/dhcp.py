@@ -104,8 +104,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_dhcp_leases(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -163,8 +162,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 client lives on.
             name: Friendly display name (optional).
             hostname: DHCP hostname (optional).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -292,8 +290,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             local_dns_record: Local DNS name to resolve to ``fixed_ip``
                 (optional). When set, ``local_dns_record_enabled=true`` is
                 also sent.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -399,8 +396,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             lease_id: The ``_id`` from ``list_dhcp_leases``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.
