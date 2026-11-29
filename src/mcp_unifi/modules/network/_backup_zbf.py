@@ -723,6 +723,18 @@ async def plan_policies(
                 f"{label}: {len(held_here)} zones on this site are named {name!r}; restore "
                 "cannot tell which one the backup meant"
             )
+        # pick_zone below refuses lookalikes too (ADR 0013): a zone whose name
+        # differs from this one only in hidden or control characters reads the
+        # same. Say so, with the ids, rather than letting that refusal surface
+        # as "not a zone on this site".
+        alike = zp.find_by_id_or_name(zones_v1, name, refuse_lookalikes=True)
+        if len(alike) > 1:
+            ids = ", ".join(str(z.get("id")) for z in alike)
+            raise Blocked(
+                f"{label}: {len(alike)} zones on this site read as {name!r} once hidden and "
+                f"control characters are neutralised (ids {ids}); restore cannot tell which "
+                "one the backup meant"
+            )
         try:
             return pick_zone(zones_v1, name, label)
         except PolicyLookupError as exc:

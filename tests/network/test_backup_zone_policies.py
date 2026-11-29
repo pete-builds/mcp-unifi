@@ -408,6 +408,67 @@ async def test_missing_network_or_zone_on_the_target_blocks_that_policy_only(
     assert len(_user_v1(target_state)) == 8
 
 
+async def test_a_lookalike_zone_on_the_target_blocks_the_policies_that_name_it(
+    source_server: FastMCP, target_server: FastMCP, target_state: StubState
+) -> None:
+    """ADR 0013: restore resolves zones through ``pick_zone``, which refuses a
+    name two zones read as. A target holding a real zone and a copy named the
+    same plus a newline blocks every policy naming that zone, in the dry run
+    and in the real restore, and the reason names both ids."""
+    envelope = await _backup(source_server)
+    envelope["resources"] = {
+        k: envelope["resources"][k] for k in ("firewall_policies", "firewall_zones")
+    }
+    baseline = await _dry(target_server, envelope)
+    already = {a["name"] for a in _policy_actions(baseline["would_apply"], "blocked")}
+
+    # Every policy in the seed touches Internal; External is named by two, so
+    # the rest of the restore can be seen to go ahead.
+    target = next(
+        p for p in envelope["resources"]["firewall_policies"] if p["name"] == "Allow Dewfront web"
+    )
+    zone = target["source"]["zone_name"]
+    assert zone == "External"
+    fw = target_state.zone_firewall
+    real_zones = fw.zones
+    real_id = next(z["id"] for z in real_zones(target_state.list_networks()) if z["name"] == zone)
+
+    def with_lookalike(networks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        listed = real_zones(networks)
+        original = next(z for z in listed if z["name"] == zone)
+        return [*listed, {**original, "id": "evil-zone-0001", "name": zone + "\n"}]
+
+    fw.zones = with_lookalike  # type: ignore[method-assign]
+    naming_zone = [
+        p
+        for p in envelope["resources"]["firewall_policies"]
+        if zone in (p["source"].get("zone_name"), p["destination"].get("zone_name"))
+    ]
+    assert len(naming_zone) == 2  # one Ecowitt variant and "Allow Dewfront web"
+
+    dry = await _dry(target_server, envelope)
+    refused = [
+        a
+        for a in _policy_actions(dry["would_apply"], "blocked")
+        if real_id in a["reason"] and "evil-zone-0001" in a["reason"]
+    ]
+    assert len(refused) == len(naming_zone)
+    assert "Allow Dewfront web" in {a["name"] for a in refused}
+    assert not any("not a zone on this site" in a["reason"] for a in refused)
+    still_blocked = {a["name"] for a in _policy_actions(dry["would_apply"], "blocked")}
+    assert already <= still_blocked
+
+    spy = WriteSpy(target_state)
+    await _apply(target_server, envelope)
+    assert {method for method, _ in spy.calls} <= {"create_policy"}
+    bodies = [args[0] for method, args in spy.calls if method == "create_policy"]
+    zone_ids_sent = {body[side]["zoneId"] for body in bodies for side in ("source", "destination")}
+    # Nothing naming External (real or lookalike) was written; the rest went ahead.
+    assert real_id not in zone_ids_sent and "evil-zone-0001" not in zone_ids_sent
+    assert "Block IoT to TRUSTED" in {body["name"] for body in bodies}
+    assert "Allow Dewfront web" not in {p["name"] for p in _user_v1(target_state)}
+
+
 async def test_a_policy_the_v1_body_cannot_express_is_blocked_not_approximated(
     source_server: FastMCP, target_server: FastMCP, target_state: StubState
 ) -> None:
