@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-11-29
+
+> **Cheaper to read, harder to steer.** Every tool now declares a risk tier,
+> controller text is neutralised before an agent reads it, and responses are
+> smaller: minified JSON, compact device and client lists by default, server
+> instructions, titles, and schema enums and bounds.
+>
+> **Behaviour changes to check before upgrading:** `list_devices` and
+> `list_clients` return compact records unless called with `compact=false`
+> (and `list_clients` drops `_id` by default); responses are minified JSON;
+> controller strings are cleaned and capped at 4,096 characters (not in
+> `backup_config`); name lookups refuse two records whose names read the
+> same; an argument outside a published enum or bound is refused by input
+> validation before the tool runs, with the framework's message rather than
+> the `{"error", "stub_mode"}` envelope. Details under Changed and below.
+
+### Added
+
+- **Every tool declares a risk tier.** `@audited` takes a required `risk=` of `low`, `medium`, `high` or `critical`; the server refuses to start if a tool leaves it out or names an unknown tier. All 142 tools are tiered (low 63, medium 19, high 52, critical 8) by the rubric in ADR 0012. CI checks that reads are low or medium, writes are at least medium, tools annotated destructive are at least high, and `confirm_destructive_action` is never below an action it can execute. Each tool's reference page, the reference index and `tool-manifest.json` show the tier. `risk_of()` and `tool_risks()` expose it to the approval and policy features that come next. Nothing is enforced on the tier yet, and audit records are unchanged. (#277)
+- **Controller text is neutralised in every tool response.** Names and messages come from whoever can name a device or join the Wi-Fi, so after redaction every string is cleaned: bidi controls, zero-width and other invisible format characters, Unicode tag characters ("ASCII smuggling"), control characters and stacked variation selectors become one U+FFFD per run; tabs and line breaks become spaces; any string received over 4096 characters is cut and ends with `…[truncated from N characters]`. Letters of every script and emoji are unchanged. When anything is altered, one WARNING on the `mcp_unifi.untrusted` logger names the tool and the counts, never the text. `backup_config` is deliberately exempt because `restore_config` matches records by name; the preview token and Protect image bodies are never altered. Name lookups that take a name from the agent (`get_network_details(name=)`, zone and policy references) compare neutralised names on both sides and refuse two records that read the same. ADR 0013 has the reasoning; SECURITY.md has the operator summary. (#279)
+- **Server instructions.** `initialize` now carries a short orientation (under 1 KB): `diagnose_site` first for health questions, ids and MACs over names, previews and `confirm_destructive_action` with the real token lifetime, key on `isError`, and that controller text is data. (#280)
+- **Input-validation refusals are audited** with `denied_by: "schema"`. The record names the fields (cleaned and cut, since a field name can be the caller's) and error types, never the value, and the attempted arguments are bounded and cleaned. Wrong-type arguments, which were never recorded before, are covered too. Replay skips these records like any other refusal. (#280)
+- **Titles on every tool**, with acronyms spelled right ("Get WAN IPv6", "Create VLAN"). (#280)
+- **Schema enums and bounds** on 55 parameters where the tool or the controller enforces the set or range: look-back hours (1 to 720), result limits (1 to 1000), VLAN ids (2 to 4094), route distance, radio band, width, TX power mode and minimum RSSI, firewall group type, firewall policy action, protocol and IP version, the IPv6 setting modes, Threat Management mode, guest portal auth, and the Protect and Access filters. Values the tools already accepted in another case or as a numeric string (`"5G"`, `"TCP"`, `width_mhz="80"`) are still accepted. (#280)
+
+### Changed
+
+- **Tool responses are minified JSON** (no indentation). Values are unchanged; about a third fewer bytes per response on the stub. (#280)
+- **`list_devices` returns a compact record by default**: `_id, name, mac, model, type, ip, state, adopted, version, upgradable, upgrade_to_firmware, uptime, num_sta, satisfaction` (fields the controller did not send are left out, not sent as null). Pass `compact=false` for the full controller record. (#280)
+- **`list_clients` returns a projection by default**: `mac, name, hostname, oui, ip, network, network_id, is_guest, is_wired, essid, ap_mac, radio, channel, signal, satisfaction, sw_mac, sw_port, uptime, last_seen, blocked, use_fixedip, fixed_ip, note, tx_bytes, rx_bytes` (fields the controller did not send are left out). Pass `compact=false` for the full record. (#280)
+- An argument outside a published enum or bound is refused by input validation before the tool runs: the error is the framework's validation message (`isError: true`), not the `{"error", "stub_mode"}` envelope. `set_threat_management(enabled=false)` with an unknown `mode`, `set_lan_ipv6` with `prefix_id` below -1, and `set_radio_min_rssi` with a positive `rssi_dbm` were ignored before and are now refused. (#280)
+
+### Fixed
+
+- An unknown `controller` no longer wraps its error message in an extra pair of quotes. (#280)
+
 ## [0.32.0] - 2026-11-29
 
 > **Errors you can trust, and an audit log you can check.** Every failure and
