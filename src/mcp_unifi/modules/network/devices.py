@@ -53,10 +53,13 @@ _BAND_BY_RADIO: dict[str, str] = {v: k for k, v in _RADIO_BY_BAND.items()}
 _TX_POWER_MODES: frozenset[str] = frozenset({"auto", "high", "medium", "low", "custom"})
 
 #: What ``list_devices`` keeps per device by default (``compact=True``). The
-#: seven identity fields from issue #124 item 12, plus the four status fields
-#: an inventory or health question reads next (``version``, ``upgradable``,
-#: ``uptime``, ``num_sta``), the same fields ``diagnose_site`` reads from a
-#: device. A full controller device record runs to tens of kilobytes.
+#: seven identity fields from issue #124 item 12, plus the status fields an
+#: inventory or health question reads next and that ``diagnose_site`` cites in
+#: its findings: ``adopted``, ``version``, ``upgradable``,
+#: ``upgrade_to_firmware``, ``uptime``, ``num_sta``, ``satisfaction``. CPU and
+#: memory (``system-stats``) are left to ``get_device_stats``, the call
+#: ``diagnose_site`` names for them. A field the controller did not send is
+#: left out, not sent as null. A full device record runs to tens of kilobytes.
 COMPACT_DEVICE_FIELDS: tuple[str, ...] = (
     "_id",
     "name",
@@ -65,10 +68,13 @@ COMPACT_DEVICE_FIELDS: tuple[str, ...] = (
     "type",
     "ip",
     "state",
+    "adopted",
     "version",
     "upgradable",
+    "upgrade_to_firmware",
     "uptime",
     "num_sta",
+    "satisfaction",
 )
 _CHANNEL_WIDTHS: frozenset[int] = frozenset({20, 40, 80, 160, 240, 320})
 
@@ -210,10 +216,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Returns one record per device (gateway, AP, switch). By default each
         record keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,
-        ``state``, ``version``, ``upgradable``, ``uptime`` and ``num_sta``,
-        which answers inventory, "which AP is that" and firmware questions at
-        any fleet size. ``compact=False`` returns the full controller record
-        (port tables, radio tables, stats: roughly 35 KB per device).
+        ``state``, ``adopted``, ``version``, ``upgradable``,
+        ``upgrade_to_firmware``, ``uptime``, ``num_sta`` and ``satisfaction``
+        (a field the controller did not send is left out), which answers
+        inventory, "which AP is that" and firmware questions at any fleet
+        size. CPU and memory are in ``get_device_stats``. ``compact=False``
+        returns the full controller record (port tables, radio tables, stats:
+        roughly 35 KB per device).
 
         Example: list_devices(controller="default")
 
@@ -229,7 +238,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             devices = await backend.list_devices()
             if compact:
                 devices = [
-                    {key: d.get(key) for key in COMPACT_DEVICE_FIELDS}
+                    {key: d[key] for key in COMPACT_DEVICE_FIELDS if key in d}
                     for d in devices
                     if isinstance(d, dict)
                 ]

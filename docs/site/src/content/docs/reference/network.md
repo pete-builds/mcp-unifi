@@ -14,7 +14,7 @@ Every tool returns a JSON string. Errors are returned as `{"error": "...", "stub
 
 | Tool | Type | dry_run | Description |
 |---|---|---|---|
-| `list_devices` | read | — | List adopted gateways, APs, and switches with state, uptime, and per-radio info. |
+| `list_devices` | read | — | List adopted gateways, APs, and switches. By default a compact record each (id, name, MAC, model, type, IP, state, adoption, firmware and upgrade, uptime, client count, satisfaction); `compact=false` for the full controller record with port and radio tables. |
 | `restart_device` | write | yes | Restart an adopted device by MAC. |
 | `locate_device` | write | yes | Toggle the LED locate beacon on a device. |
 | `set_port_state` | write | yes | Override one switch port (PoE, enable, profile). Preserves other port overrides in real mode. |
@@ -59,7 +59,7 @@ Every tool returns a JSON string. Errors are returned as `{"error": "...", "stub
 
 | Tool | Type | dry_run | Description |
 |---|---|---|---|
-| `list_clients` | read | — | List connected wireless and wired clients (MAC, hostname, IP, signal, AP or switch port, uptime). |
+| `list_clients` | read | — | List connected wireless and wired clients. By default 25 fields each (MAC, names, IP, network, signal, AP or switch port, uptime, reservation, traffic); `compact=false` for the full controller record. |
 | `block_client` | write | yes | Block a client by MAC. |
 | `unblock_client` | write | yes | Unblock a previously-blocked client. |
 | `reconnect_client` | write | yes | Force a client to reconnect (kick-sta). |

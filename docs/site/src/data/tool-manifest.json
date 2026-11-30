@@ -2384,7 +2384,7 @@
       "risk": "medium"
     },
     {
-      "description": "List every UniFi device adopted by this controller.\n\nSide effects: None (read-only).\n\nReturns one record per device (gateway, AP, switch). By default each\nrecord keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,\n``state``, ``version``, ``upgradable``, ``uptime`` and ``num_sta``,\nwhich answers inventory, \"which AP is that\" and firmware questions at\nany fleet size. ``compact=False`` returns the full controller record\n(port tables, radio tables, stats: roughly 35 KB per device).\n\nExample: list_devices(controller=\"default\")",
+      "description": "List every UniFi device adopted by this controller.\n\nSide effects: None (read-only).\n\nReturns one record per device (gateway, AP, switch). By default each\nrecord keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,\n``state``, ``adopted``, ``version``, ``upgradable``,\n``upgrade_to_firmware``, ``uptime``, ``num_sta`` and ``satisfaction``\n(a field the controller did not send is left out), which answers\ninventory, \"which AP is that\" and firmware questions at any fleet\nsize. CPU and memory are in ``get_device_stats``. ``compact=False``\nreturns the full controller record (port tables, radio tables, stats:\nroughly 35 KB per device).\n\nExample: list_devices(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {

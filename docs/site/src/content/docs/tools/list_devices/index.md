@@ -14,10 +14,13 @@ Side effects: None (read-only).
 
 Returns one record per device (gateway, AP, switch). By default each
 record keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,
-``state``, ``version``, ``upgradable``, ``uptime`` and ``num_sta``,
-which answers inventory, "which AP is that" and firmware questions at
-any fleet size. ``compact=False`` returns the full controller record
-(port tables, radio tables, stats: roughly 35 KB per device).
+``state``, ``adopted``, ``version``, ``upgradable``,
+``upgrade_to_firmware``, ``uptime``, ``num_sta`` and ``satisfaction``
+(a field the controller did not send is left out), which answers
+inventory, "which AP is that" and firmware questions at any fleet
+size. CPU and memory are in ``get_device_stats``. ``compact=False``
+returns the full controller record (port tables, radio tables, stats:
+roughly 35 KB per device).
 
 ## Example
 

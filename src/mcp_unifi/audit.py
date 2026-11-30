@@ -100,7 +100,8 @@ class AuditEvent:
     client_id: str | None = None
     #: Which control refused this call before it ever reached the tool body
     #: (v0.21.0+): ``"readonly"`` for the write gate, ``"scope"`` for
-    #: per-client module scoping. ``None`` on every call that was actually
+    #: per-client module scoping, ``"schema"`` for an argument the tool's
+    #: input schema refused. ``None`` on every call that was actually
     #: dispatched, so ``jq 'select(.denied_by)'`` isolates exactly the
     #: attempts that were blocked.
     #:

@@ -45,14 +45,22 @@ async def test_list_devices_is_compact_by_default(stub_server: FastMCP) -> None:
         "type",
         "ip",
         "state",
+        "adopted",
         "version",
         "upgradable",
+        "upgrade_to_firmware",
         "uptime",
         "num_sta",
+        "satisfaction",
     }
+    by_mac = {d["mac"]: d for d in full}
     for record in compact:
-        assert set(record) == set(devices.COMPACT_DEVICE_FIELDS)
-        assert record["mac"]
+        # Exactly the kept fields the controller sent: absent ones are left
+        # out, never sent as null (the stub sends no upgradable flag).
+        source = by_mac[record["mac"]]
+        assert set(record) == set(devices.COMPACT_DEVICE_FIELDS) & set(source)
+        assert record == {k: source[k] for k in record}
+        assert "upgradable" not in record
     # Stub devices carry fields the compact view leaves out.
     assert any("system-stats" in d for d in full)
     assert not any("system-stats" in d for d in compact)

@@ -47,6 +47,17 @@ here: :class:`mcp_unifi.responses.AdaptiveResponseMiddleware` sets it for every
 envelope, and ``server.build_server`` installs both gates inside it so their
 refusals pass through it. What tells a refusal apart from a failure is
 ``denied_by`` in the audit record, which only the operator sees.
+
+Input-validation refusals (both transports)
+-------------------------------------------
+A third refusal happens below both gates: an argument outside the tool's
+input schema (a wrong type, an enum value it does not list, a number past a
+bound) is refused by FastMCP before the tool body, and so before
+``@audited``, runs. :class:`SchemaRefusalAuditMiddleware` records each one
+with ``denied_by="schema"`` and lets the refusal continue to the caller
+unchanged. The record's ``error`` names the offending fields and Pydantic's
+error types only, never the value: the framework's own message quotes the
+input, and a too-long passphrase would otherwise reach the log as written.
 """
 
 from __future__ import annotations
@@ -55,6 +66,8 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+import pydantic
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware.middleware import (
     CallNext,
     Middleware,
@@ -65,7 +78,9 @@ from mcp import types as mt
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi.modules._audit import tool_mutates
+from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
+from mcp_unifi.untrusted import neutralize_untrusted_text
 
 logger = logging.getLogger("mcp_unifi.scoping")
 
@@ -84,6 +99,8 @@ MUTATING_TAG = "mutating"
 #: "widen this client's token".
 DENIED_BY_READONLY = "readonly"
 DENIED_BY_SCOPE = "scope"
+#: An argument the tool's input schema refused, before the tool body ran.
+DENIED_BY_SCHEMA = "schema"
 
 
 class ScopeMiddleware(Middleware):
@@ -248,6 +265,7 @@ async def _record_refusal(
     tool_name: str,
     denied_by: str,
     error: str,
+    args: dict[str, Any] | None = None,
 ) -> None:
     """Write a refused call into the audit log.
 
@@ -267,7 +285,8 @@ async def _record_refusal(
     more, and the control itself would appear to have failed open.
     """
     try:
-        args = _attempted_args(context)
+        if args is None:
+            args = _attempted_args(context)
         client_id = _current_client_id()
         # A refused call never reaches ``@audited``, so it would otherwise be
         # invisible in a trace backend while being one of the most interesting
@@ -383,6 +402,67 @@ class WriteGateMiddleware(Middleware):
         )
 
 
+class SchemaRefusalAuditMiddleware(Middleware):
+    """Record every call the tool's input schema refused, then let it fail as before.
+
+    Registered innermost, beside the tool, so it sees exactly the calls that
+    got past the read-only and scope gates (each of which records its own
+    refusal and never reaches the tool) and were then refused on their
+    arguments. The exception is re-raised untouched: the caller gets the same
+    ``isError`` result it got before this middleware existed.
+
+    Only argument validation is recorded: a FastMCP ``ValidationError`` whose
+    cause is a Pydantic error for the ``call[<tool>]`` model. Anything else
+    (an unknown tool, an error inside a tool body, which ``@audited`` already
+    recorded) passes through without a second record.
+    """
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, Any],
+    ) -> Any:
+        try:
+            return await call_next(context)
+        except FastMCPValidationError as exc:
+            tool_name = context.message.name
+            cause = exc.__cause__
+            if isinstance(cause, pydantic.ValidationError) and cause.title == f"call[{tool_name}]":
+                await _record_refusal(
+                    context,
+                    tool_name=tool_name,
+                    denied_by=DENIED_BY_SCHEMA,
+                    error=schema_refusal_message(cause),
+                    # Bounded and cleaned like any controller text: a refusal
+                    # is often a value that was too long to accept, and the
+                    # record must not become the place it is stored whole.
+                    # Secret-named arguments are still scrubbed by emit().
+                    args=neutralize_untrusted_text(_attempted_args(context)),
+                )
+            raise
+
+
+def schema_refusal_message(exc: pydantic.ValidationError) -> str:
+    """The audit ``error`` for a schema refusal: field locations and error types only.
+
+    Pydantic's own message quotes each rejected input (``input_value=...``),
+    so it is never used here. ``include_input=False`` keeps the value out of
+    the structured errors too, and the remaining fields go through
+    :func:`redact` before they are formatted.
+    """
+    problems: list[str] = []
+    for error in exc.errors(include_input=False, include_url=False, include_context=False):
+        loc = [str(part) for part in error.get("loc", ())]
+        entry = redact({"loc": loc, "type": error.get("type")})
+        location = ".".join(entry["loc"]) or "(arguments)"
+        problems.append(f"{location}: {entry['type']}")
+    detail = "; ".join(problems) or "invalid arguments"
+    return (
+        f"Refused by input validation ({detail}). The tool did not run and no call "
+        "was made to the controller."
+    )
+
+
 def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
     """Build a refusal as the server's standard error envelope.
 
@@ -396,10 +476,13 @@ def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
 
 __all__ = [
     "DENIED_BY_READONLY",
+    "DENIED_BY_SCHEMA",
     "DENIED_BY_SCOPE",
     "MUTATING_TAG",
     "WILDCARD",
+    "SchemaRefusalAuditMiddleware",
     "ScopeMiddleware",
     "WriteGateMiddleware",
     "refusal_result",
+    "schema_refusal_message",
 ]

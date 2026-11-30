@@ -77,8 +77,22 @@ def _fold_upper(value: Any) -> Any:
     return value.strip().upper() if isinstance(value, str) else value
 
 
+def _int_if_numeric(value: Any) -> Any:
+    """``"80"`` -> ``80``: the coercion an ``int`` parameter always applied.
+
+    A ``Literal`` of ints matches exactly, so without this a numeric string
+    that the plain ``int`` signature accepted would be refused.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return value
+
+
 FoldLower = BeforeValidator(_fold_lower)
 FoldUpper = BeforeValidator(_fold_upper)
+IntIfNumeric = BeforeValidator(_int_if_numeric)
 
 # Log and event look-back windows, in hours: 1 to 720 (30 days) everywhere.
 LookbackHours = Annotated[int, Field(ge=1, le=720)]
@@ -102,8 +116,9 @@ RadioBand = Annotated[Literal["2g", "5g", "6g", "ng", "na", "6e"], FoldLower]
 # ``set_radio_tx_power`` modes.
 TxPowerMode = Annotated[Literal["auto", "high", "medium", "low", "custom"], FoldLower]
 
-# Channel width in MHz; 0 leaves the width unchanged.
-ChannelWidth = Literal[0, 20, 40, 80, 160, 240, 320]
+# Channel width in MHz; 0 leaves the width unchanged. ``"80"`` is accepted as
+# 80, as it was when the parameter was a plain ``int``.
+ChannelWidth = Annotated[Literal[0, 20, 40, 80, 160, 240, 320], IntIfNumeric]
 
 # Minimum-RSSI threshold in dBm; 0 means "not supplied".
 MinRssiDbm = Annotated[int, Field(ge=-100, le=0)]
@@ -169,6 +184,7 @@ __all__ = [
     "FoldLower",
     "FoldUpper",
     "GuestPortalAuth",
+    "IntIfNumeric",
     "LanV6AddressAssignment",
     "LanV6InterfaceType",
     "LookbackHours",

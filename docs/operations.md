@@ -36,7 +36,7 @@ actually waits for.
 | `mcp.tool.name` | string | always | Which tool was called |
 | `mcp.tool.mutates` | bool | always | Was this a write attempt |
 | `mcp.tool.dry_run` | bool | the tool has a preview mode and the caller passed the flag | Was the change previewed or applied |
-| `mcp.tool.denied_by` | string | the call was refused | Which control refused it: `readonly` or `scope` |
+| `mcp.tool.denied_by` | string | the call was refused | Which control refused it: `readonly`, `scope` or `schema` |
 | `mcp.tool.controller` | string | always | Which named controller it was routed to |
 | `mcp.tool.client_id` | string | HTTP transport with auth enabled | Which caller |
 | `mcp.tool.outcome` | string | always | `ok`, `error`, or `refused` |
