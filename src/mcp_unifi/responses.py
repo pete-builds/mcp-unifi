@@ -2,7 +2,8 @@
 
 WHAT A CLIENT GETS
 ------------------
-Every tool in this server returns an indented JSON string. MCP revision
+Every tool in this server returns a minified JSON string (see
+:func:`dumps_minified`). MCP revision
 ``2025-06-18`` added ``structuredContent`` to ``CallToolResult``: a place to
 put the same data as a parsed object. For a client that negotiated that
 revision this middleware sends:
@@ -114,6 +115,27 @@ MAX_COMPACT_TEXT_CHARS = 2000
 
 #: Envelope keys holding a record count, in the order they are preferred.
 _COUNT_KEYS = ("count", "returned_count", "total_count")
+
+#: ``json.dumps`` separators with no whitespace. Every byte of a tool's text
+#: block is paid for in the caller's context window, and indentation alone
+#: was roughly a third of a typical list response.
+MINIFIED_SEPARATORS = (",", ":")
+
+
+def dumps_minified(data: object) -> str:
+    """Serialise ``data`` as JSON with no indentation and no padding.
+
+    The one JSON writer for tool text: every tool response
+    (:func:`mcp_unifi.modules.network._common.dump_json`), the preview
+    envelope and the gate refusals go through it. It changes layout only:
+    ``json.loads`` of its output equals ``json.loads`` of the indented form,
+    so ``structuredContent`` (parsed from this text) and the
+    ``backup_config`` to ``restore_config`` round trip are unchanged.
+    ``ensure_ascii`` stays on, so no raw bidi or invisible character can
+    appear in the text block (ADR 0013 relies on that for the backup).
+    """
+    result: str = json.dumps(data, separators=MINIFIED_SEPARATORS, default=str)
+    return result
 
 
 def is_error_envelope(payload: Any) -> bool:
@@ -411,10 +433,12 @@ def _negotiated_revision(context: MiddlewareContext[Any]) -> str | None:
 
 __all__ = [
     "MAX_COMPACT_TEXT_CHARS",
+    "MINIFIED_SEPARATORS",
     "STRUCTURED_CONTENT_REVISION",
     "AdaptiveResponseMiddleware",
     "SimulatedDataNoticeMiddleware",
     "compact_content_text",
+    "dumps_minified",
     "is_error_envelope",
     "supports_structured_content",
 ]

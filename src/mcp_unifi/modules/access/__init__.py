@@ -26,6 +26,13 @@ from mcp_unifi.annotations import READ_ONLY
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    AccessResultFilter,
+    CredentialTypeFilter,
+    LookbackHours,
+    NonNegativeDays,
+    ResultLimit,
+)
 from mcp_unifi.modules.network._common import format_json as _format_json
 from mcp_unifi.modules.network._common import make_err
 from mcp_unifi.redaction import redact
@@ -131,8 +138,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_doors(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "access")
@@ -306,8 +312,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("audit_expiring_credentials", mutates=False, risk="medium")
     async def audit_expiring_credentials(
-        days_ahead: int = 30,
-        credential_type: str = "",
+        days_ahead: NonNegativeDays = 30,
+        credential_type: CredentialTypeFilter = "",
         controller: str = "default",
     ) -> str:
         """Return credentials expiring within ``days_ahead`` days.
@@ -463,10 +469,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_access_events", mutates=False, risk="medium")
     async def list_access_events(
-        hours_back: int = 24,
-        result: str = "",
+        hours_back: LookbackHours = 24,
+        result: AccessResultFilter = "",
         door_id: str = "",
-        limit: int = 100,
+        limit: ResultLimit = 100,
         controller: str = "default",
     ) -> str:
         """List badge-scan / door events with filters.
@@ -506,7 +512,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("get_recent_access_events", mutates=False, risk="medium")
     async def get_recent_access_events(
-        limit: int = 20,
+        limit: ResultLimit = 20,
         controller: str = "default",
     ) -> str:
         """Return the most recent N events across every door.
@@ -536,7 +542,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("summarize_access_activity", mutates=False, risk="medium")
     async def summarize_access_activity(
-        hours_back: int = 24,
+        hours_back: LookbackHours = 24,
         controller: str = "default",
     ) -> str:
         """Aggregate badge events by door, user, and outcome.
@@ -626,9 +632,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_failed_access_attempts", mutates=False, risk="medium")
     async def list_failed_access_attempts(
-        hours_back: int = 24,
+        hours_back: LookbackHours = 24,
         door_id: str = "",
-        limit: int = 100,
+        limit: ResultLimit = 100,
         controller: str = "default",
     ) -> str:
         """Return only ``result == "denied"`` events within the window.

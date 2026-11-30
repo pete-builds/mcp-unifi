@@ -66,6 +66,14 @@ from mcp_unifi.annotations import READ_ONLY, WRITE_IDEMPOTENT
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    LanV6AddressAssignment,
+    LanV6InterfaceType,
+    PrefixId,
+    V6DnsPreference,
+    WanV6ConnectionType,
+    WanV6PrefixDelegation,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 
 if TYPE_CHECKING:
@@ -251,8 +259,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             wan_name: Restrict the view to a single WAN by display name
                 (e.g. ``"Internet 1"``). Empty (default) returns every WAN.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -274,10 +281,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=WRITE_IDEMPOTENT)
     @audited("set_wan_ipv6", mutates=True, risk="critical")
     async def set_wan_ipv6(
-        connection_type: str = "",
-        prefix_delegation: str = "",
+        connection_type: WanV6ConnectionType = "",
+        prefix_delegation: WanV6PrefixDelegation = "",
         pd_size: int = 0,
-        dns_preference: str = "",
+        dns_preference: V6DnsPreference = "",
         wan_name: str = "",
         controller: str = "default",
         dry_run: bool = False,
@@ -328,8 +335,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             wan_name: Display name of the WAN to target (e.g. ``"Internet 1"``).
                 Required only on multi-WAN gateways; single-WAN gateways match
                 automatically.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after diff without applying it.
         """
         ct = connection_type.strip().lower()
@@ -426,12 +432,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_lan_ipv6", mutates=True, risk="high")
     async def set_lan_ipv6(
         network_id: str,
-        interface_type: str = "",
+        interface_type: LanV6InterfaceType = "",
         ra_enabled: bool | None = None,
-        address_assignment: str = "",
+        address_assignment: LanV6AddressAssignment = "",
         dns_auto: bool | None = None,
         dns_servers: list[str] | None = None,
-        prefix_id: int = -1,
+        prefix_id: PrefixId = -1,
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
@@ -513,8 +519,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 pinned sub-prefix and the LAN carves its OWN /64. The
                 Default/MGMT LAN already holds id ``0``, so a second LAN needs a
                 distinct id (``1``, ``2``, ...). At most ``65535`` (a /48).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after diff without applying it.
         """
         it = interface_type.strip().lower()

@@ -30,6 +30,7 @@ from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules._params import (
     BoundedName,
+    RouteDistance,
 )
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
@@ -89,8 +90,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_routes(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -113,8 +113,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             route_id: The ``_id`` from ``list_routes``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -133,7 +132,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         name: BoundedName,
         destination: str,
         next_hop: str,
-        distance: int = 1,
+        distance: RouteDistance = 1,
         enabled: bool = True,
         controller: str = "default",
         dry_run: bool = False,
@@ -163,8 +162,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             distance: Administrative distance (1-255). Lower wins when two
                 routes match the same destination. Defaults to ``1``.
             enabled: ``False`` creates the route disabled for staging.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -228,8 +226,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``static-route_network`` (destination CIDR),
                 ``static-route_nexthop`` (next-hop IP),
                 ``static-route_distance``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -285,8 +282,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             route_id: The ``_id`` from ``list_routes``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

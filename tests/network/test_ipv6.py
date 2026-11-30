@@ -13,6 +13,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -109,8 +110,9 @@ async def test_set_wan_ipv6_requires_a_field(stub_server: FastMCP) -> None:
 
 
 async def test_set_wan_ipv6_rejects_bad_type(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "set_wan_ipv6", {"connection_type": "ipv6plus"})
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="connection_type"):
+        await _call(stub_server, "set_wan_ipv6", {"connection_type": "ipv6plus"})
 
 
 async def test_set_wan_ipv6_rejects_bad_pd_size(stub_server: FastMCP) -> None:
@@ -557,10 +559,9 @@ async def test_set_lan_ipv6_rejects_bad_interface_type(
     stub_server: FastMCP, stub_state: StubState
 ) -> None:
     lan_id = _lan_id(stub_state)
-    result = await _call(
-        stub_server, "set_lan_ipv6", {"network_id": lan_id, "interface_type": "magic"}
-    )
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="interface_type"):
+        await _call(stub_server, "set_lan_ipv6", {"network_id": lan_id, "interface_type": "magic"})
 
 
 # ---------------------------------------------------------------------------
@@ -834,12 +835,13 @@ async def test_set_lan_ipv6_refuses_a_prefix_id_no_delegation_can_hold(
     stub_server: FastMCP, stub_state: StubState
 ) -> None:
     lan_id = _lan_id(stub_state)
-    result = await _call(
-        stub_server,
-        "set_lan_ipv6",
-        {"network_id": lan_id, "interface_type": "pd", "prefix_id": 100000, "dry_run": True},
-    )
-    assert "prefix_id 100000 out of range" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="prefix_id"):
+        await _call(
+            stub_server,
+            "set_lan_ipv6",
+            {"network_id": lan_id, "interface_type": "pd", "prefix_id": 100000, "dry_run": True},
+        )
     ok = await _call(
         stub_server,
         "set_lan_ipv6",

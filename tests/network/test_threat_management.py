@@ -12,8 +12,10 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from tests.network.conftest import BASE, _call
@@ -70,13 +72,13 @@ async def test_set_threat_management_replaces_categories(
 
 
 async def test_set_threat_management_invalid_mode(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "set_threat_management",
-        {"enabled": True, "mode": "blocking"},
-    )
-    assert "error" in result
-    assert "mode" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="mode"):
+        await _call(
+            stub_server,
+            "set_threat_management",
+            {"enabled": True, "mode": "blocking"},
+        )
 
 
 async def test_set_threat_management_dry_run(stub_server: FastMCP, stub_state: StubState) -> None:

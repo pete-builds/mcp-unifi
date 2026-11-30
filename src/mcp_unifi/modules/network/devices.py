@@ -26,6 +26,11 @@ from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules._params import (
     BoundedName,
+    ChannelWidth,
+    MinRssiDbm,
+    PortIndex,
+    RadioBand,
+    TxPowerMode,
 )
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.redaction import redact
@@ -47,8 +52,30 @@ _BAND_BY_RADIO: dict[str, str] = {v: k for k, v in _RADIO_BY_BAND.items()}
 
 _TX_POWER_MODES: frozenset[str] = frozenset({"auto", "high", "medium", "low", "custom"})
 
-#: What ``list_devices(compact=True)`` keeps per device (issue #124, item 12).
-_COMPACT_DEVICE_FIELDS: tuple[str, ...] = ("_id", "name", "mac", "model", "type", "ip", "state")
+#: What ``list_devices`` keeps per device by default (``compact=True``). The
+#: seven identity fields from issue #124 item 12, plus the status fields an
+#: inventory or health question reads next and that ``diagnose_site`` cites in
+#: its findings: ``adopted``, ``version``, ``upgradable``,
+#: ``upgrade_to_firmware``, ``uptime``, ``num_sta``, ``satisfaction``. CPU and
+#: memory (``system-stats``) are left to ``get_device_stats``, the call
+#: ``diagnose_site`` names for them. A field the controller did not send is
+#: left out, not sent as null. A full device record runs to tens of kilobytes.
+COMPACT_DEVICE_FIELDS: tuple[str, ...] = (
+    "_id",
+    "name",
+    "mac",
+    "model",
+    "type",
+    "ip",
+    "state",
+    "adopted",
+    "version",
+    "upgradable",
+    "upgrade_to_firmware",
+    "uptime",
+    "num_sta",
+    "satisfaction",
+)
 _CHANNEL_WIDTHS: frozenset[int] = frozenset({20, 40, 80, 160, 240, 320})
 
 #: Standard 20 MHz channel numbers per radio. Deliberately not regulatory:
@@ -182,28 +209,26 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_devices", mutates=False, risk="low")
-    async def list_devices(controller: str = "default", compact: bool = False) -> str:
+    async def list_devices(controller: str = "default", compact: bool = True) -> str:
         """List every UniFi device adopted by this controller.
 
         Side effects: None (read-only).
 
-        Returns one record per device (gateway, AP, switch). By default that
-        is the full controller record (``_id``, ``mac``, ``type``, ``model``,
-        ``name``, ``ip``, ``version``, ``state``, ``uptime``, ``num_sta``,
-        ``satisfaction`` and every other field the controller carries, which
-        runs to roughly 35 KB per device). With ``compact=True`` each record
-        is reduced to ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``
-        and ``state``, which is what an inventory or "which AP is that"
-        question needs and fits a context window at any fleet size.
+        Returns one record per device (gateway, AP, switch). By default each
+        record keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,
+        ``state``, ``adopted``, ``version``, ``upgradable``,
+        ``upgrade_to_firmware``, ``uptime``, ``num_sta`` and ``satisfaction``
+        (a field the controller did not send is left out), which answers
+        inventory, "which AP is that" and firmware questions at any fleet
+        size. CPU and memory are in ``get_device_stats``. ``compact=False``
+        returns the full controller record (port tables, radio tables, stats:
+        roughly 35 KB per device).
 
-        Example: list_devices(controller="default", compact=True)
+        Example: list_devices(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
-            compact: ``True`` returns the seven identity fields per device
-                instead of the full record. Default ``False`` keeps the
-                existing full output.
+            controller: Name of the UniFi controller to target.
+            compact: ``False`` returns the full controller record per device.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -213,7 +238,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             devices = await backend.list_devices()
             if compact:
                 devices = [
-                    {key: d.get(key) for key in _COMPACT_DEVICE_FIELDS}
+                    {key: d[key] for key in COMPACT_DEVICE_FIELDS if key in d}
                     for d in devices
                     if isinstance(d, dict)
                 ]
@@ -244,8 +269,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: Device MAC address (from ``list_devices``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -302,8 +326,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             mac: Device MAC address (from ``list_devices``).
             on: ``True`` (default) starts the flash; ``False`` stops it.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -336,7 +359,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_port_state", mutates=True, risk="high")
     async def set_port_state(
         device_mac: str,
-        port_idx: int,
+        port_idx: PortIndex,
         enable: bool | None = None,
         poe_mode: str = "",
         portconf_id: str = "",
@@ -366,8 +389,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``"off"``, or empty to leave unchanged.
             portconf_id: ``_id`` of a port profile to apply, or empty to
                 leave unchanged.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -437,8 +459,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             device_mac: AP MAC address (from ``list_devices``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -541,8 +562,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_radio_tx_power", mutates=True, risk="high")
     async def set_radio_tx_power(
         device_mac: str,
-        band: str,
-        mode: str,
+        band: RadioBand,
+        mode: TxPowerMode,
         power_dbm: int = 0,
         controller: str = "default",
         dry_run: bool = False,
@@ -573,8 +594,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             power_dbm: Exact transmit power in dBm, only used with
                 ``mode="custom"``. Validated against the radio's
                 ``min_txpower``/``max_txpower`` bounds.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -594,9 +614,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_radio_min_rssi", mutates=True, risk="high")
     async def set_radio_min_rssi(
         device_mac: str,
-        band: str,
+        band: RadioBand,
         enabled: bool,
-        rssi_dbm: int = 0,
+        rssi_dbm: MinRssiDbm = 0,
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
@@ -625,8 +645,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 min-RSSI off for this radio.
             rssi_dbm: Threshold in dBm (negative, e.g. ``-75``). Required
                 when ``enabled=True``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -645,9 +664,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_radio_channel", mutates=True, risk="high")
     async def set_radio_channel(
         device_mac: str,
-        band: str,
+        band: RadioBand,
         channel: str = "",
-        width_mhz: int = 0,
+        width_mhz: ChannelWidth = 0,
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
@@ -681,8 +700,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``"36"``). Empty (default) leaves the channel unchanged.
             width_mhz: Channel width: 20, 40, 80, 160, 240, or 320.
                 ``0`` (default) leaves the width unchanged.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -744,8 +762,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             device_mac: Device MAC address (from ``list_devices``).
             name: New display name. Must be non-empty.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """

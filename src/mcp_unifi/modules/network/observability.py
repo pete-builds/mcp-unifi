@@ -10,6 +10,10 @@ from mcp_unifi.clients.system_log import client_matcher
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    LookbackHours,
+    ResultLimit,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 
 if TYPE_CHECKING:
@@ -40,8 +44,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_site_health(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -64,8 +67,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_wan_status(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -76,7 +78,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_events", mutates=False, risk="low")
-    async def list_events(limit: int = 50, hours: int = 24, controller: str = "default") -> str:
+    async def list_events(
+        limit: ResultLimit = 50, hours: LookbackHours = 24, controller: str = "default"
+    ) -> str:
         """List the controller's event log (connections, WAN changes, updates, admin activity).
 
         Side effects: None (read-only).
@@ -104,8 +108,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             limit: Max number of events to return (default 50, max 1000).
             hours: How far back to read, in hours (default 24, max 720).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
             return err("limit must be between 1 and 1000")
@@ -121,9 +124,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_alarms", mutates=False, risk="low")
     async def list_alarms(
-        limit: int = 50,
+        limit: ResultLimit = 50,
         archived: bool = False,
-        hours: int = 24,
+        hours: LookbackHours = 24,
         controller: str = "default",
     ) -> str:
         """List controller alarms: the critical system log, or archived legacy alarms.
@@ -152,8 +155,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 controllers only); ``False`` (default) lists the critical log.
             hours: How far back to read the critical log, in hours (default
                 24, max 720). Not used for archived alarms.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
             return err("limit must be between 1 and 1000")
@@ -169,9 +171,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_threat_detections", mutates=False, risk="low")
     async def list_threat_detections(
-        hours: int = 24,
+        hours: LookbackHours = 24,
         client: str = "",
-        limit: int = 100,
+        limit: ResultLimit = 100,
         controller: str = "default",
     ) -> str:
         """List what Threat Management (IDS/IPS) detected or blocked, newest first.
@@ -201,8 +203,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 A honeypot hit that names the device by MAC alone matches
                 only a MAC. Empty (default) returns every detection.
             limit: Max number of detections to return (default 100, max 1000).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
             return err("limit must be between 1 and 1000")
@@ -236,8 +237,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: trigger_speedtest(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -248,7 +248,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("get_speedtest_results", mutates=False, risk="low")
-    async def get_speedtest_results(limit: int = 10, controller: str = "default") -> str:
+    async def get_speedtest_results(limit: ResultLimit = 10, controller: str = "default") -> str:
         """List recent speed-test results, newest first.
 
         Side effects: None (read-only).
@@ -260,8 +260,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             limit: Max number of results to return (default 10, max 1000).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
             return err("limit must be between 1 and 1000")
@@ -274,7 +273,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_top_talkers", mutates=False, risk="low")
-    async def list_top_talkers(limit: int = 10, controller: str = "default") -> str:
+    async def list_top_talkers(limit: ResultLimit = 10, controller: str = "default") -> str:
         """List the connected clients that have moved the most data.
 
         Side effects: None (read-only).
@@ -289,8 +288,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             limit: Max number of clients to return (default 10, max 1000).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
             return err("limit must be between 1 and 1000")

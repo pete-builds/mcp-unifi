@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.access_stubs import AccessStubState
 from mcp_unifi.clients.unifi import UniFiError
@@ -54,9 +55,9 @@ async def test_list_access_events_door_filter(
 
 
 async def test_list_access_events_invalid_result(access_registry: FastMCP) -> None:
-    result = await _call(access_registry, "list_access_events", {"result": "maybe"})
-    assert "error" in result
-    assert "result" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="result"):
+        await _call(access_registry, "list_access_events", {"result": "maybe"})
 
 
 async def test_get_recent_access_events(access_registry: FastMCP) -> None:
@@ -204,9 +205,9 @@ async def test_access_event_tools_reject_out_of_range_limit_and_window(
         ("summarize_access_activity", {"hours_back": 0}),
         ("summarize_access_activity", {"hours_back": 10_000}),
     ):
-        result = await _call(access_registry, tool, args)
-        assert isinstance(result, dict) and "error" in result, (tool, args)
-        assert "between 1 and" in result["error"]
+        # Refused by the input schema before the tool body runs.
+        with pytest.raises(ValidationError, match=r"limit|hours_back"):
+            await _call(access_registry, tool, args)
 
 
 async def test_access_event_tools_accept_the_documented_maximums(

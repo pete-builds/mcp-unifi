@@ -12,6 +12,7 @@ from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules._params import (
     BoundedName,
+    VlanId,
 )
 from mcp_unifi.modules.network._common import (
     format_json,
@@ -95,8 +96,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_networks(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -147,8 +147,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 when both are given.
             name: Network display name (case-insensitive) as an alternative to
                 ``network_id``. Errors if more than one network matches.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if not network_id and not name:
             return err("get_network_details requires network_id or name")
@@ -220,7 +219,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("create_vlan", mutates=True, risk="high")
     async def create_vlan(
         name: BoundedName,
-        vlan_id: int,
+        vlan_id: VlanId,
         subnet: str,
         dhcp_start: str = "",
         dhcp_stop: str = "",
@@ -252,8 +251,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``IOT_DHCP_STOP_OFFSET``.
             purpose: ``"corporate"`` for normal LANs, ``"guest"`` for
                 hotspot-style isolation.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -342,8 +340,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``dhcpd_start``, ``dhcpd_stop``, ``enabled``,
                 ``mdns_enabled`` (toggle the per-VLAN mDNS reflector
                 independently of network creation), ``purpose``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -437,8 +434,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             network_id: The ``_id`` from ``list_networks``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

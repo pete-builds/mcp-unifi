@@ -42,6 +42,7 @@ from mcp_unifi.modules._params import (
     BoundedSecret,
     BoundedSsid,
     BoundedText,
+    VlanId,
 )
 from mcp_unifi.modules.network._common import (
     NetworkRefError,
@@ -251,7 +252,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("create_iot_network", mutates=True, risk="high")
     async def create_iot_network(
         name: BoundedName,
-        vlan_id: int,
+        vlan_id: VlanId,
         passphrase: BoundedSecret,
         main_lan_subnet: str = "192.168.1.0/24",
         subnet: str = "",
@@ -304,8 +305,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             isolate: ``True`` (default) creates the LAN_IN drop rule. ``False``
                 lets IoT devices reach the main LAN (rare).
             hide_ssid: ``True`` suppresses SSID broadcast.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -587,8 +587,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             wan_expose: ``True`` also creates port-forward rules so the
                 service is reachable from the WAN. Default ``False``
                 (LAN-only).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -822,8 +821,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
             reason: Free-form justification (kept in logs only,
                 e.g. ``"suspected malware c2"``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -860,7 +858,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         name: BoundedName,
         ssid: BoundedSsid,
         passphrase: BoundedSecret,
-        vlan_id: int,
+        vlan_id: VlanId,
         main_lan_subnet: str = "192.168.1.0/24",
         subnet: str = "",
         schedule: BoundedText = "",
@@ -913,8 +911,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             schedule: Optional schedule descriptor (controller field
                 ``schedule``). Empty = always on.
             hide_ssid: ``True`` suppresses SSID broadcast (rare for guest).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -1180,8 +1177,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: audit_open_ports(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)

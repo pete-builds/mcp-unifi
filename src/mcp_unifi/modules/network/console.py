@@ -39,6 +39,7 @@ from mcp_unifi.clients.unifi_os import (
     UniFiOSClient,
     UniFiOSError,
 )
+from mcp_unifi.dispatcher import UnknownControllerError
 from mcp_unifi.modules._audit import audited
 from mcp_unifi.modules.network._common import format_json, make_err
 
@@ -372,13 +373,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         # Resolve the ``"default"`` alias the way every other tool does (see
         # ControllerRegistry.resolve_name); a literal match alone made these
         # tools fail on a deployment whose only controller is not named
-        # ``default``. An unknown name raises UnknownControllerError, a KeyError.
+        # ``default``. An unknown name raises UnknownControllerError, a KeyError
+        # whose str() is the message itself (no repr quotes).
         resolved = registry.resolve_name(name)
         for ctrl in settings.controllers:
             if ctrl.name == resolved:
                 return ctrl
         available = ", ".join(sorted(c.name for c in settings.controllers)) or "(none)"
-        raise KeyError(f"Unknown controller '{resolved}'. Available: {available}.")
+        raise UnknownControllerError(f"Unknown controller '{resolved}'. Available: {available}.")
 
     def _client(name: str) -> UniFiOSClient:
         """Build a per-call UniFi OS client for the named controller.
@@ -439,8 +441,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_console_health(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if settings.stub_mode:
             return format_json(_stub_health())
@@ -498,8 +499,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_console_info(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if settings.stub_mode:
             return format_json(
@@ -589,8 +589,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_console_firmware(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if settings.stub_mode:
             return format_json({"firmware": {"version": "5.1.19"}, "stub_mode": True})

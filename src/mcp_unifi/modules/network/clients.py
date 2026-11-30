@@ -32,6 +32,59 @@ logger = logging.getLogger("mcp_unifi.network.clients")
 #: one PUT, sent one after another.
 MAX_CLIENT_UPDATES = 100
 
+#: What ``list_clients`` keeps per client by default (``compact=True``). A
+#: controller's ``/stat/sta`` record carries 60 to 90 fields (packet and retry
+#: counters, rate tables, radio internals); these answer the questions agents
+#: actually ask of it:
+#:
+#: * who and where: ``mac`` (the id every client tool takes), ``name``,
+#:   ``hostname``, ``oui``, ``ip``, ``network``, ``network_id``, ``is_guest``;
+#: * how attached: ``is_wired``, then ``essid``, ``ap_mac``, ``radio``,
+#:   ``channel``, ``signal`` and ``satisfaction`` for wireless (what
+#:   ``diagnose_site``'s weak-signal rule reads) or ``sw_mac`` and ``sw_port``
+#:   for wired;
+#: * state: ``uptime``, ``last_seen``, ``blocked``, ``use_fixedip`` and
+#:   ``fixed_ip`` (a DHCP reservation), ``note`` (what ``update_clients``
+#:   writes);
+#: * volume: ``tx_bytes`` and ``rx_bytes`` ("who is using the bandwidth").
+#:
+#: A key the record does not carry is left out rather than sent as null, so a
+#: wired client carries no wireless fields. ``compact=False`` returns the full
+#: record. ``_id`` is left out: no tool takes a client's ``_id``.
+COMPACT_CLIENT_FIELDS: tuple[str, ...] = (
+    "mac",
+    "name",
+    "hostname",
+    "oui",
+    "ip",
+    "network",
+    "network_id",
+    "is_guest",
+    "is_wired",
+    "essid",
+    "ap_mac",
+    "radio",
+    "channel",
+    "signal",
+    "satisfaction",
+    "sw_mac",
+    "sw_port",
+    "uptime",
+    "last_seen",
+    "blocked",
+    "use_fixedip",
+    "fixed_ip",
+    "note",
+    "tx_bytes",
+    "rx_bytes",
+)
+
+
+def compact_client(record: dict[str, Any]) -> dict[str, Any]:
+    """``record`` reduced to :data:`COMPACT_CLIENT_FIELDS`, absent keys left out."""
+    return {key: record[key] for key in COMPACT_CLIENT_FIELDS if key in record}
+
+
 #: The fields ``update_clients`` writes, in the order a diff lists them.
 _TEXT_FIELDS: tuple[str, ...] = ("name", "note")
 
@@ -171,24 +224,31 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_clients", mutates=False, risk="low")
-    async def list_clients(controller: str = "default") -> str:
+    async def list_clients(controller: str = "default", compact: bool = True) -> str:
         """List currently active wireless and wired clients.
 
         Side effects: None (read-only).
 
-        Mirrors the controller's Insights → Clients view: MAC, hostname, IP,
-        network, signal/satisfaction (wireless only), AP or switch port
-        (wired), uptime, and last_seen.
+        Mirrors the controller's Insights → Clients view. By default each
+        record keeps: mac, name, hostname, oui, ip, network, network_id,
+        is_guest, is_wired, essid, ap_mac, radio, channel, signal,
+        satisfaction, sw_mac, sw_port, uptime, last_seen, blocked,
+        use_fixedip, fixed_ip, note, tx_bytes, rx_bytes (a field the
+        controller did not send is left out).
 
         Example: list_clients(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
+            compact: ``False`` returns the full controller record per client
+                (packet and retry counters, rate tables, radio internals).
         """
         try:
             backend = resolve_backend(registry, controller)
-            return format_json(await backend.list_clients())
+            clients = await backend.list_clients()
+            if compact:
+                clients = [compact_client(c) for c in clients if isinstance(c, dict)]
+            return format_json(clients)
         except UniFiError as exc:
             logger.exception("list_clients failed")
             return err(str(exc))
@@ -213,8 +273,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set plus ``client_known``, and a ``note``
                 when the controller does not know the MAC.
@@ -258,8 +317,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set plus ``client_known``, and a ``note``
                 when the controller does not know the MAC.
@@ -307,8 +365,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set plus ``client_known``, and a ``note``
                 when the controller does not know the MAC.
@@ -372,8 +429,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 item must set at least one of ``name`` (max 128) or ``note``
                 (max 1024). Surrounding whitespace is stripped, control
                 characters are refused, other keys are refused.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns, per
                 MAC, the ``{old, new}`` value of each field that would
                 change (``noted`` marked ``dependent``), and flags MACs the

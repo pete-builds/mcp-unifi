@@ -25,9 +25,10 @@ it.
 ## Decision
 
 Add `denied_by: str | None` to the audit envelope. It carries `"readonly"` for the
-write gate and `"scope"` for per-client module scoping (`DENIED_BY_READONLY` and
-`DENIED_BY_SCOPE` in `src/mcp_unifi/scoping.py`), and is `None` on every call that
-was actually dispatched.
+write gate, `"scope"` for per-client module scoping and `"schema"` for an argument
+the tool's input schema refused (`DENIED_BY_READONLY`, `DENIED_BY_SCOPE` and
+`DENIED_BY_SCHEMA` in `src/mcp_unifi/scoping.py`), and is `None` on every call that
+was actually dispatched. `"schema"` was added later; see the amendment below.
 
 The security query becomes `jq 'select(.denied_by)'`.
 
@@ -113,3 +114,29 @@ consumer tell "no refusals" apart from "a server too old to record them".
 
 Fold it back into `error` under no condition. The regex-over-prose failure mode is
 the reason the field exists, and the replay skip depends on it being structured.
+
+## Amendment: `"schema"` (input validation)
+
+Once tool parameters carried enums and bounds, a value the schema refused stopped
+reaching the tool body, and so stopped reaching `@audited`: `create_vlan(vlan_id=1)`
+had written an audit line as a tool error, and then wrote none. A wrong-type
+argument had never been recorded at all. `SchemaRefusalAuditMiddleware`
+(`src/mcp_unifi/scoping.py`) records both with `denied_by: "schema"`, from inside
+both gates, so a call either gate refused is recorded once, by that gate.
+
+The record's `error` names the offending fields and Pydantic's error types
+(`hours: less_than_equal`) and never the value: the framework's own message quotes
+each rejected input, and a too-long passphrase would otherwise land in the log as
+written. The attempted arguments are bounded and cleaned like controller text
+(ADR 0013) and scrubbed of secret-named keys as every record is. So a refusal
+record's arguments are not byte-exact: a long or hostile value or key comes back
+cut and cleaned, and the `…[truncated from N characters]` marker or a U+FFFD shows
+where that happened. The field locations in `error` are names the caller chose, so
+each is cleaned and cut to 64 characters too. Replay skips the record like any
+other refusal.
+
+This is the third value, which the reversal condition below names as the point to
+reconsider a flat string. It still answers "why" here: an input-validation refusal
+has no policy id and no subject beyond the field list in `error`. The reconsideration
+moves to the per-client policy file (roadmap item 7), the first control whose
+refusals carry an identifier of their own.

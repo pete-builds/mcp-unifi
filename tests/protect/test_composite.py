@@ -5,7 +5,9 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from mcp_unifi.clients.unifi import UniFiError
@@ -49,12 +51,13 @@ async def test_provision_camera_validates_mode(
     cam_id = stub_protect_state.cameras[0]["id"]
     pre = _camera_snapshot(stub_protect_state, cam_id)
 
-    result = await _call(
-        protect_registry,
-        "provision_camera",
-        {"camera_id": cam_id, "recording_mode": "bogus"},
-    )
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="recording_mode"):
+        await _call(
+            protect_registry,
+            "provision_camera",
+            {"camera_id": cam_id, "recording_mode": "bogus"},
+        )
     # Nothing touched.
     assert stub_protect_state.cameras[0] == pre
 
@@ -65,12 +68,13 @@ async def test_provision_camera_validates_sensitivity(
     cam_id = stub_protect_state.cameras[0]["id"]
     pre = _camera_snapshot(stub_protect_state, cam_id)
 
-    result = await _call(
-        protect_registry,
-        "provision_camera",
-        {"camera_id": cam_id, "sensitivity": 150},
-    )
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="sensitivity"):
+        await _call(
+            protect_registry,
+            "provision_camera",
+            {"camera_id": cam_id, "sensitivity": 150},
+        )
     assert stub_protect_state.cameras[0] == pre
 
 
@@ -80,12 +84,13 @@ async def test_provision_camera_validates_retention(
     cam_id = stub_protect_state.cameras[0]["id"]
     pre = _camera_snapshot(stub_protect_state, cam_id)
 
-    result = await _call(
-        protect_registry,
-        "provision_camera",
-        {"camera_id": cam_id, "retention_days": -3},
-    )
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="retention_days"):
+        await _call(
+            protect_registry,
+            "provision_camera",
+            {"camera_id": cam_id, "retention_days": -3},
+        )
     assert stub_protect_state.cameras[0] == pre
 
 

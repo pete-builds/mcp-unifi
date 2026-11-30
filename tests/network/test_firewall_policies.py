@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.backends import StubBackend
 from mcp_unifi.clients.stubs import StubState
@@ -126,7 +127,6 @@ async def test_create_policy_dry_run_returns_the_body_and_writes_nothing(
         ({"source_network_ids": ["missing"], "source_addresses": None}, "network 'missing'"),
         ({"source_network_ids": ["n"]}, "not both"),
         ({"destination_ports": "443"}, "port match"),
-        ({"action": "accept"}, "action"),
     ],
 )
 async def test_create_policy_rejects_bad_input_before_writing(
@@ -138,6 +138,30 @@ async def test_create_policy_rejects_bad_input_before_writing(
     result = await _create(stub_server, **overrides)
     assert message in result["error"]
     assert stub_state.zone_firewall.policies == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"action": "accept"}, {"protocol": "gre"}, {"ip_version": "IPV5"}],
+)
+async def test_create_policy_schema_refuses_a_value_outside_the_enum(
+    overrides: dict[str, Any], stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _migrate(stub_state)
+    with pytest.raises(ValidationError, match=next(iter(overrides))):
+        await _create(stub_server, **overrides)
+    assert stub_state.zone_firewall.policies == []
+
+
+async def test_create_policy_folds_case_the_way_the_body_always_did(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """``"BLOCK"``, ``" TCP "`` and ``"ipv4"`` were accepted before the enums; still are."""
+    _migrate(stub_state)
+    result = await _create(
+        stub_server, action="BLOCK", protocol=" TCP ", ip_version="ipv4", destination_ports="443"
+    )
+    assert "error" not in result, result
 
 
 async def test_create_policy_surfaces_a_console_refusal(

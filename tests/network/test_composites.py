@@ -15,6 +15,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.clients.unifi import UniFiError
@@ -98,12 +99,13 @@ async def test_create_iot_network_no_isolation(stub_server: FastMCP, stub_state:
 
 
 async def test_create_iot_network_validates_vlan_range(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "create_iot_network",
-        {"name": "Bad", "vlan_id": 0, "passphrase": "x"},
-    )
-    assert "out of range" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="vlan_id"):
+        await _call(
+            stub_server,
+            "create_iot_network",
+            {"name": "Bad", "vlan_id": 0, "passphrase": "x"},
+        )
 
 
 async def test_create_iot_network_rollback_on_wlan_failure(
@@ -522,12 +524,13 @@ async def test_create_guest_network_happy_path(stub_server: FastMCP, stub_state:
 
 
 async def test_create_guest_network_validates_vlan(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "create_guest_network",
-        {"name": "X", "ssid": "X", "passphrase": "p", "vlan_id": 1},
-    )
-    assert "out of range" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="vlan_id"):
+        await _call(
+            stub_server,
+            "create_guest_network",
+            {"name": "X", "ssid": "X", "passphrase": "p", "vlan_id": 1},
+        )
 
 
 async def test_create_guest_network_rollback_on_wlan_failure(

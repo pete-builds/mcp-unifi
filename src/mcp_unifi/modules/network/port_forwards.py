@@ -62,8 +62,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_port_forwards(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -108,8 +107,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             src: Source restriction. ``"any"`` (default) or a CIDR.
             enabled: ``True`` enables the rule immediately.
             log: ``True`` logs forwarded packets.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -182,8 +180,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             forward_id: The ``_id`` from ``list_port_forwards``.
             updates: Partial record. Common keys: ``enabled``, ``fwd_port``,
                 ``dst_port``, ``proto``, ``src``, ``fwd``, ``name``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -249,8 +246,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             forward_id: The ``_id`` from ``list_port_forwards``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

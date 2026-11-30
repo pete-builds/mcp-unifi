@@ -27,6 +27,14 @@ from mcp_unifi.annotations import CREATE, READ_ONLY, WRITE_IDEMPOTENT
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    LookbackHours,
+    MotionSensitivity,
+    NonNegativeDays,
+    RecordingMode,
+    ResultLimit,
+    SmartDetectType,
+)
 from mcp_unifi.modules.network._common import format_json as _format_json
 from mcp_unifi.modules.network._common import make_err
 from mcp_unifi.redaction import redact
@@ -155,8 +163,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_cameras(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "protect")
@@ -180,8 +187,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             camera_id: The Protect ``id`` (or ``_id``) from ``list_cameras``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "protect")
@@ -197,8 +203,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("list_motion_events", mutates=False, risk="low")
     async def list_motion_events(
         camera_id: str = "",
-        limit: int = 50,
-        hours_back: int = 24,
+        limit: ResultLimit = 50,
+        hours_back: LookbackHours = 24,
         controller: str = "default",
     ) -> str:
         """List motion events in the last ``hours_back`` hours.
@@ -218,8 +224,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 1000). Defaults to 50.
             hours_back: Look-back window in hours from now (1 to 720).
                 Defaults to 24.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if msg := _bounds_error(hours_back=hours_back, limit=limit):
             return err(msg)
@@ -241,10 +246,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @mcp.tool(annotations=READ_ONLY)
     @audited("list_smart_detections", mutates=False, risk="low")
     async def list_smart_detections(
-        detection_type: str = "person",
+        detection_type: SmartDetectType = "person",
         camera_id: str = "",
-        limit: int = 20,
-        hours_back: int = 24,
+        limit: ResultLimit = 20,
+        hours_back: LookbackHours = 24,
         controller: str = "default",
     ) -> str:
         """List smart-detection events (person, vehicle, animal, package).
@@ -266,8 +271,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             limit: Maximum number of events returned, newest first (1 to
                 1000). Defaults to 20.
             hours_back: Look-back window in hours (1 to 720). Defaults to 24.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if detection_type not in SMART_DETECT_TYPES:
             return err(f"detection_type {detection_type!r} not in {sorted(SMART_DETECT_TYPES)}")
@@ -305,8 +309,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             camera_id: Protect camera ``id``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "protect")
@@ -343,8 +346,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             event_id: Protect event ``id`` from ``list_motion_events`` or
                 ``list_smart_detections``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "protect")
@@ -368,7 +370,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("list_recordings", mutates=False, risk="low")
     async def list_recordings(
         camera_id: str,
-        hours_back: int = 24,
+        hours_back: LookbackHours = 24,
         controller: str = "default",
     ) -> str:
         """List Protect recordings for one camera over the last ``hours_back`` hours.
@@ -384,8 +386,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             camera_id: Protect camera ``id``.
             hours_back: Look-back window in hours (1 to 720). Defaults to 24.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         if msg := _bounds_error(hours_back=hours_back):
             return err(msg)
@@ -401,7 +402,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_camera_recording_mode", mutates=True, risk="high")
     async def set_camera_recording_mode(
         camera_id: str,
-        mode: str,
+        mode: RecordingMode,
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
@@ -418,8 +419,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             camera_id: Protect camera ``id``.
             mode: One of ``"always"``, ``"motion"``, ``"never"``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -467,8 +467,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             camera_id: Protect camera ``id``.
             enabled: ``True`` to engage the privacy mask, ``False`` to release
                 it.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -499,7 +498,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_motion_sensitivity", mutates=True, risk="high")
     async def set_motion_sensitivity(
         camera_id: str,
-        sensitivity: int,
+        sensitivity: MotionSensitivity,
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
@@ -517,8 +516,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             camera_id: Protect camera ``id``.
             sensitivity: Integer 0-100. Out-of-range values are rejected.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -561,8 +559,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_doorbell_messages(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller, "protect")
@@ -585,9 +582,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("provision_camera", mutates=True, risk="high")
     async def provision_camera(
         camera_id: str,
-        recording_mode: str | None = None,
-        sensitivity: int | None = None,
-        retention_days: int | None = None,
+        recording_mode: RecordingMode | None = None,
+        sensitivity: MotionSensitivity | None = None,
+        retention_days: NonNegativeDays | None = None,
         privacy_enabled: bool | None = None,
         controller: str = "default",
         dry_run: bool = False,
@@ -633,8 +630,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             privacy_enabled: ``True`` engages the privacy mask after the
                 recording / sensitivity steps, ``False`` releases it. Omit to
                 leave the privacy mask unchanged.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 before and after value of each setting.
         """

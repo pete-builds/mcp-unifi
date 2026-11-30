@@ -54,8 +54,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_wlans(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -84,8 +83,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_ap_groups(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -145,8 +143,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 group via ``list_ap_groups``.
             ap_group_mode: ``"all"`` (default) broadcasts on every AP in the
                 listed groups. Matches the controller UI default.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -233,8 +230,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             updates: Partial WLAN record. Common keys: ``name``, ``enabled``,
                 ``x_passphrase``, ``wpa_mode``, ``hide_ssid``, ``wlan_band``,
                 ``is_guest``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -294,8 +290,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             wlan_id: The ``_id`` from ``list_wlans``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

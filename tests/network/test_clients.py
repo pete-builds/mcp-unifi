@@ -21,6 +21,7 @@ from mcp_unifi.cli.replay import replay_events
 from mcp_unifi.clients.stubs import StubState, make_stub_state
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import Settings
+from mcp_unifi.modules.network.clients import COMPACT_CLIENT_FIELDS
 from mcp_unifi.server import build_server
 from tests.network.conftest import BASE, _call
 
@@ -37,7 +38,7 @@ async def test_list_clients_stub(stub_server: FastMCP) -> None:
     by_mac = {c["mac"]: c for c in clients}
     # Required fields on every client
     for c in clients:
-        assert {"_id", "mac", "hostname", "ip", "is_wired", "last_seen"}.issubset(c)
+        assert {"mac", "hostname", "ip", "is_wired", "last_seen"}.issubset(c)
     # At least one wireless client with signal/satisfaction
     wireless = [c for c in clients if not c["is_wired"]]
     assert wireless, "stub data should include at least one wireless client"
@@ -133,8 +134,90 @@ async def test_real_list_clients(real_server: FastMCP) -> None:
             json={"data": [{"_id": "c1", "mac": "aa:bb:cc:00:00:01", "is_wired": False}]},
         )
     )
-    result = await _call(real_server, "list_clients")
-    assert result[0]["_id"] == "c1"
+    full = await _call(real_server, "list_clients", {"compact": False})
+    assert full[0]["_id"] == "c1"
+    compact = await _call(real_server, "list_clients")
+    assert compact == [{"mac": "aa:bb:cc:00:00:01", "is_wired": False}]
+
+
+#: A ``/stat/sta`` record in the shape a Network 9 to 11 controller returns:
+#: the fields the projection keeps, plus a sample of the counters, rate
+#: tables and radio internals it drops.
+_FULL_STA_RECORD: dict[str, object] = {
+    "_id": "6650c0ffee0000000000c1",
+    "site_id": "6650c0ffee0000000000aa",
+    "user_id": "6650c0ffee0000000000c2",
+    "mac": "aa:bb:cc:00:00:09",
+    "name": "Kitchen tablet",
+    "hostname": "kitchen-tab",
+    "oui": "Apple",
+    "ip": "192.168.1.88",
+    "network": "Default",
+    "network_id": "6650c0ffee0000000000n1",
+    "is_guest": False,
+    "is_wired": False,
+    "essid": "Home",
+    "ap_mac": "f4:e2:c6:00:00:02",
+    "radio": "na",
+    "channel": 36,
+    "signal": -61,
+    "satisfaction": 88,
+    "uptime": 3600,
+    "last_seen": 1795993062,
+    "blocked": False,
+    "use_fixedip": True,
+    "fixed_ip": "192.168.1.88",
+    "note": "lives on the fridge",
+    "tx_bytes": 1000,
+    "rx_bytes": 2000,
+    "assoc_time": 1795989462,
+    "latest_assoc_time": 1795989462,
+    "idletime": 3,
+    "noise": -95,
+    "rssi": 35,
+    "tx_rate": 866700,
+    "rx_rate": 780000,
+    "tx_power": 40,
+    "ccq": 333,
+    "bssid": "f4:e2:c6:00:00:12",
+    "radio_proto": "ac",
+    "tx_packets": 12,
+    "rx_packets": 34,
+    "tx_retries": 5,
+    "wifi_tx_attempts": 17,
+    "qos_policy_applied": True,
+    "authorized": True,
+}
+
+
+@respx.mock
+async def test_list_clients_projection_keeps_the_documented_fields(real_server: FastMCP) -> None:
+    respx.get(f"{BASE}/stat/sta").mock(
+        return_value=httpx.Response(200, json={"data": [_FULL_STA_RECORD]})
+    )
+    compact = await _call(real_server, "list_clients")
+    # A wireless record has no sw_mac or sw_port; every other kept field is here.
+    assert set(COMPACT_CLIENT_FIELDS) - set(compact[0]) == {"sw_mac", "sw_port"}
+    assert compact[0] == {
+        k: _FULL_STA_RECORD[k] for k in COMPACT_CLIENT_FIELDS if k in _FULL_STA_RECORD
+    }
+    full = await _call(real_server, "list_clients", {"compact": False})
+    assert set(full[0]) == set(_FULL_STA_RECORD)
+
+
+async def test_list_clients_compact_leaves_absent_keys_out(stub_server: FastMCP) -> None:
+    """A wired client carries no wireless fields, not a row of nulls."""
+    clients = await _call(stub_server, "list_clients")
+    wired = next(c for c in clients if c["is_wired"])
+    assert "signal" not in wired and "essid" not in wired
+    assert None not in wired.values()
+
+
+async def test_list_clients_description_names_every_compact_field(stub_server: FastMCP) -> None:
+    tools = {t.name: t for t in await stub_server.list_tools()}
+    description = tools["list_clients"].description or ""
+    for field in COMPACT_CLIENT_FIELDS:
+        assert field in description, field
 
 
 @respx.mock

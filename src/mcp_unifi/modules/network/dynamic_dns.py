@@ -71,8 +71,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_dynamic_dns(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -97,8 +96,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             ddns_id: The ``_id`` from ``list_dynamic_dns``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -148,8 +146,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             interface: WAN interface whose IP is tracked. Defaults to
                 ``"wan"`` (the primary WAN on a single-WAN gateway).
             enabled: ``False`` creates the config disabled for staging.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set (with the password redacted).
         """
@@ -208,8 +205,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             updates: Partial DDNS record. Common keys: ``service``,
                 ``host_name``, ``login``, ``x_password`` (new password/token),
                 ``server``, ``interface``, ``enabled``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set (``x_password`` redacted if present).
         """
@@ -268,8 +264,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             ddns_id: The ``_id`` from ``list_dynamic_dns``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
                 generates a preview token that must be confirmed.

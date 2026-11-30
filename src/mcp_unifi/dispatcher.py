@@ -58,7 +58,18 @@ KNOWN_MODULES = frozenset({"network", "protect", "access"})
 
 
 class UnknownControllerError(KeyError):
-    """Raised when a tool requests a controller name that wasn't configured."""
+    """Raised when a tool requests a controller name that wasn't configured.
+
+    A :class:`KeyError` so every ``except KeyError`` that guards a registry
+    lookup keeps catching it. ``KeyError.__str__`` returns the ``repr`` of its
+    argument, built for a bare missing key, which wrapped this sentence in a
+    second pair of quotes on its way into the error envelope
+    (``"\"Unknown controller 'nope'. Available: default.\""``). The message
+    is a sentence, not a key, so it is returned as written.
+    """
+
+    def __str__(self) -> str:
+        return str(self.args[0]) if self.args else ""
 
 
 class UnknownModuleError(ValueError):
@@ -476,8 +487,40 @@ def _tool_names(mcp: FastMCP) -> set[str]:
     return {getattr(t, "name", "") for t in _iter_registered_tools(mcp)}
 
 
+#: Words a tool name spells in lower case that read as acronyms (or with a
+#: fixed casing) in a title. Anything not listed is capitalised.
+_TITLE_WORDS: dict[str, str] = {
+    "ap": "AP",
+    "dhcp": "DHCP",
+    "dns": "DNS",
+    "iot": "IoT",
+    "ipv6": "IPv6",
+    "lan": "LAN",
+    "rssi": "RSSI",
+    "tx": "TX",
+    "vlan": "VLAN",
+    "wan": "WAN",
+    "wlan": "WLAN",
+    "wlans": "WLANs",
+}
+
+
+def tool_title(name: str) -> str:
+    """The human-readable title for a tool name: ``get_wan_ipv6`` -> ``Get WAN IPv6``.
+
+    MCP ``Tool.title`` (protocol revision 2025-06-18 and later) is what a
+    client shows a person. FastMCP falls back to ``str.title()`` of the name
+    when none is set, which spells ``create_vlan`` as "Create Vlan" and
+    ``get_wan_ipv6`` as "Get Wan Ipv6".
+    """
+    return " ".join(_TITLE_WORDS.get(word, word.capitalize()) for word in name.split("_"))
+
+
 def _tag_new_tools(mcp: FastMCP, *, module_name: str, existing: set[str]) -> None:
     """Tag every tool registered since ``existing`` with its module and write class.
+
+    Also gives each one its :func:`tool_title`, unless the tool set a title of
+    its own.
 
     Raises:
         UnclassifiedToolError: the tool declared no ``mutates`` value, or its
@@ -506,6 +549,8 @@ def _tag_new_tools(mcp: FastMCP, *, module_name: str, existing: set[str]) -> Non
         tags.add(module_name)
         if mutates:
             tags.add(MUTATING_TAG)
+        if not getattr(tool, "title", None):
+            tool.title = tool_title(name)
 
 
 __all__ = [
@@ -520,4 +565,5 @@ __all__ = [
     "build_registry",
     "register_modules",
     "resolve_backend",
+    "tool_title",
 ]

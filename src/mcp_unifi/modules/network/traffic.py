@@ -72,8 +72,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_traffic_rules(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -97,8 +96,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             rule_id: The ``_id`` from ``list_traffic_rules``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -139,8 +137,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 ``target_devices`` (list), ``enabled`` (bool), and the
                 target-specific fields (``domains``, ``ip_addresses``,
                 ``app_ids``, ``regions``) for the chosen ``matching_target``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -190,8 +187,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             updates: Partial traffic-rule record to merge. Common keys:
                 ``action``, ``matching_target``, ``target_devices``,
                 ``enabled``, plus target-specific fields.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -246,8 +242,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             rule_id: The ``_id`` from ``list_traffic_rules``.
             enabled: ``True`` to enable the rule, ``False`` to disable it.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -303,8 +298,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: list_traffic_routes(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -328,8 +322,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Args:
             route_id: The ``_id`` from ``list_traffic_routes``.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -374,8 +367,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 (drop matched traffic if the route's interface is down).
                 ``None`` (default) leaves it unchanged. Merged into ``updates``
                 if both are given.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """
@@ -435,8 +427,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Args:
             route_id: The ``_id`` from ``list_traffic_routes``.
             enabled: ``True`` to enable the route, ``False`` to disable it.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted change set.
         """

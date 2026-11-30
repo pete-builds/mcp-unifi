@@ -62,6 +62,10 @@ from mcp_unifi.annotations import READ_ONLY, WRITE_IDEMPOTENT
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
+from mcp_unifi.modules._params import (
+    GuestPortalAuth,
+    PositiveMinutes,
+)
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.redaction import redact
@@ -164,8 +168,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Example: get_guest_portal(controller="default")
 
         Args:
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -186,8 +189,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     @audited("set_guest_portal", mutates=True, risk="high")
     async def set_guest_portal(
         portal_enabled: bool | None = None,
-        auth: str | None = None,
-        expire_minutes: int | None = None,
+        auth: GuestPortalAuth | None = None,
+        expire_minutes: PositiveMinutes | None = None,
         restricted_subnet_1: str | None = None,
         restricted_subnet_2: str | None = None,
         restricted_subnet_3: str | None = None,
@@ -233,8 +236,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 slot; ``None`` (default) leaves it alone.
             restricted_subnet_2: Second restricted CIDR, same semantics.
             restricted_subnet_3: Third restricted CIDR, same semantics.
-            controller: Name of the UniFi controller to target. Defaults to
-                ``"default"``.
+            controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it. Returns the
                 predicted patch and no confirmation token.
         """

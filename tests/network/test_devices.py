@@ -13,6 +13,7 @@ import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.modules.network import devices
@@ -28,18 +29,50 @@ async def test_list_devices_stub(stub_server: FastMCP) -> None:
     assert any(d["model"] == "UCGFiber" for d in devices)
 
 
-async def test_list_devices_compact_keeps_only_identity_fields(stub_server: FastMCP) -> None:
-    """Full device records run to ~35 KB each (issue #124, item 12). The
-    opt-in compact view carries what an inventory question needs and the
-    default stays the full record so existing callers are untouched."""
+async def test_list_devices_is_compact_by_default(stub_server: FastMCP) -> None:
+    """Full device records run to ~35 KB each (issue #124, item 12), so the
+    default answer is the compact view and the full record is the opt-in."""
+    default = await _call(stub_server, "list_devices")
     compact = await _call(stub_server, "list_devices", {"compact": True})
-    full = await _call(stub_server, "list_devices")
+    full = await _call(stub_server, "list_devices", {"compact": False})
+    assert default == compact
     assert len(compact) == len(full)
-    allowed = {"_id", "name", "mac", "model", "type", "ip", "state"}
+    assert set(devices.COMPACT_DEVICE_FIELDS) == {
+        "_id",
+        "name",
+        "mac",
+        "model",
+        "type",
+        "ip",
+        "state",
+        "adopted",
+        "version",
+        "upgradable",
+        "upgrade_to_firmware",
+        "uptime",
+        "num_sta",
+        "satisfaction",
+    }
+    by_mac = {d["mac"]: d for d in full}
     for record in compact:
-        assert set(record) <= allowed
-        assert record["mac"]
-    assert any("version" in d for d in full), "default output must stay the full record"
+        # Exactly the kept fields the controller sent: absent ones are left
+        # out, never sent as null (the stub sends no upgradable flag).
+        source = by_mac[record["mac"]]
+        assert set(record) == set(devices.COMPACT_DEVICE_FIELDS) & set(source)
+        assert record == {k: source[k] for k in record}
+        assert "upgradable" not in record
+    # Stub devices carry fields the compact view leaves out.
+    assert any("system-stats" in d for d in full)
+    assert not any("system-stats" in d for d in compact)
+
+
+async def test_list_devices_full_opt_in_returns_every_field(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    full = await _call(stub_server, "list_devices", {"compact": False})
+    by_mac = {d["mac"]: d for d in full}
+    for seeded in stub_state.devices:
+        assert set(by_mac[seeded["mac"]]) == set(seeded)
 
 
 async def test_list_devices_description_explains_compact(stub_server: FastMCP) -> None:
@@ -47,8 +80,10 @@ async def test_list_devices_description_explains_compact(stub_server: FastMCP) -
     both modes has to survive there."""
     tools = {t.name: t for t in await stub_server.list_tools()}
     description = tools["list_devices"].description or ""
-    assert "compact=True" in description
+    assert "compact=False" in description
     assert "full controller record" in description
+    for field in devices.COMPACT_DEVICE_FIELDS:
+        assert f"``{field}``" in description, field
 
 
 async def test_restart_device_stub(stub_server: FastMCP) -> None:
@@ -288,21 +323,23 @@ async def test_set_radio_tx_power_custom_requires_power(stub_server: FastMCP) ->
 
 
 async def test_set_radio_tx_power_invalid_mode(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "set_radio_tx_power",
-        {"device_mac": AP_MAC, "band": "2g", "mode": "loud"},
-    )
-    assert "mode" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="mode"):
+        await _call(
+            stub_server,
+            "set_radio_tx_power",
+            {"device_mac": AP_MAC, "band": "2g", "mode": "loud"},
+        )
 
 
 async def test_set_radio_tx_power_invalid_band(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "set_radio_tx_power",
-        {"device_mac": AP_MAC, "band": "7g", "mode": "low"},
-    )
-    assert "band" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="band"):
+        await _call(
+            stub_server,
+            "set_radio_tx_power",
+            {"device_mac": AP_MAC, "band": "7g", "mode": "low"},
+        )
 
 
 async def test_set_radio_tx_power_band_not_on_device(stub_server: FastMCP) -> None:
@@ -366,12 +403,13 @@ async def test_set_radio_min_rssi_requires_threshold(stub_server: FastMCP) -> No
 
 
 async def test_set_radio_min_rssi_invalid_threshold(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "set_radio_min_rssi",
-        {"device_mac": AP_MAC, "band": "5g", "enabled": True, "rssi_dbm": 10},
-    )
-    assert "rssi_dbm" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="rssi_dbm"):
+        await _call(
+            stub_server,
+            "set_radio_min_rssi",
+            {"device_mac": AP_MAC, "band": "5g", "enabled": True, "rssi_dbm": 10},
+        )
 
 
 async def test_set_radio_channel_stub(stub_server: FastMCP) -> None:
@@ -396,12 +434,13 @@ async def test_set_radio_channel_auto(stub_server: FastMCP) -> None:
 
 
 async def test_set_radio_channel_invalid_width(stub_server: FastMCP) -> None:
-    result = await _call(
-        stub_server,
-        "set_radio_channel",
-        {"device_mac": AP_MAC, "band": "5g", "channel": "36", "width_mhz": 33},
-    )
-    assert "width_mhz" in result["error"]
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="width_mhz"):
+        await _call(
+            stub_server,
+            "set_radio_channel",
+            {"device_mac": AP_MAC, "band": "5g", "channel": "36", "width_mhz": 33},
+        )
 
 
 async def test_set_radio_channel_requires_change(stub_server: FastMCP) -> None:
@@ -631,12 +670,14 @@ async def test_list_devices_redacts_device_credentials(
 ) -> None:
     stub_state.devices[0].update(DEVICE_SECRETS)
 
-    devices = await _call(stub_server, "list_devices")
-    gateway = next(d for d in devices if d["mac"] == "f4:e2:c6:00:00:01")
+    full = await _call(stub_server, "list_devices", {"compact": False})
+    gateway = next(d for d in full if d["mac"] == "f4:e2:c6:00:00:01")
 
     for key in DEVICE_SECRETS:
         assert gateway[key] == "[REDACTED]", f"{key} leaked from list_devices"
-    assert "do-not-leak" not in json.dumps(devices)
+    assert "do-not-leak" not in json.dumps(full)
+    # The compact default never carried them at all.
+    assert "do-not-leak" not in json.dumps(await _call(stub_server, "list_devices"))
 
     # Inventory fields survive, so this is redaction and not a drop.
     assert gateway["model"] == "UCGFiber"

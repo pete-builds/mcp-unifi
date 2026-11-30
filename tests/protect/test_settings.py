@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
 
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from tests.protect.conftest import _call
@@ -27,12 +29,13 @@ async def test_set_camera_recording_mode_invalid(
     protect_registry: FastMCP, stub_protect_state: ProtectStubState
 ) -> None:
     cam_id = stub_protect_state.cameras[0]["id"]
-    result = await _call(
-        protect_registry,
-        "set_camera_recording_mode",
-        {"camera_id": cam_id, "mode": "panic"},
-    )
-    assert "error" in result
+    # Refused by the input schema before the tool body runs.
+    with pytest.raises(ValidationError, match="mode"):
+        await _call(
+            protect_registry,
+            "set_camera_recording_mode",
+            {"camera_id": cam_id, "mode": "panic"},
+        )
     # Original state untouched.
     assert stub_protect_state.cameras[0]["recordingSettings"]["mode"] == "motion"
 
@@ -116,13 +119,13 @@ async def test_set_motion_sensitivity_out_of_range(
 ) -> None:
     cam_id = stub_protect_state.cameras[0]["id"]
     for bad in (-1, 101, 200):
-        result = await _call(
-            protect_registry,
-            "set_motion_sensitivity",
-            {"camera_id": cam_id, "sensitivity": bad},
-        )
-        assert "error" in result
-        assert "out of range" in result["error"]
+        # Refused by the input schema before the tool body runs.
+        with pytest.raises(ValidationError, match="sensitivity"):
+            await _call(
+                protect_registry,
+                "set_motion_sensitivity",
+                {"camera_id": cam_id, "sensitivity": bad},
+            )
     # State untouched.
     assert stub_protect_state.cameras[0]["motionSettings"]["sensitivity"] == 50
 
