@@ -128,8 +128,12 @@ The record's `error` names the offending fields and Pydantic's error types
 (`hours: less_than_equal`) and never the value: the framework's own message quotes
 each rejected input, and a too-long passphrase would otherwise land in the log as
 written. The attempted arguments are bounded and cleaned like controller text
-(ADR 0013) and scrubbed of secret-named keys as every record is. Replay skips the
-record like any other refusal.
+(ADR 0013) and scrubbed of secret-named keys as every record is. So a refusal
+record's arguments are not byte-exact: a long or hostile value or key comes back
+cut and cleaned, and the `…[truncated from N characters]` marker or a U+FFFD shows
+where that happened. The field locations in `error` are names the caller chose, so
+each is cleaned and cut to 64 characters too. Replay skips the record like any
+other refusal.
 
 This is the third value, which the reversal condition below names as the point to
 reconsider a flat string. It still answers "why" here: an input-validation refusal

@@ -25,8 +25,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pydantic
 import pytest
 from fastmcp import Client, FastMCP
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
+from fastmcp.server.middleware.middleware import MiddlewareContext
+from mcp import types as mt
 from pydantic import TypeAdapter
 
 from mcp_unifi.audit import AuditLog, FileSink, parse_jsonl, set_audit_log
@@ -56,7 +60,12 @@ from mcp_unifi.modules.network._pending import (
     reset_pending_actions,
 )
 from mcp_unifi.responses import dumps_minified
-from mcp_unifi.scoping import DENIED_BY_SCHEMA, refusal_result
+from mcp_unifi.scoping import (
+    DENIED_BY_SCHEMA,
+    MAX_LOC_PART_CHARS,
+    SchemaRefusalAuditMiddleware,
+    refusal_result,
+)
 from mcp_unifi.server import SERVER_INSTRUCTIONS, build_server
 
 AP_MAC = "f4:e2:c6:00:00:02"
@@ -932,3 +941,60 @@ async def test_other_failures_are_not_recorded_as_schema_refusals(
         ok = await client.call_tool_mcp("list_events", {"hours": 24})
     assert unknown.is_error and not ok.is_error
     assert [r["denied_by"] for r in _records(audit_path)] == [None]
+
+
+async def test_a_long_caller_chosen_key_gives_a_bounded_error(
+    server: FastMCP, audit_path: Any
+) -> None:
+    """Locations name caller-chosen keys: an unknown argument, an extra item key."""
+    long_key = "K" * 300_000
+    async with Client(server) as client:
+        await client.call_tool_mcp("list_events", {"hours": 721, long_key: 1})
+        await client.call_tool_mcp(
+            "update_clients", {"updates": [{"mac": CLIENT_MAC, "name": "x", long_key: 1}]}
+        )
+    records = _records(audit_path)
+    assert [r["denied_by"] for r in records] == ["schema", "schema"]
+    for line in audit_path.read_text().splitlines():
+        assert len(line) < 20_000, len(line)
+    for record in records:
+        assert len(record["error"]) < 1_000, len(record["error"])
+        assert "K" * (MAX_LOC_PART_CHARS + 1) not in record["error"]
+    assert "hours: less_than_equal" in records[0]["error"]
+
+
+async def test_a_hostile_key_is_cleaned_in_the_error(server: FastMCP, audit_path: Any) -> None:
+    async with Client(server) as client:
+        await client.call_tool_mcp("list_events", {"hours": 721, "evil‮key​": 1})
+    (record,) = _records(audit_path)
+    assert record["denied_by"] == DENIED_BY_SCHEMA
+    assert "‮" not in record["error"] and "​" not in record["error"]
+    assert "evil�key�" in record["error"]
+
+
+def _context(tool: str) -> MiddlewareContext[Any]:
+    return MiddlewareContext(message=mt.CallToolRequestParams(name=tool, arguments={"hours": 1}))
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        FastMCPValidationError("output did not validate"),
+        FastMCPValidationError("another model"),
+    ],
+    ids=["no-cause", "other-model-cause"],
+)
+async def test_only_argument_validation_is_recorded(audit_path: Any, exc: Exception) -> None:
+    """A FastMCP ValidationError that is not Pydantic's ``call[<tool>]`` error passes through."""
+    if "another" in str(exc):
+        try:
+            TypeAdapter(params.ResultLimit).validate_python(0)
+        except pydantic.ValidationError as cause:
+            exc.__cause__ = cause  # title is "constrained-int", not "call[list_events]"
+
+    async def call_next(_context: Any) -> Any:
+        raise exc
+
+    with pytest.raises(FastMCPValidationError):
+        await SchemaRefusalAuditMiddleware().on_call_tool(_context("list_events"), call_next)
+    assert _records(audit_path) == []

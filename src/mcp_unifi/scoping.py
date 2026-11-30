@@ -80,7 +80,7 @@ from mcp_unifi import audit, telemetry
 from mcp_unifi.modules._audit import tool_mutates
 from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
-from mcp_unifi.untrusted import neutralize_untrusted_text
+from mcp_unifi.untrusted import neutralize_text, neutralize_untrusted_text
 
 logger = logging.getLogger("mcp_unifi.scoping")
 
@@ -442,6 +442,23 @@ class SchemaRefusalAuditMiddleware(Middleware):
             raise
 
 
+#: Longest location segment a schema-refusal record keeps. Segments are
+#: argument names, item indexes and nested keys; an unknown argument or an
+#: extra key inside an item is named by the caller, so it is cut here.
+MAX_LOC_PART_CHARS = 64
+
+#: Most field errors listed in one schema-refusal record.
+MAX_LOC_ERRORS = 20
+
+
+def _loc_part(part: object) -> str:
+    """One location segment, cleaned like controller text and cut to a short label."""
+    text = neutralize_text(str(part))
+    if len(text) > MAX_LOC_PART_CHARS:
+        text = text[: MAX_LOC_PART_CHARS - 1] + "\u2026"
+    return text
+
+
 def schema_refusal_message(exc: pydantic.ValidationError) -> str:
     """The audit ``error`` for a schema refusal: field locations and error types only.
 
@@ -449,15 +466,24 @@ def schema_refusal_message(exc: pydantic.ValidationError) -> str:
     so it is never used here. ``include_input=False`` keeps the value out of
     the structured errors too, and the remaining fields go through
     :func:`redact` before they are formatted.
+
+    The locations are not trusted either: an unknown argument or an extra key
+    inside an ``update_clients`` item is a name the caller chose. Each segment
+    is cleaned and cut to :data:`MAX_LOC_PART_CHARS`, at most
+    :data:`MAX_LOC_ERRORS` errors are listed, and the finished message goes
+    through the same sanitiser as every other record string (ADR 0013).
     """
+    errors = exc.errors(include_input=False, include_url=False, include_context=False)
     problems: list[str] = []
-    for error in exc.errors(include_input=False, include_url=False, include_context=False):
-        loc = [str(part) for part in error.get("loc", ())]
-        entry = redact({"loc": loc, "type": error.get("type")})
+    for error in errors[:MAX_LOC_ERRORS]:
+        loc = [_loc_part(part) for part in error.get("loc", ())]
+        entry = redact({"loc": loc, "type": _loc_part(error.get("type"))})
         location = ".".join(entry["loc"]) or "(arguments)"
         problems.append(f"{location}: {entry['type']}")
+    if len(errors) > MAX_LOC_ERRORS:
+        problems.append(f"and {len(errors) - MAX_LOC_ERRORS} more")
     detail = "; ".join(problems) or "invalid arguments"
-    return (
+    return neutralize_text(
         f"Refused by input validation ({detail}). The tool did not run and no call "
         "was made to the controller."
     )
