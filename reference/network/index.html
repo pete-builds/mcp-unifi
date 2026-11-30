@@ -74,7 +74,7 @@
 <td><code dir="auto">list_devices</code></td>
 <td>read</td>
 <td>—</td>
-<td>List adopted gateways, APs, and switches with state, uptime, and per-radio info.</td>
+<td>List adopted gateways, APs, and switches. By default a compact record each (id, name, MAC, model, type, IP, state, adoption, firmware and upgrade, uptime, client count, satisfaction); <code dir="auto">compact=false</code> for the full controller record with port and radio tables.</td>
 </tr>
 <tr>
 <td><code dir="auto">restart_device</code></td>
@@ -259,7 +259,7 @@
 <td><code dir="auto">list_clients</code></td>
 <td>read</td>
 <td>—</td>
-<td>List connected wireless and wired clients (MAC, hostname, IP, signal, AP or switch port, uptime).</td>
+<td>List connected wireless and wired clients. By default 25 fields each (MAC, names, IP, network, signal, AP or switch port, uptime, reservation, traffic); <code dir="auto">compact=false</code> for the full controller record.</td>
 </tr>
 <tr>
 <td><code dir="auto">block_client</code></td>
