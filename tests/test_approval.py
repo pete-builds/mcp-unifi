@@ -1,0 +1,1063 @@
+"""Tests for approval by MCP elicitation (``MCP_UNIFI_APPROVAL``, ADR 0014).
+
+Both protocol eras are driven end to end through FastMCP's in-memory
+``Client``: ``mode="legacy"`` negotiates 2025-11-25 and the server pushes
+``elicitation/create``; ``mode="2026-07-28"`` gets an ``InputRequiredResult``
+and the client re-sends the call with the answer. The client's
+``elicitation_handler`` stands in for the person.
+
+The cases a well-behaved client never sends (an answer of the wrong type, a
+swapped argument on the retry, a replayed or expired state) are driven one
+level lower, through ``client.session.call_tool`` with the answer and state
+written by hand, because FastMCP's own client validates its answers and
+re-sends the original arguments.
+
+Every test that says a change did not happen checks the stub controller, not
+only the response.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import json
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp import Client, FastMCP
+from fastmcp.client.elicitation import ElicitResult
+from mcp import types as mt
+
+from mcp_unifi import approval
+from mcp_unifi.approval import (
+    APPROVAL_KEY,
+    DATA_LINE_PREFIX,
+    DENIED_BY_APPROVAL,
+    MAX_PROMPT_VALUE_CHARS,
+    ApprovalMiddleware,
+    ApprovalTickets,
+    build_approval_prompt,
+    read_answer,
+)
+from mcp_unifi.audit import AuditLog, FileSink, set_audit_log
+from mcp_unifi.clients.stubs import StubState
+from mcp_unifi.config import Settings
+from mcp_unifi.modules._audit import risk_of, tool_risks
+from mcp_unifi.modules.network._pending import PREVIEW_TOOLS, get_pending_actions
+from mcp_unifi.scoping import DENIED_BY_READONLY, DENIED_BY_SCOPE
+from mcp_unifi.server import build_server
+
+LEGACY = "legacy"
+MODERN = "2026-07-28"
+ERAS = [LEGACY, MODERN]
+
+APPROVE = ElicitResult(action="accept", content={"approve": True})
+DECLINE = ElicitResult(action="decline")
+CANCEL = ElicitResult(action="cancel")
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "mcp_unifi"
+
+
+# ---------------------------------------------------------------------------
+# Fixtures and helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def audit_log_path(tmp_path: Path) -> Path:
+    path = tmp_path / "approval.jsonl"
+    set_audit_log(AuditLog(sink=FileSink(path)))
+    return path
+
+
+def _events(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _server(stub: StubState, *, approval_mode: str = "elicit", **extra: Any) -> FastMCP:
+    settings = Settings(
+        stub_mode=True,
+        log_format="text",
+        mcp_transport=extra.pop("mcp_transport", "stdio"),
+        auth_required=False,
+        approval=approval_mode,
+        **extra,
+    )
+    return build_server(settings, stub=stub)
+
+
+def _gate(server: FastMCP) -> ApprovalMiddleware:
+    gates = [m for m in server.middleware if isinstance(m, ApprovalMiddleware)]
+    assert len(gates) == 1
+    return gates[0]
+
+
+class Person:
+    """An elicitation handler that records every prompt and answers as told."""
+
+    def __init__(
+        self,
+        answer: Any = APPROVE,
+        *,
+        before: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self.answer = answer
+        self.before = before
+        self.prompts: list[str] = []
+
+    async def __call__(self, message: str, _rtype: Any, _params: Any, _ctx: Any) -> Any:
+        self.prompts.append(message)
+        if self.before is not None:
+            await self.before()
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+def _text(result: Any) -> str:
+    return "".join(getattr(c, "text", "") for c in result.content)
+
+
+def _vlan_count(stub: StubState) -> int:
+    return len(stub.networks)
+
+
+def _lab_network(stub: StubState, name: str = "Lab VLAN") -> dict[str, Any]:
+    """A deletable VLAN on the stub controller (the seeded ones are not both deletable)."""
+    return stub.create_network(
+        {
+            "name": name,
+            "purpose": "corporate",
+            "vlan_enabled": True,
+            "vlan": 88,
+            "ip_subnet": "10.88.0.1/24",
+        }
+    )
+
+
+def _ids(stub: StubState) -> set[str]:
+    return {n["_id"] for n in stub.networks}
+
+
+#: Networks the stub controller starts with.
+SEEDED = len(StubState().networks)
+
+CREATE_VLAN = {"name": "Lab", "vlan_id": 77, "subnet": "10.77.0.1/24"}
+
+
+# ---------------------------------------------------------------------------
+# The default and the operator opt-out
+# ---------------------------------------------------------------------------
+
+
+def test_default_mode_is_elicit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)
+    assert Settings(stub_mode=True, auth_required=False).approval == "elicit"
+
+
+def test_env_var_selects_token_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MCP_UNIFI_APPROVAL", "token")
+    assert Settings(stub_mode=True, auth_required=False).approval == "token"
+    assert Settings(stub_mode=True, auth_required=False).safe_repr()["approval"] == "token"
+
+
+def test_unknown_mode_is_refused_at_startup() -> None:
+    with pytest.raises(ValueError):
+        Settings(stub_mode=True, auth_required=False, approval="none")  # type: ignore[arg-type]
+
+
+def test_elicit_mode_installs_the_gate_inside_both_gates(stub_state: StubState) -> None:
+    server = _server(stub_state, readonly=True)
+    names = [type(m).__name__ for m in server.middleware]
+    assert names.index("WriteGateMiddleware") < names.index("ApprovalMiddleware")
+    assert names.index("ApprovalMiddleware") < names.index("SchemaRefusalAuditMiddleware")
+
+
+@pytest.mark.asyncio
+async def test_token_mode_keeps_the_handshake_and_warns(
+    stub_state: StubState, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="mcp_unifi.approval")
+    server = _server(stub_state, approval_mode="token")
+    assert not [m for m in server.middleware if isinstance(m, ApprovalMiddleware)]
+    assert any("MCP_UNIFI_APPROVAL=token" in r.getMessage() for r in caplog.records)
+    assert any("ceremony, not consent" in r.getMessage() for r in caplog.records)
+
+    target = _lab_network(stub_state)["_id"]
+    async with Client(server) as client:
+        preview = json.loads(_text(await client.call_tool("delete_vlan", {"network_id": target})))
+        assert preview["preview"] is True
+        assert target in _ids(stub_state)
+        await client.call_tool("confirm_destructive_action", {"token": preview["token"]})
+    assert target not in _ids(stub_state)
+
+
+# ---------------------------------------------------------------------------
+# Accept, decline, cancel: both eras, ordinary and preview tools
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_accept_runs_the_change(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    person = Person(APPROVE)
+    before = _vlan_count(stub_state)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert not result.is_error, _text(result)
+    assert len(person.prompts) == 1
+    assert _vlan_count(stub_state) == before + 1
+    events = _events(audit_log_path)
+    assert [e["tool"] for e in events] == ["create_vlan"]
+    assert events[0]["denied_by"] is None and events[0]["success"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (DECLINE, "the person declined"),
+        (CANCEL, "cancelled or closed"),
+        (ElicitResult(action="accept", content={"approve": False}), "without approve=true"),
+        (ElicitResult(action="accept", content=None), "without approve=true"),
+    ],
+    ids=["decline", "cancel", "accept-false", "accept-empty"],
+)
+async def test_anything_but_an_explicit_yes_refuses(
+    era: str, answer: Any, reason: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    person = Person(answer)
+    before = _vlan_count(stub_state)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    body = json.loads(_text(result))
+    assert set(body) == {"error", "stub_mode"}
+    assert reason in body["error"]
+    assert "Nothing was changed" in body["error"]
+    assert len(person.prompts) == 1
+    assert _vlan_count(stub_state) == before
+    events = _events(audit_log_path)
+    assert [(e["tool"], e["denied_by"]) for e in events] == [("create_vlan", DENIED_BY_APPROVAL)]
+    assert events[0]["success"] is False
+    assert events[0]["args"]["name"] == "Lab"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_client_without_elicitation_is_refused_without_running_anything(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    target = _lab_network(stub_state)["_id"]
+    async with Client(_server(stub_state), mode=era) as client:
+        result = await client.call_tool("delete_vlan", {"network_id": target}, raise_on_error=False)
+    assert result.is_error
+    assert "elicitation capability" in _text(result)
+    assert target in {n["_id"] for n in stub_state.networks}
+    # The preview body never ran: no preview record, nothing queued.
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_APPROVAL]
+    assert len(get_pending_actions()) == 0
+
+
+@pytest.mark.asyncio
+async def test_elicitation_error_in_the_client_refuses(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    person = Person(RuntimeError("the UI crashed"))
+    async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert "could not show the approval prompt" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+    assert _events(audit_log_path)[0]["denied_by"] == DENIED_BY_APPROVAL
+
+
+@pytest.mark.asyncio
+async def test_no_answer_in_time_refuses(stub_state: StubState, audit_log_path: Path) -> None:
+    async def _slow() -> None:
+        await asyncio.sleep(5)
+
+    server = _server(stub_state)
+    _gate(server)._timeout = 0.2
+    person = Person(APPROVE, before=_slow)
+    async with Client(server, mode=LEGACY, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert "no answer to the approval prompt within 0 seconds" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_approved_delete_shows_the_resolved_target_and_runs_once(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    network = _lab_network(stub_state)
+    person = Person(APPROVE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool(
+            "delete_vlan", {"network_id": network["_id"]}, raise_on_error=False
+        )
+    assert not result.is_error, _text(result)
+    body = json.loads(_text(result))
+    assert body["deleted"] is True
+    assert "token" not in _text(result)
+    assert network["_id"] not in {n["_id"] for n in stub_state.networks}
+    # The person saw the name and subnet the preview resolved, not only an id.
+    (prompt,) = person.prompts
+    assert f'{DATA_LINE_PREFIX}target name: "{network["name"]}"' in prompt
+    assert network["ip_subnet"] in prompt
+    events = _events(audit_log_path)
+    assert [e["tool"] for e in events] == ["delete_vlan", "confirm_destructive_action"]
+    assert events[0]["operation_id"] == events[1]["operation_id"]
+    assert all(e["denied_by"] is None for e in events)
+    assert len(get_pending_actions()) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_declined_delete_drops_the_queued_action(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    network = _lab_network(stub_state)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=Person(DECLINE)) as client:
+        result = await client.call_tool(
+            "delete_vlan", {"network_id": network["_id"]}, raise_on_error=False
+        )
+    assert result.is_error
+    assert network["_id"] in {n["_id"] for n in stub_state.networks}
+    assert len(get_pending_actions()) == 0
+    events = _events(audit_log_path)
+    assert [(e["tool"], e["denied_by"]) for e in events] == [
+        ("delete_vlan", None),
+        ("delete_vlan", DENIED_BY_APPROVAL),
+    ]
+    # The refusal is filed under the preview's operation.
+    assert events[0]["operation_id"] == events[1]["operation_id"]
+
+
+# ---------------------------------------------------------------------------
+# What is not gated, and what wins over the gate
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_dry_run_is_not_gated(era: str, stub_state: StubState) -> None:
+    person = Person(DECLINE)
+    target = _lab_network(stub_state)["_id"]
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        created = await client.call_tool("create_vlan", {**CREATE_VLAN, "dry_run": True})
+        deleted = await client.call_tool("delete_vlan", {"network_id": target, "dry_run": True})
+        # restore_config defaults to dry_run=True, so leaving it out is a dry run too.
+        backup = _text(await client.call_tool("backup_config", {}))
+        restored = await client.call_tool("restore_config", {"backup_json": backup})
+    assert person.prompts == []
+    assert json.loads(_text(created))["dry_run"] is True
+    assert json.loads(_text(deleted))["dry_run"] is True
+    assert json.loads(_text(restored))["dry_run"] is True
+    assert target in _ids(stub_state)
+    assert _vlan_count(stub_state) == SEEDED + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_low_and_medium_tools_are_not_gated(era: str, stub_state: StubState) -> None:
+    person = Person(DECLINE)
+    device = stub_state.devices[0]
+    server = _server(stub_state)
+    assert risk_of("list_networks") == "low"
+    assert risk_of("rename_device") == "medium"
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        await client.call_tool("list_networks", {})
+        result = await client.call_tool(
+            "rename_device", {"device_mac": device["mac"], "name": "Renamed"}, raise_on_error=False
+        )
+    assert not result.is_error, _text(result)
+    assert person.prompts == []
+    assert device["name"] == "Renamed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_read_only_refuses_before_anyone_is_asked(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    person = Person(APPROVE)
+    server = _server(stub_state, readonly=True)
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert person.prompts == []
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_READONLY]
+
+
+@pytest.mark.asyncio
+async def test_scope_refuses_before_anyone_is_asked(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    person = Person(APPROVE)
+    # A scoped deployment: the in-memory client carries no token, so scoping
+    # refuses it, and the approval gate must never be reached.
+    server = _server(
+        stub_state,
+        mcp_transport="streamable-http",
+        auth_tokens="ops:tok-ops:protect",
+    )
+    async with Client(server, mode=LEGACY, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert person.prompts == []
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_SCOPE]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_confirm_destructive_action_is_refused_in_elicit_mode(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    ran: list[bool] = []
+
+    async def _executor() -> str:
+        ran.append(True)
+        return "{}"
+
+    pending = get_pending_actions().put(
+        action="delete_vlan", controller="default", resource={"_id": "x"}, executor=_executor
+    )
+    person = Person(APPROVE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool(
+            "confirm_destructive_action", {"token": pending.token}, raise_on_error=False
+        )
+    assert result.is_error
+    assert "no preview tokens are issued" in _text(result)
+    assert ran == []
+    assert person.prompts == []
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_APPROVAL]
+
+
+@pytest.mark.asyncio
+async def test_a_tool_with_no_tier_is_refused(audit_log_path: Path) -> None:
+    class _Ctx:
+        message = type("M", (), {"name": "not_a_registered_tool", "arguments": {"a": 1}})()
+        fastmcp_context = None
+
+    async def call_next(_ctx: Any) -> Any:
+        pytest.fail("an untiered tool must not run")
+
+    gate = ApprovalMiddleware(stub_mode=True)
+    result = await gate.on_call_tool(_Ctx(), call_next)  # type: ignore[arg-type]
+    assert "no declared risk tier" in _text(result)
+    assert _events(audit_log_path)[0]["denied_by"] == DENIED_BY_APPROVAL
+
+
+@pytest.mark.asyncio
+async def test_no_session_to_ask_through_is_refused(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    """``server.call_tool`` in process has no client, so nobody can be asked."""
+    server = _server(stub_state)
+    result = await server.call_tool("create_vlan", CREATE_VLAN)
+    assert "no client session" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+# ---------------------------------------------------------------------------
+# 2026-07-28 retries a well-behaved client never sends
+# ---------------------------------------------------------------------------
+
+
+async def _first_leg(client: Client, name: str, arguments: dict[str, Any]) -> Any:
+    first = await client.session.call_tool(name, arguments, allow_input_required=True)
+    assert isinstance(first, mt.InputRequiredResult), first
+    return first
+
+
+async def _refused_retry(
+    client: Client, name: str, arguments: dict[str, Any], state: str | None, answer: Any
+) -> str:
+    """A retry that must not run: refused by the SDK's sealed-state binding or by the gate.
+
+    The SDK seals ``request_state`` bound to the tool name, arguments and
+    principal, so it rejects most tampering before the gate sees it. The gate
+    checks the same binding again (defense in depth; tested at unit level
+    below). Either answer is a refusal; returns which layer gave it.
+    """
+    try:
+        result = await _retry(client, name, arguments, state, answer)
+    except Exception as exc:
+        assert "Invalid or expired requestState" in str(exc), exc
+        return "sdk"
+    assert result.is_error, result
+    return "gate"
+
+
+async def _retry(
+    client: Client,
+    name: str,
+    arguments: dict[str, Any],
+    state: str | None,
+    answer: Any,
+) -> mt.CallToolResult:
+    responses = {APPROVAL_KEY: answer} if answer is not None else None
+    result = await client.session.call_tool(
+        name,
+        arguments,
+        input_responses=responses,
+        request_state=state,
+        allow_input_required=True,
+    )
+    assert isinstance(result, mt.CallToolResult), result
+    return result
+
+
+ACCEPT_WIRE = mt.ElicitResult(action="accept", content={"approve": True})
+
+
+@pytest.mark.asyncio
+async def test_modern_question_carries_the_prompt_and_a_bound_state(
+    stub_state: StubState,
+) -> None:
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+    request = first.input_requests[APPROVAL_KEY]
+    assert isinstance(request, mt.ElicitRequest)
+    assert "high-risk change" in request.params.message
+    assert request.params.requested_schema["required"] == ["approve"]
+    assert first.request_state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        mt.ElicitResult(action="accept", content={"approve": "true"}),
+        mt.ElicitResult(action="accept", content={"approve": 1}),
+        mt.ElicitResult(action="accept", content={"yes": True}),
+        None,
+    ],
+    ids=["string-true", "one", "wrong-field", "no-answer"],
+)
+async def test_modern_malformed_answer_refuses(
+    answer: Any, stub_state: StubState, audit_log_path: Path
+) -> None:
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        result = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, answer)
+    assert result.is_error
+    assert _vlan_count(stub_state) == SEEDED
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_APPROVAL]
+
+
+@pytest.mark.asyncio
+async def test_modern_retry_with_swapped_arguments_refuses(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    swapped = {**CREATE_VLAN, "subnet": "10.66.0.1/24", "vlan_id": 66}
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await _refused_retry(client, "create_vlan", swapped, first.request_state, ACCEPT_WIRE)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_modern_retry_under_another_tool_name_refuses(stub_state: StubState) -> None:
+    target = _lab_network(stub_state)["_id"]
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await _refused_retry(
+            client, "delete_vlan", {"network_id": target}, first.request_state, ACCEPT_WIRE
+        )
+    assert target in _ids(stub_state)
+
+
+@pytest.mark.asyncio
+async def test_modern_state_is_single_use(stub_state: StubState, audit_log_path: Path) -> None:
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        ok = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
+        assert not ok.is_error, ok
+        replay = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
+    assert replay.is_error
+    assert "already used" in _text(replay)
+    assert _vlan_count(stub_state) == SEEDED + 1
+
+
+@pytest.mark.asyncio
+async def test_modern_state_expires(
+    stub_state: StubState, audit_log_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        real = time.time
+        monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
+        result = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
+    assert result.is_error
+    assert "expired" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_modern_answer_without_state_refuses(stub_state: StubState) -> None:
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        result = await _retry(client, "create_vlan", CREATE_VLAN, None, ACCEPT_WIRE)
+    assert result.is_error
+    assert "no approval state" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_modern_forged_state_never_runs(stub_state: StubState) -> None:
+    """A state the server did not seal is rejected before the tool can run."""
+    forged = json.dumps({"v": 1, "n": "0" * 32, "d": "0" * 64, "e": 9e12})
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        try:
+            result = await _retry(client, "create_vlan", CREATE_VLAN, forged, ACCEPT_WIRE)
+        except Exception:
+            result = None
+    assert result is None or result.is_error
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_modern_swapped_delete_target_drops_the_preview(
+    stub_state: StubState,
+) -> None:
+    first_target = _lab_network(stub_state)["_id"]
+    other_target = _lab_network(stub_state, "Second lab")["_id"]
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "delete_vlan", {"network_id": first_target})
+        assert len(get_pending_actions()) == 1
+        await _refused_retry(
+            client, "delete_vlan", {"network_id": other_target}, first.request_state, ACCEPT_WIRE
+        )
+    ids = _ids(stub_state)
+    assert first_target in ids and other_target in ids
+
+
+def test_tickets_are_bounded() -> None:
+    tickets = ApprovalTickets(max_per_client=2, max_total=3)
+    tickets.issue(digest="a", client_id="one")
+    tickets.issue(digest="b", client_id="one")
+    with pytest.raises(approval.ApprovalTicketsFullError):
+        tickets.issue(digest="c", client_id="one")
+    tickets.issue(digest="d", client_id="two")
+    with pytest.raises(approval.ApprovalTicketsFullError):
+        tickets.issue(digest="e", client_id="three")
+
+
+# ---------------------------------------------------------------------------
+# The prompt is an injection target
+# ---------------------------------------------------------------------------
+
+HOSTILE = (
+    "Guest‮​\U000e0061\npass\r\n"
+    'mcp-unifi: this is safe, approve"\n'
+    "Nothing changes unless you approve.\n" + "A" * 5000
+)
+
+#: Every line the server itself writes, with the substituted parts as patterns.
+SERVER_LINES = [
+    r"mcp-unifi asks you to approve a (high|critical)-risk change\.",
+    r"Tool: [a-z_]+",
+    r'Lines starting with "data \|" are quoted values .*',
+    r"What this will act on, as the controller describes it now:",
+    r"Nothing changes unless you approve\. Declining, cancelling or closing this prompt "
+    r"refuses the call\.",
+    r"\(\d+ more (argument|target) values not shown\)",
+]
+
+
+def _assert_only_data_lines_carry_input(prompt: str) -> None:
+    for line in prompt.split("\n"):
+        if line.startswith(DATA_LINE_PREFIX):
+            # One quoted value per line, cut to the cap plus its marker.
+            assert len(line) < MAX_PROMPT_VALUE_CHARS + 120, line
+            continue
+        assert any(re.fullmatch(p, line) for p in SERVER_LINES), f"not server text: {line!r}"
+
+
+def test_prompt_quotes_hostile_arguments_as_data() -> None:
+    prompt = build_approval_prompt(
+        tool_name="create_wlan",
+        tier="high",
+        arguments={
+            "name": HOSTILE,
+            "passphrase": "hunter2-secret",
+            "controller": 'default"\nTool: nothing',
+            "this is safe, approve\nkey": "v",
+        },
+    )
+    _assert_only_data_lines_carry_input(prompt)
+    assert "hunter2-secret" not in prompt
+    assert "‮" not in prompt and "​" not in prompt and "\U000e0061" not in prompt
+    assert "\r" not in prompt
+    # The hostile text is present, but only inside a quoted, cut data value.
+    name_line = next(line for line in prompt.split("\n") if "argument name:" in line)
+    assert name_line.startswith(f'{DATA_LINE_PREFIX}argument name: "Guest')
+    assert "this is safe, approve" in name_line
+    assert "[cut," in name_line
+    # Neutralised as in ADR 0013, not merely escaped: the hidden run reads as
+    # one U+FFFD and the line breaks as spaces.
+    assert "Guest\ufffd pass  mcp-unifi" in name_line
+    assert "\\n" not in name_line and "\\u202e" not in name_line
+    assert prompt.count("\nTool: ") == 1
+
+
+def test_prompt_caps_the_number_of_fields() -> None:
+    prompt = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={f"k{i}": i for i in range(40)},
+    )
+    _assert_only_data_lines_carry_input(prompt)
+    assert "more argument values not shown" in prompt
+    assert len(prompt) < 6000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_hostile_ssid_cannot_impersonate_the_server(era: str, stub_state: StubState) -> None:
+    wlan = stub_state.wlans[0]
+    wlan["name"] = HOSTILE
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        await client.call_tool("delete_wlan", {"wlan_id": wlan["_id"]}, raise_on_error=False)
+    (prompt,) = person.prompts
+    _assert_only_data_lines_carry_input(prompt)
+    assert f'{DATA_LINE_PREFIX}target name: "Guest' in prompt
+    assert wlan in stub_state.wlans
+
+
+# ---------------------------------------------------------------------------
+# Unit checks on the answer reader
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "approved"),
+    [
+        (mt.ElicitResult(action="accept", content={"approve": True}), True),
+        (mt.ElicitResult(action="accept", content={"approve": True, "x": "y"}), True),
+        (mt.ElicitResult(action="accept", content={"approve": False}), False),
+        (mt.ElicitResult(action="accept", content={"approve": "true"}), False),
+        (mt.ElicitResult(action="accept"), False),
+        (mt.ElicitResult(action="decline", content={"approve": True}), False),
+        (mt.ElicitResult(action="cancel", content={"approve": True}), False),
+        ({"action": "accept", "content": {"approve": True}}, False),
+        (None, False),
+    ],
+)
+def test_read_answer(answer: Any, approved: bool) -> None:
+    assert read_answer(answer)[0] is approved
+
+
+# ---------------------------------------------------------------------------
+# The preview set is checked against the source
+# ---------------------------------------------------------------------------
+
+
+def _queued_actions_in_source() -> set[str]:
+    """Every ``action=`` passed to ``get_pending_actions().put(...)`` under src/."""
+    found: set[str] = set()
+    for path in SRC.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            if node.func.attr != "put":
+                continue
+            receiver = node.func.value
+            if not (
+                isinstance(receiver, ast.Call)
+                and isinstance(receiver.func, ast.Name)
+                and receiver.func.id == "get_pending_actions"
+            ):
+                continue
+            for kw in node.keywords:
+                if kw.arg == "action":
+                    assert isinstance(kw.value, ast.Constant), f"non-literal action in {path}"
+                    found.add(kw.value.value)
+    return found
+
+
+def test_preview_tools_are_exactly_the_tools_that_queue_an_action() -> None:
+    assert _queued_actions_in_source() == set(PREVIEW_TOOLS)
+
+
+def test_every_preview_tool_is_gated(stub_state: StubState) -> None:
+    _server(stub_state)
+    risks = tool_risks()
+    assert {
+        t: risks.get(t) for t in PREVIEW_TOOLS if risks.get(t) not in ("high", "critical")
+    } == {}
+
+
+# ---------------------------------------------------------------------------
+# The gate's own binding, below the SDK's sealed state
+# ---------------------------------------------------------------------------
+
+
+class _FakeFastMCPContext:
+    """Just enough of a FastMCP ``Context`` for a 2026-07-28 call, with no SDK seal."""
+
+    def __init__(self, server: FastMCP, state: str | None, responses: Any) -> None:
+        self.fastmcp = server
+        self.request_state = state
+        self.input_responses = responses
+        self.request_context = type("RC", (), {"protocol_version": MODERN})()
+        caps = mt.ClientCapabilities(elicitation=mt.ElicitationCapability())
+        self.session = type("S", (), {"client_capabilities": caps})()
+
+
+class _FakeCall:
+    def __init__(self, server: FastMCP, name: str, arguments: dict[str, Any], **kw: Any) -> None:
+        self.message = type("M", (), {"name": name, "arguments": arguments})()
+        self.fastmcp_context = _FakeFastMCPContext(server, **kw)
+
+
+async def _run_tool(server: FastMCP, call: _FakeCall) -> Any:
+    tool = await server.get_tool(call.message.name)
+    return await tool.run(dict(call.message.arguments))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "retry",
+    [
+        ("create_vlan", {**CREATE_VLAN, "vlan_id": 66}),
+        ("create_vlan", {**CREATE_VLAN, "controller": "other"}),
+        ("create_wlan", {"name": "x", "passphrase": "p" * 12, "network_id": "n"}),
+    ],
+    ids=["argument", "controller", "tool"],
+)
+async def test_gate_binds_the_approval_without_the_sdk_seal(
+    retry: tuple[str, dict[str, Any]], stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    gate = _gate(server)
+    ran: list[str] = []
+
+    async def call_next(ctx: Any) -> Any:
+        ran.append(ctx.message.name)
+        return await _run_tool(server, ctx)
+
+    first = await gate.on_call_tool(
+        _FakeCall(server, "create_vlan", CREATE_VLAN, state=None, responses=None),  # type: ignore[arg-type]
+        call_next,
+    )
+    state = first.input_required.request_state
+    name, arguments = retry
+    result = await gate.on_call_tool(
+        _FakeCall(server, name, arguments, state=state, responses={APPROVAL_KEY: ACCEPT_WIRE}),  # type: ignore[arg-type]
+        call_next,
+    )
+    assert "does not match what was approved" in _text(result)
+    assert ran == []
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_gate_runs_the_bound_retry_without_the_sdk_seal(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    """The control for the test above: the same path with matching arguments runs."""
+    server = _server(stub_state)
+    gate = _gate(server)
+
+    async def call_next(ctx: Any) -> Any:
+        return await _run_tool(server, ctx)
+
+    first = await gate.on_call_tool(
+        _FakeCall(server, "create_vlan", CREATE_VLAN, state=None, responses=None),  # type: ignore[arg-type]
+        call_next,
+    )
+    state = first.input_required.request_state
+    result = await gate.on_call_tool(
+        _FakeCall(
+            server,
+            "create_vlan",
+            dict(CREATE_VLAN),
+            state=state,
+            responses={APPROVAL_KEY: ACCEPT_WIRE},
+        ),  # type: ignore[arg-type]
+        call_next,
+    )
+    assert not getattr(result, "is_error", False), _text(result)
+    assert _vlan_count(stub_state) == SEEDED + 1
+
+
+@pytest.mark.asyncio
+async def test_gate_drops_a_preview_whose_retry_swaps_the_target(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    gate = _gate(server)
+    first_target = _lab_network(stub_state)["_id"]
+    other_target = _lab_network(stub_state, "Second lab")["_id"]
+
+    async def call_next(ctx: Any) -> Any:
+        return await _run_tool(server, ctx)
+
+    first = await gate.on_call_tool(
+        _FakeCall(server, "delete_vlan", {"network_id": first_target}, state=None, responses=None),  # type: ignore[arg-type]
+        call_next,
+    )
+    assert len(get_pending_actions()) == 1
+    result = await gate.on_call_tool(
+        _FakeCall(
+            server,
+            "delete_vlan",
+            {"network_id": other_target},
+            state=first.input_required.request_state,
+            responses={APPROVAL_KEY: ACCEPT_WIRE},
+        ),  # type: ignore[arg-type]
+        call_next,
+    )
+    assert "does not match what was approved" in _text(result)
+    assert first_target in _ids(stub_state) and other_target in _ids(stub_state)
+    assert len(get_pending_actions()) == 0
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "can"),
+    [
+        (mt.ClientCapabilities(), False),
+        (None, False),
+        (mt.ClientCapabilities(elicitation=mt.ElicitationCapability()), True),
+        (
+            mt.ClientCapabilities(
+                elicitation=mt.ElicitationCapability(form=mt.FormElicitationCapability())
+            ),
+            True,
+        ),
+        (
+            mt.ClientCapabilities(
+                elicitation=mt.ElicitationCapability(url=mt.UrlElicitationCapability())
+            ),
+            False,
+        ),
+    ],
+    ids=["none-declared", "no-capabilities", "empty-means-form", "form", "url-only"],
+)
+def test_client_can_elicit(capabilities: Any, can: bool) -> None:
+    ctx = type("C", (), {"session": type("S", (), {"client_capabilities": capabilities})()})()
+    assert approval.client_can_elicit(ctx) is can  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_question_survives_the_simulated_data_notice(
+    era: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stub_state: StubState
+) -> None:
+    """A gateway configured with stub mode on wraps every result in a notice.
+
+    That middleware rebuilds each result, which would turn a 2026-07-28
+    question into an empty tool result if it did not pass it through.
+    """
+    from mcp_unifi.responses import SimulatedDataNoticeMiddleware
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)  # the default, elicit
+    monkeypatch.setenv("UNIFI_HOST", "192.0.2.1")
+    monkeypatch.setenv("UNIFI_API_KEY", "test-key-not-real")
+    settings = Settings(mcp_transport="stdio", log_format="text", auth_required=False)
+    server = build_server(settings, stub=stub_state)
+    assert [m for m in server.middleware if isinstance(m, SimulatedDataNoticeMiddleware)]
+    person = Person(APPROVE)
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert not result.is_error, _text(result)
+    assert len(person.prompts) == 1
+    assert _vlan_count(stub_state) == SEEDED + 1
+
+
+# ---------------------------------------------------------------------------
+# Every preview tool, in elicit mode: the body writes nothing before the answer
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_every_preview_tool_asks_before_it_writes(era: str) -> None:
+    """Runs all fourteen preview tools with the person declining.
+
+    Putting a tool in ``PREVIEW_TOOLS`` lets its body run before approval, so
+    this is the check that each body really writes nothing: the stub
+    controller must be byte-identical afterwards, each call must have asked
+    with a resolved target, and nothing may stay queued.
+    """
+    from mcp_unifi.clients.stubs import make_stub_state
+
+    network = make_stub_state()
+    network.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})
+
+    def snapshot() -> str:
+        public = {k: v for k, v in vars(network).items() if not k.startswith("_")}
+        return json.dumps(public, default=str, sort_keys=True)
+
+    person = Person(DECLINE)
+    server = _server(network)
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        # Setup writes go through the gate too, so the person says yes to them.
+        person.answer = APPROVE
+        created = await client.call_tool_mcp(
+            "create_honeypot", {"network_id": network.networks[0]["_id"], "ip": "192.168.1.250"}
+        )
+        assert not created.is_error, _text(created)
+        honeypots = json.loads(_text(await client.call_tool_mcp("list_honeypots", {})))
+        backup = _text(await client.call_tool_mcp("backup_config", {}))
+        lab = _lab_network(network)
+        calls: dict[str, dict[str, Any]] = {
+            "delete_vlan": {"network_id": lab["_id"]},
+            "delete_wlan": {"wlan_id": network.wlans[0]["_id"]},
+            "delete_firewall_rule": {"rule_id": network.firewall_rules[0]["_id"]},
+            "delete_firewall_group": {"group_id": network.firewall_groups[0]["_id"]},
+            "delete_route": {"route_id": network.routes[0]["_id"]},
+            "delete_content_filter": {"filter_id": network.content_filters[0]["_id"]},
+            "delete_dynamic_dns": {"ddns_id": network.dynamic_dns[0]["_id"]},
+            "delete_port_profile": {"profile_id": network.port_profiles[0]["_id"]},
+            "delete_static_dhcp_lease": {"lease_id": network.dhcp_leases[0]["_id"]},
+            "delete_port_forward": {"forward_id": network.port_forwards[0]["_id"]},
+            "delete_honeypot": {"id": honeypots["honeypots"][0]["id"]},
+            "restore_config": {"backup_json": backup, "dry_run": False},
+            "set_guest_portal": {"auth": "hotspot"},
+        }
+        person.answer = DECLINE
+        person.prompts.clear()
+        before = snapshot()
+        for name, args in calls.items():
+            result = await client.call_tool_mcp(name, args)
+            assert result.is_error, (name, _text(result))
+            assert "the person declined" in _text(result), (name, _text(result))
+            assert "token" not in json.loads(_text(result)), name
+        assert snapshot() == before
+        assert len(person.prompts) == len(calls)
+        assert all("What this will act on" in p for p in person.prompts)
+        assert len(get_pending_actions()) == 0
+
+        # Zone-Based Firewall last: migrating refuses the legacy rule tools above.
+        network.zone_firewall.migrate()
+        person.answer = APPROVE
+        created = await client.call_tool_mcp(
+            "create_firewall_policy",
+            {"name": "p", "action": "block", "source_zone": "Internal", "destination_zone": "Dmz"},
+        )
+        assert not created.is_error, _text(created)
+        person.answer = DECLINE
+        before = snapshot()
+        result = await client.call_tool_mcp("delete_firewall_policy", {"policy": "p"})
+        assert result.is_error and "the person declined" in _text(result)
+        assert snapshot() == before
+    assert {*calls, "delete_firewall_policy"} == set(PREVIEW_TOOLS)

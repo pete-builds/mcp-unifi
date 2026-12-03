@@ -68,7 +68,9 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -91,6 +93,34 @@ MAX_PENDING_PER_CLIENT: int = 50
 #: Backstop across every issuer. Only reachable when many distinct clients
 #: are each near their own cap at once; one client alone never gets here.
 MAX_PENDING_TOTAL: int = 500
+
+#: Every tool whose body only previews: it resolves the target, queues the
+#: change here with :meth:`PendingActionsRegistry.put`, and changes nothing.
+#: The approval gate (:mod:`mcp_unifi.approval`, ADR 0014) runs these bodies
+#: *before* asking the person, so the prompt can show the resolved target, and
+#: then executes the queued action on approval. Listing a tool here that
+#: changes anything in its body would run that change unapproved, so the set
+#: is explicit and ``tests/test_approval.py`` checks it against every ``put``
+#: call in the source. A preview tool missing from it fails closed: it is
+#: asked about up front and its token can never be confirmed in elicit mode.
+PREVIEW_TOOLS: frozenset[str] = frozenset(
+    {
+        "delete_content_filter",
+        "delete_dynamic_dns",
+        "delete_firewall_group",
+        "delete_firewall_policy",
+        "delete_firewall_rule",
+        "delete_honeypot",
+        "delete_port_forward",
+        "delete_port_profile",
+        "delete_route",
+        "delete_static_dhcp_lease",
+        "delete_vlan",
+        "delete_wlan",
+        "restore_config",
+        "set_guest_portal",
+    }
+)
 
 
 class IdentityUnavailableError(RuntimeError):
@@ -160,6 +190,30 @@ class PendingAction:
     def expires_at_iso(self) -> str:
         """Return ``expires_at`` formatted as ISO 8601 UTC."""
         return datetime.fromtimestamp(self.expires_at, tz=UTC).isoformat()
+
+
+#: While set, :meth:`PendingActionsRegistry.put` appends each action it queues
+#: to this list as well. See :func:`capture_pending`.
+_CAPTURE: ContextVar[list[PendingAction] | None] = ContextVar(
+    "mcp_unifi_pending_capture", default=None
+)
+
+
+@contextmanager
+def capture_pending() -> Iterator[list[PendingAction]]:
+    """Collect every pending action queued inside the ``with`` block.
+
+    The approval gate wraps a preview tool's body in this, so it learns which
+    action the body queued without parsing the preview envelope. The list is
+    a shared object rather than a value read back from the context variable,
+    so it is filled even when the body runs in a copied context.
+    """
+    captured: list[PendingAction] = []
+    reset = _CAPTURE.set(captured)
+    try:
+        yield captured
+    finally:
+        _CAPTURE.reset(reset)
 
 
 class PendingActionsRegistry:
@@ -256,6 +310,9 @@ class PendingActionsRegistry:
             operation_id=current_operation_id(),
         )
         self._actions[token] = pending
+        sink = _CAPTURE.get()
+        if sink is not None:
+            sink.append(pending)
         return pending
 
     def claim(self, token: str) -> PendingAction | None:
@@ -395,11 +452,13 @@ def format_preview_envelope(pending: PendingAction) -> str:
 __all__ = [
     "MAX_PENDING_PER_CLIENT",
     "MAX_PENDING_TOTAL",
+    "PREVIEW_TOOLS",
     "TOKEN_TTL_SECONDS",
     "PendingAction",
     "PendingActionsFullError",
     "PendingActionsRegistry",
     "build_preview_envelope",
+    "capture_pending",
     "format_preview_envelope",
     "get_pending_actions",
     "preview_id",

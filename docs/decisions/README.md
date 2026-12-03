@@ -16,7 +16,7 @@ accepted costs**. A decision with no downside listed has not been examined.
 | [0001](0001-explicit-write-classification.md) | Classify tools as mutating by explicit declaration, not by name prefix | Accepted |
 | [0002](0002-shared-substrate-stays-off-pypi.md) | Keep the shared MCP substrate off PyPI | Accepted (fleet-level; this repo is not a consumer) |
 | [0003](0003-verify-ssl-defaults-off.md) | `verify_ssl` defaults to `false` | Accepted |
-| [0004](0004-confirm-token-is-ceremony-not-consent.md) | The confirm-token handshake is ceremony, not consent | Interim control, known inadequate |
+| [0004](0004-confirm-token-is-ceremony-not-consent.md) | The confirm-token handshake is ceremony, not consent | Superseded by 0014; still describes `MCP_UNIFI_APPROVAL=token` |
 | [0005](0005-writes-stay-on-the-private-network-api.md) | Writes stay on the private UniFi Network API | Superseded by 0008 for network and WLAN writes; governs every other write |
 | [0006](0006-denied-by-is-a-separate-audit-field.md) | `denied_by` is a separate audit field, not a convention on `error` | Accepted |
 | [0007](0007-hardening-is-opt-in-unless-the-hole-has-no-legitimate-configuration.md) | Hardening that narrows a working install is opt-in; hardening that closes a hole with no legitimate configuration is mandatory | Accepted |
@@ -26,6 +26,7 @@ accepted costs**. A decision with no downside listed has not been examined.
 | [0011](0011-audit-records-are-correlated-and-hash-chained.md) | Audit records carry an operation id and form a hash chain | Accepted |
 | [0012](0012-every-tool-declares-a-risk-tier.md) | Every tool declares a risk tier, checked against its other classifications | Accepted; recorded, not enforced |
 | [0013](0013-controller-text-is-neutralised-at-the-serialiser.md) | Controller text is neutralised at the serialiser, except where it must round-trip | Accepted |
+| [0014](0014-high-and-critical-changes-are-approved-by-elicitation.md) | High and critical risk changes are approved by the person, through MCP elicitation | Accepted; interactive client not yet verified |
 
 ## Template
 

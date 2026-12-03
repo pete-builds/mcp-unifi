@@ -28,6 +28,20 @@ def _no_tracing_by_default() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _token_approval_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the suite's tool tests with the approval gate off (ADR 0014).
+
+    Most tests drive high and critical tools through ``server.call_tool`` or a
+    client with no elicitation handler, to test what the tool does. With the
+    gate on there is nobody to ask, so every one of them would be refused.
+    ``tests/test_approval.py`` builds its servers with ``approval="elicit"``
+    explicitly (an init argument beats this variable) and checks the default
+    with the variable removed.
+    """
+    monkeypatch.setenv("MCP_UNIFI_APPROVAL", "token")
+
+
+@pytest.fixture(autouse=True)
 def _fast_retry_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zero the 5xx-retry backoff so read-path retry tests don't sleep.
 

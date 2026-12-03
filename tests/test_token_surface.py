@@ -324,11 +324,12 @@ async def test_instructions_claims_hold(server: FastMCP, states: Any) -> None:
 async def test_instructions_preview_claim_holds_for_every_named_tool(
     server: FastMCP, states: Any
 ) -> None:
-    """ "delete_* tools, restore_config and set_guest_portal only return a preview
-    with a token; nothing changes until confirm_destructive_action(token)"."""
+    """ "A preview token (MCP_UNIFI_APPROVAL=token) changes nothing until
+    confirm_destructive_action(token)". This suite runs in token mode (see
+    conftest); the elicit-mode side is in tests/test_approval.py."""
     assert (
-        "delete_* tools, restore_config and set_guest_portal only return a preview "
-        "with a token; nothing changes until confirm_destructive_action(token)"
+        "A preview token (MCP_UNIFI_APPROVAL=token) changes nothing until "
+        "confirm_destructive_action(token)"
     ) in SERVER_INSTRUCTIONS
     network = states[0]
     network.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})

@@ -331,6 +331,20 @@ class Settings(BaseSettings):
             "unaffected. Env var: MCP_UNIFI_READONLY."
         ),
     )
+    # Approval for high and critical risk tools (ADR 0014).
+    approval: Literal["elicit", "token"] = Field(
+        default="elicit",
+        validation_alias=AliasChoices("MCP_UNIFI_APPROVAL", "approval"),
+        description=(
+            "How a high or critical risk change gets approved. 'elicit' (default) "
+            "asks the person through the MCP client before the change runs and "
+            "refuses on decline, cancel, timeout, or a client that cannot ask. "
+            "'token' keeps the old preview and confirm_destructive_action "
+            "handshake for clients without elicitation; it is ceremony, not "
+            "consent (ADR 0004), and logs a WARNING at startup. "
+            "Env var: MCP_UNIFI_APPROVAL."
+        ),
+    )
 
     # ------------------------------------------------------------------
     # Default controller (issue #124, item 5)
@@ -869,6 +883,7 @@ class Settings(BaseSettings):
         return {
             "stub_mode": self.stub_mode,
             "readonly": self.readonly,
+            "approval": self.approval,
             "compact_responses": self.compact_responses,
             "force_full_text_responses": self.force_full_text_responses,
             "controllers_file": _path_or_none(self.controllers_file),
