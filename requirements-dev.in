@@ -6,4 +6,4 @@ respx==0.23.1
 ruff==0.17.6
 mypy==2.4.1
 types-PyYAML==6.0.12.20261122
-hypothesis==6.170.17
+hypothesis==6.170.26
