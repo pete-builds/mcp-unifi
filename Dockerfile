@@ -25,7 +25,7 @@
 # (see the build-image job in .github/workflows/ci.yml), so that failure mode
 # is loud rather than silent. If Dependabot proposes a FROM line whose tag is
 # not 3.13, close the PR.
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS builder
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
 
 WORKDIR /build
 
@@ -46,7 +46,7 @@ RUN pip install --no-cache-dir --target /wheels --no-deps .
 # Runtime stage: slim image with only the installed package + UID 1000 user.
 # ---------------------------------------------------------------------------
 # Same pin as the builder stage. Keep both stages on the identical tag+digest.
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
 # Apply Debian security patches on top of the pinned base. This intentionally
 # trades bit-for-bit reproducibility for current CVE fixes between base
