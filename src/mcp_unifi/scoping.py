@@ -99,6 +99,9 @@ MUTATING_TAG = "mutating"
 #: "widen this client's token".
 DENIED_BY_READONLY = "readonly"
 DENIED_BY_SCOPE = "scope"
+#: The per-client policy file (``MCP_UNIFI_POLICY_FILE``, ADR 0015). Enforced
+#: by :class:`mcp_unifi.policy.PolicyMiddleware`, between scope and read-only.
+DENIED_BY_POLICY = "policy"
 #: An argument the tool's input schema refused, before the tool body ran.
 DENIED_BY_SCHEMA = "schema"
 
@@ -501,6 +504,7 @@ def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
 
 
 __all__ = [
+    "DENIED_BY_POLICY",
     "DENIED_BY_READONLY",
     "DENIED_BY_SCHEMA",
     "DENIED_BY_SCOPE",
