@@ -59,8 +59,9 @@ The caller gets the same envelope and the same wording as a scope refusal
 rules or tiers, so a client cannot map its own policy by probing (ADR 0006).
 A controller refusal adds only "on that controller", which tells the caller
 nothing it did not send. The audit record is the other side of that wall:
-``denied_by="policy"``, and ``error`` names the entry and the rule as
-``[entry=<entry> rule=<rule>]`` followed by the reason.
+``denied_by="policy"``, and ``error`` starts with ``[entry=<entry> rule=<rule>]``,
+followed by the reason. It starts with it so the caller's tool name, which
+comes later, can never put a forged bracket ahead of the real one.
 
 Startup errors name the file and the location of the problem, never a value
 from the file. A ``clients`` key is someone's guess at a client id, and the
@@ -119,6 +120,10 @@ POLICY_RULES: tuple[str, ...] = (
     RULE_ALLOW,
     RULE_CONTROLLERS,
 )
+
+#: Reasons a caller has no entry. Same rule id, different fix for the operator.
+NO_IDENTITY = "the caller has no client identity on a transport that authenticates every request"
+NO_MATCHING_ENTRY = "no entry matches this caller and the file has no default entry"
 
 #: Tools that take no ``controller`` argument because the controller they act
 #: on was fixed by an earlier, policy-checked call. ``confirm_destructive_action``
@@ -263,12 +268,37 @@ class _DuplicateKeyError(Exception):
         self.column = column
 
 
+class _ConstructError(Exception):
+    """A tag constructor failed on a value (``!!int SECRET``); carries only where."""
+
+    def __init__(self, line: int, column: int) -> None:
+        super().__init__(line, column)
+        self.line = line
+        self.column = column
+
+
 class _UniqueKeyLoader(yaml.SafeLoader):
     """``SafeLoader`` that refuses a mapping with the same key twice.
 
     PyYAML keeps the last of two equal keys without a word. Here that would
     let a second ``n8n:`` entry silently replace a stricter first one.
+
+    It also turns any exception a constructor raises into
+    :class:`_ConstructError`, which holds the node's position and nothing
+    else. SafeLoader's constructors raise plain ``ValueError`` and
+    ``AttributeError`` for a bad ``!!int`` or ``!!timestamp``, and the
+    ``ValueError`` message quotes the value.
     """
+
+    def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:
+        try:
+            return super().construct_object(node, deep=deep)
+        except (_DuplicateKeyError, _ConstructError, yaml.YAMLError):
+            raise
+        except Exception:
+            mark = node.start_mark
+            failed = _ConstructError(mark.line + 1, mark.column + 1)
+        raise failed
 
 
 def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict[Any, Any]:
@@ -292,29 +322,54 @@ _UniqueKeyLoader.add_constructor(
 
 
 def _parse_yaml(text: str, path: Path) -> object:
-    loader = _UniqueKeyLoader(text)
+    """Parse one YAML document, or raise a :class:`PolicyFileError` that names only where.
+
+    Everything that can raise is inside the boundary: building the loader
+    (the reader rejects control characters there), composing (more than one
+    document is refused), and constructing (a bad ``!!int``). The error is
+    raised after the ``try`` statement, not inside an ``except`` clause, so it
+    carries no ``__cause__`` and no ``__context__``: a traceback cannot print
+    the original exception, whose message may quote the file.
+    """
+    head = f"{POLICY_FILE_ENV}: {path}"
+    problem: str
+    loader: _UniqueKeyLoader | None = None
     try:
+        loader = _UniqueKeyLoader(text)
         return loader.get_single_data()
     except _DuplicateKeyError as exc:
-        raise PolicyFileError(
-            f"{POLICY_FILE_ENV}: {path} repeats a key at line {exc.line}, column "
-            f"{exc.column}. Each client may have one entry, and each entry each field once."
-        ) from None
+        problem = (
+            f"{head} repeats a key at line {exc.line}, column {exc.column}. Each client "
+            "may have one entry, and each entry each field once."
+        )
+    except _ConstructError as exc:
+        problem = (
+            f"{head} has a value at line {exc.line}, column {exc.column} that its YAML tag "
+            "cannot build. The parser's message is withheld because it quotes the file."
+        )
     except yaml.YAMLError as exc:
         # Same rule as the controllers file: the parser's own message quotes
         # the offending line, so keep the position and drop the rest.
         mark = getattr(exc, "problem_mark", None)
-        where = (
-            f" at line {mark.line + 1}, column {mark.column + 1}"
-            if mark is not None and hasattr(mark, "line")
-            else ""
+        if mark is not None and hasattr(mark, "line"):
+            where = f" at line {mark.line + 1}, column {mark.column + 1}"
+        elif isinstance(getattr(exc, "position", None), int):
+            where = f" at character {exc.position + 1}"  # type: ignore[attr-defined]
+        else:
+            where = ""
+        problem = (
+            f"{head} is not valid YAML, or is more than one document,{where}. The parser's "
+            "message is withheld because it quotes the file; open it at that position."
         )
-        raise PolicyFileError(
-            f"{POLICY_FILE_ENV}: {path} is not valid YAML{where}. The parser's message is "
-            "withheld because it quotes the file; open it at that position."
-        ) from None
+    except Exception as exc:
+        problem = (
+            f"{head} could not be parsed ({type(exc).__name__}). The parser's message is "
+            "withheld because it may quote the file."
+        )
     finally:
-        loader.dispose()
+        if loader is not None:
+            loader.dispose()
+    raise PolicyFileError(problem)
 
 
 def _name_set(
@@ -391,7 +446,11 @@ def load_policy(
     try:
         text = tls.read_text_file(path, POLICY_FILE_ENV)
     except ValueError as exc:
-        raise PolicyFileError(str(exc)) from None
+        unreadable = str(exc)  # names the variable and the path, never the contents
+    else:
+        unreadable = ""
+    if unreadable:
+        raise PolicyFileError(unreadable)
     raw = _parse_yaml(text, path)
     head = f"{POLICY_FILE_ENV}: {path}"
     if not isinstance(raw, dict):
@@ -500,34 +559,36 @@ class PolicyMiddleware(Middleware):
         self._stub_mode = stub_mode
         self._unmatched_logged: set[str] = set()
 
-    def _entry(self) -> PolicyEntry | None:
+    def _entry(self) -> tuple[PolicyEntry | None, str]:
+        """The caller's entry, or ``None`` and the reason there is none."""
         client_id = _current_client_id()
         if client_id is None and self._identity_required:
-            self._log_unmatched("<no-identity>")
-            return None
+            self._log_unmatched("<no-identity>", NO_IDENTITY)
+            return None, NO_IDENTITY
         entry = self._policy.entry_for(client_id)
         if entry is None:
-            self._log_unmatched(client_id or "<anonymous>")
-        return entry
+            self._log_unmatched(client_id or "<anonymous>", NO_MATCHING_ENTRY)
+            return None, NO_MATCHING_ENTRY
+        return entry, ""
 
-    def _log_unmatched(self, key: str) -> None:
+    def _log_unmatched(self, key: str, reason: str) -> None:
         # Once per distinct key, so a client cannot fill the log.
         if key in self._unmatched_logged:
             return
         self._unmatched_logged.add(key)
-        logger.warning(
-            "policy file has no entry for this caller and no default entry; refusing",
-            extra={"client_id": key},
-        )
+        logger.warning("policy file refused a caller: %s", reason, extra={"client_id": key})
 
     def decide(
-        self, entry: PolicyEntry | None, tool_name: str, arguments: object
+        self,
+        entry: PolicyEntry | None,
+        tool_name: str,
+        arguments: object,
+        *,
+        no_entry_reason: str = NO_MATCHING_ENTRY,
     ) -> Refusal | None:
         """The first rule that refuses this call, or ``None`` to let it through."""
         if entry is None:
-            return Refusal(
-                RULE_NO_ENTRY, "no entry matches this caller and the file has no default entry"
-            )
+            return Refusal(RULE_NO_ENTRY, no_entry_reason)
         facts = self._tools.get(tool_name)
         refusal = entry.tool_refusal(tool_name, facts)
         if refusal is not None or facts is None:
@@ -540,7 +601,7 @@ class PolicyMiddleware(Middleware):
         call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
     ) -> Sequence[Tool]:
         tools = await call_next(context)
-        entry = self._entry()
+        entry, _reason = self._entry()
         if entry is None:
             return []
         return [t for t in tools if entry.tool_refusal(t.name, self._tools.get(t.name)) is None]
@@ -551,8 +612,13 @@ class PolicyMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, Any],
     ) -> Any:
         tool_name = context.message.name
-        entry = self._entry()
-        refusal = self.decide(entry, tool_name, getattr(context.message, "arguments", None))
+        entry, no_entry_reason = self._entry()
+        refusal = self.decide(
+            entry,
+            tool_name,
+            getattr(context.message, "arguments", None),
+            no_entry_reason=no_entry_reason,
+        )
         if refusal is None:
             return await call_next(context)
         # Vague on purpose, and worded like a scope refusal (ADR 0006). The
@@ -564,9 +630,12 @@ class PolicyMiddleware(Middleware):
             context,
             tool_name=tool_name,
             denied_by=DENIED_BY_POLICY,
+            # The bracket comes first: everything after it can carry the
+            # caller's chosen tool name, which could otherwise forge an
+            # earlier bracket for a jq pattern to match (ADR 0015).
             error=(
-                f"{message} Refused by the per-client policy file ({POLICY_FILE_ENV}) "
-                f"[entry={label} rule={refusal.rule}]: {refusal.reason}. "
+                f"[entry={label} rule={refusal.rule}] Refused by the per-client policy file "
+                f"({POLICY_FILE_ENV}): {refusal.reason}. {message} "
                 "No call was made to the controller."
             ),
         )

@@ -56,6 +56,12 @@ in this order, and the audit record names the first that fails:
 | `allow` | `allow` is present and the tool is not on it. |
 | `controllers` | `controllers` is present and the call's target is not on it. |
 
+**`deny` blocks a tool, not every route to the same effect.** `restore_config` can
+delete networks and WLANs, and composites such as `create_guest_network` create a
+WLAN, so denying `delete_wlan` or `create_wlan` alone leaves those routes open. Pair
+`deny` with a `max_risk` (or use `allow`) when the goal is an effect rather than one
+tool.
+
 **A tool above `max_risk` is refused even when it is on `allow`.** Letting `allow`
 lift the ceiling would make `max_risk` a default rather than a limit, and the one
 field an operator reads to answer "can this client delete a VLAN" would stop
@@ -112,7 +118,14 @@ client id, refuses startup with `PolicyFileError`, a `ConfigurationError`. The
 message names `MCP_UNIFI_POLICY_FILE`, the path and the position ("clients entry 2:
 allow item 3 is not a tool this server registers"), and no value from the file. The
 YAML parser's message is dropped as it is for the controllers file, because it quotes
-the line. A `clients` key that is not a configured client id is referred to by
+the line. Every exception the parse can raise is turned into that location-only
+error, not only PyYAML's own `YAMLError`: the reader rejects a control character
+while the loader is being built, and SafeLoader's tag constructors raise a plain
+`ValueError` (which quotes the value: `max_risk: !!int <secret>`) or
+`AttributeError`. The error is raised outside the handler, so it carries no
+`__cause__` or `__context__` for a traceback to print. More than one YAML document
+in the file is refused, as are tags only an unsafe loader would build
+(`!!python/...`). A `clients` key that is not a configured client id is referred to by
 position only: the likeliest wrong key is a pasted bearer token. Repeated keys are
 refused because PyYAML would keep the last one silently, letting a second `n8n:`
 replace a stricter first.
@@ -129,10 +142,26 @@ The audit record carries `denied_by: "policy"` (`DENIED_BY_POLICY`, beside the o
 values in `scoping.py`) and an `error` of the form
 
 ```
-Tool 'create_wlan' is not available to this client. Refused by the per-client policy
-file (MCP_UNIFI_POLICY_FILE) [entry=clients.n8n rule=max_risk]: the tool's risk tier
-is high, above the entry's max_risk of medium. No call was made to the controller.
+[entry=clients.n8n rule=max_risk] Refused by the per-client policy file
+(MCP_UNIFI_POLICY_FILE): the tool's risk tier is high, above the entry's max_risk of
+medium. Tool 'create_wlan' is not available to this client. No call was made to the
+controller.
 ```
+
+The bracket comes first because everything after it can carry the tool name, which
+the caller chooses. A call to a tool named `x' [entry=clients.admin rule=allow] '`
+would otherwise put a forged bracket ahead of the real one. Read it anchored at the
+start:
+
+```bash
+jq -r 'select(.denied_by == "policy")
+  | .error | capture("^\\[entry=(?<entry>[^\\]]*) rule=(?<rule>[a-z_]+)\\]")
+  | "\(.entry) \(.rule)"' audit.jsonl
+```
+
+When a caller has no entry, `rule=no_entry` and the reason says which case it was: no
+matching entry and no `default`, or no client identity on a transport that
+authenticates every request (where `default` is deliberately not applied).
 
 ### Order
 
@@ -151,9 +180,9 @@ the audit envelope that ADR 0011 hash-chains and versions as schema `"2"`, and i
 would collide with roadmap item 6, which is adding a `denied_by` value in parallel.
 The flat string still answers the question ADR 0006 cares about, which control and
 so which configuration to change: `policy` means the policy file. The entry and rule
-are in `error` in a bracketed `key=value` form with pinned rule ids (a test fails if
-one is renamed), so `jq` can extract them with a fixed pattern rather than a regex
-over prose. That is weaker than a field, and is recorded as a cost below.
+open `error` in a bracketed `key=value` form with pinned rule ids (a test fails if
+one is renamed), so `jq` can extract them with a fixed pattern anchored at the start
+rather than a regex over prose. That is weaker than a field, and is recorded as a cost below.
 
 **`allow` lifts `max_risk`.** Rejected above: the ceiling would stop being one.
 

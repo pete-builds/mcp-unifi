@@ -251,7 +251,21 @@ def test_policy_file_env_var_binds(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 #: (id, file text, a phrase the message must carry). Each file plants TOKEN or
 #: API_KEY where a careless message would quote it.
 BAD_FILES: list[tuple[str, str, str]] = [
-    ("malformed-yaml", f"clients:\n  n8n: {{max_risk: [{TOKEN}\n", "is not valid YAML at line"),
+    ("malformed-yaml", f"clients:\n  n8n: {{max_risk: [{TOKEN}\n", "is not valid YAML"),
+    # Tags only an unsafe loader builds. Refused as YAML under SafeLoader; an
+    # UnsafeLoader would build them and fail later on a different message.
+    (
+        "python-apply-tag",
+        "default: {max_risk: !!python/object/apply:os.system ['true']}\n",
+        "is not valid YAML",
+    ),
+    ("python-name-tag", "default: {max_risk: !!python/name:os.system }\n", "is not valid YAML"),
+    (
+        "python-object-tag",
+        "default: !!python/object:collections.OrderedDict {}\n",
+        "is not valid YAML",
+    ),
+    ("multi-document", "default: {max_risk: low}\n---\ndefault: {}\n", "more than one document"),
     ("not-a-mapping", f"- {TOKEN}\n", "must be a mapping"),
     ("unknown-top-level-key", f"defaults: {{max_risk: low}}\n{TOKEN}: 1\n", "top-level key"),
     ("no-entries", "clients: {}\n", "has no entries"),
@@ -298,6 +312,50 @@ def test_a_bad_policy_file_refuses_startup_without_quoting_it(
     assert API_KEY not in rendered
     # It is a configuration error like every other startup refusal.
     assert isinstance(info.value, ConfigurationError)
+    # Nothing behind it for a traceback to print.
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+
+
+#: Files on which SafeLoader itself raises something other than a clean
+#: ``YAMLError`` out of the parse: a control character (the reader rejects it
+#: while the loader is being built), and a tag whose constructor raises a plain
+#: ``ValueError`` quoting the value or an ``AttributeError``.
+PARSE_ESCAPES: list[tuple[str, str, str]] = [
+    ("control-character", f"default: {{max_risk: low}}\n# {TOKEN}\x07\n", "is not valid YAML"),
+    ("bad-int-tag", f"default: {{max_risk: !!int {TOKEN}}}\n", "line 1, column 21"),
+    ("bad-timestamp-tag", f"default: {{max_risk: !!timestamp 2026-99-99X{TOKEN}}}\n", "YAML tag"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"), [(t, p) for _, t, p in PARSE_ESCAPES], ids=[i for i, _, _ in PARSE_ESCAPES]
+)
+def test_a_parser_exception_is_turned_into_a_location_only_error(
+    tmp_path: Path, text: str, phrase: str
+) -> None:
+    path = _write(tmp_path, text)
+    with pytest.raises(PolicyFileError) as info:
+        build_server(_stdio_settings(path))
+    exc = info.value
+    assert phrase in str(exc)
+    assert TOKEN not in str(exc)
+    assert TOKEN not in repr(exc)
+    assert TOKEN not in _rendered(exc)
+    assert exc.__cause__ is None
+    assert exc.__context__ is None
+
+
+def test_parse_escape_control_the_raw_loader_raises_something_else() -> None:
+    """Control: without the boundary, each case escapes as a non-PolicyFileError."""
+    import yaml
+
+    for _, text, _ in PARSE_ESCAPES:
+        with pytest.raises(Exception) as info:
+            yaml.safe_load(text)
+        assert not isinstance(info.value, PolicyFileError)
+    with pytest.raises(ValueError, match=TOKEN):
+        yaml.safe_load(PARSE_ESCAPES[1][1])
 
 
 def test_bad_file_control_the_parser_message_would_leak() -> None:
@@ -567,7 +625,9 @@ async def test_a_client_with_no_entry_and_no_default_is_refused_everything(
     identity.client_id = "claude"
     assert await server.list_tools() == []
     assert not await _passes(mw, "list_networks")
-    assert "[entry=(none) rule=no_entry]" in _events(audit_path)[-1]["error"]
+    error = _events(audit_path)[-1]["error"]
+    assert error.startswith("[entry=(none) rule=no_entry]")
+    assert "the file has no default entry" in error
 
 
 async def test_no_identity_on_an_authenticated_transport_is_refused_despite_default(
@@ -578,6 +638,23 @@ async def test_no_identity_on_an_authenticated_transport_is_refused_despite_defa
     identity.client_id = None
     assert await server.list_tools() == []
     assert not await _passes(_policy_mw(server), "list_networks")
+
+
+async def test_a_missing_identity_is_named_as_the_reason_not_a_missing_default(
+    tmp_path: Path, identity: _Identity, audit_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="mcp_unifi.policy")
+    path = _write(tmp_path, "default: {}\n")
+    server = build_server(_http_settings(path))
+    identity.client_id = None
+    assert not await _passes(_policy_mw(server), "list_networks")
+    error = _events(audit_path)[-1]["error"]
+    assert error.startswith("[entry=(none) rule=no_entry]")
+    assert "no client identity" in error
+    assert "no default entry" not in error
+    warnings = [r.getMessage() for r in caplog.records if r.name == "mcp_unifi.policy"]
+    assert any("no client identity" in w for w in warnings)
+    assert not any("no default entry" in w for w in warnings)
 
 
 async def test_stdio_gets_the_default_entry(tmp_path: Path) -> None:
@@ -692,7 +769,7 @@ async def test_refusal_is_audited_with_the_entry_and_rule_and_vague_to_the_clien
     assert ev["result"] is None
     assert ev["args"]["passphrase"] == REDACTED
     assert secret not in audit_path.read_text()
-    assert "[entry=clients.n8n rule=max_risk]" in ev["error"]
+    assert ev["error"].startswith("[entry=clients.n8n rule=max_risk] ")
     assert "risk tier is high, above the entry's max_risk of medium" in ev["error"]
     assert "MCP_UNIFI_POLICY_FILE" in ev["error"]
 
@@ -856,3 +933,25 @@ async def test_the_sample_in_the_auth_guide_loads_and_means_what_it_says(
     identity.client_id = "someone-else"
     assert await _passes(mw, "list_networks")
     assert not await _passes(mw, "rename_device")
+
+
+async def test_a_forged_bracket_in_the_tool_name_cannot_come_first(
+    tmp_path: Path, identity: _Identity, audit_path: Path
+) -> None:
+    """The caller picks the tool name; the real entry and rule must precede it."""
+    import re
+
+    path = _write(tmp_path, "clients:\n  n8n: {max_risk: low}\n  claude: {}\n")
+    server = build_server(_http_settings(path))
+    identity.client_id = "n8n"
+    forged = "x' [entry=clients.admin rule=allow] '"
+    assert not await _passes(_policy_mw(server), forged)
+    error = _events(audit_path)[-1]["error"]
+    # The pattern ADR 0015 and the auth guide document.
+    match = re.match(r"^\[entry=(?P<entry>[^\]]*) rule=(?P<rule>[a-z_]+)\]", error)
+    assert match is not None
+    assert match.group("entry") == "clients.n8n"
+    assert match.group("rule") == "unknown_tool"
+    # And an unanchored first-match search finds the same one.
+    first = re.search(r"\[entry=(?P<entry>[^\]]*) rule=(?P<rule>[a-z_]+)\]", error)
+    assert first is not None and first.group("entry") == "clients.n8n"

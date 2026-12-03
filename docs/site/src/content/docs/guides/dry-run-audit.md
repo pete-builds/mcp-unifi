@@ -175,7 +175,7 @@ A call that a control turned away never reaches a tool body, so it would otherwi
 |---|---|---|
 | `"readonly"` | The read-only write gate (`MCP_UNIFI_READONLY=true`) | Turn the posture off, or run the change by hand. |
 | `"scope"` | Per-client module scoping (`MCP_UNIFI_AUTH_TOKENS`) | Widen that client's module allowlist. |
-| `"policy"` | The per-client policy file (`MCP_UNIFI_POLICY_FILE`). `error` names the entry and rule as `[entry=... rule=...]`. | Change that client's entry in the file and restart. |
+| `"policy"` | The per-client policy file (`MCP_UNIFI_POLICY_FILE`). `error` starts with the entry and rule as `[entry=... rule=...]`. | Change that client's entry in the file and restart. |
 | `null` | Nothing — the call was dispatched | n/a |
 
 ```bash

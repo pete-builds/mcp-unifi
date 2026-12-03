@@ -149,6 +149,6 @@ refusals carry an identifier of their own.
 recorded once, by the gate that made it. The client message is the scope message.
 
 This is the first control whose refusals carry identifiers of their own (an entry and
-a rule). ADR 0015 keeps `denied_by` flat for now and writes them into `error` as
+a rule). ADR 0015 keeps `denied_by` flat for now and opens `error` with
 `[entry=<entry> rule=<rule>]` with pinned rule ids, and states when that moves into
 structured fields.

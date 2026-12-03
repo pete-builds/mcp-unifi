@@ -123,14 +123,17 @@ How it is read:
 - **Every field only narrows.** A missing field places no limit on its axis, so `lab-agent` above may call any tool, but only on `lab`. An entry with no fields at all (`ops: {}`) is unrestricted, which is how one client is exempted from a strict `default`.
 - **`max_risk`** is one of `low`, `medium`, `high`, `critical`. A tool above it is refused **even if it is on `allow`**: `allow` never raises the ceiling. `update_firewall_policy` is `high`, so `max_risk: medium` blocks it.
 - **`deny` wins over `allow`.** With `allow` present, only the tools it lists can be called.
+- **`deny` blocks a tool, not every route to the same effect.** `restore_config` can delete networks and WLANs, and composites such as `create_guest_network` create a WLAN, so pair `deny` with `max_risk` (or use `allow`) when what you want to stop is an effect rather than one tool.
 - **`controllers`** is checked against the controller the call actually reaches. A call that omits `controller=` is checked against the default it resolves to (a controller named `default`, then `MCP_UNIFI_DEFAULT_CONTROLLER`, then the only controller), not against the word `default`.
 - **A client with no entry gets `default`. With no `default`, it is refused everything.** On stdio, and on HTTP with auth off, there is no client id, so only `default` applies (and `mcp-unifi-replay` gets it too). With auth on, every `clients` key must be a configured client id or the server will not start, because a typo would otherwise send that client to `default`.
 - `confirm_destructive_action` is `critical`, so a client capped below `critical` can preview a delete but not confirm one.
 
-`tools/list` hides every tool a client's entry refuses, and a call to one is refused with the same message as a scope refusal. Each refusal is written to the audit log with `denied_by: "policy"`, and its `error` names the entry and the rule that fired:
+`tools/list` hides every tool a client's entry refuses, and a call to one is refused with the same message as a scope refusal. Each refusal is written to the audit log with `denied_by: "policy"`, and its `error` starts with the entry and the rule that fired, as `[entry=clients.n8n rule=max_risk]`. Match it at the start of the string: the rest of `error` contains the tool name the caller sent, which can contain anything.
 
 ```bash
-jq -c 'select(.denied_by == "policy") | {ts, client_id, tool, controller, error}' audit.jsonl
+jq -c 'select(.denied_by == "policy")
+  | {ts, client_id, tool, controller}
+    + (.error | capture("^\\[entry=(?<entry>[^\\]]*) rule=(?<rule>[a-z_]+)\\]"))' audit.jsonl
 ```
 
 The order is scope, then policy, then read-only mode, and each refusal is recorded once, by the control that made it. The policy is read at startup; edit the file and restart to change it. The design record is [ADR 0015](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0015-per-client-policy-file.md).
