@@ -842,8 +842,8 @@ class ApprovalMiddleware(Middleware):
     """Ask a person before any high or critical risk change runs.
 
     Installed by ``server.build_server`` when ``MCP_UNIFI_APPROVAL=elicit`` (the
-    default), inside the scope and read-only gates, so a call either of them
-    refuses never reaches a person.
+    default), inside the scope, policy and read-only gates, so a call any of
+    them refuses never reaches a person.
 
     Args:
         stub_mode: Echoed as ``stub_mode`` in the refusal envelope.
@@ -1355,7 +1355,8 @@ def install_approval_gate(
     """Register the approval gate, or warn that the operator turned it off.
 
     Called by ``server.build_server`` right after the read-only gate, so the
-    scope and read-only refusals happen first and never prompt a person.
+    scope, policy (ADR 0015) and read-only refusals happen first and never
+    prompt a person.
     """
     if settings.approval == "token":
         logger.warning(

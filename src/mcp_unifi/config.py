@@ -417,6 +417,17 @@ class Settings(BaseSettings):
             "Env var: MCP_UNIFI_CONTROLLERS_FILE."
         ),
     )
+    policy_file: Path | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MCP_UNIFI_POLICY_FILE", "policy_file"),
+        description=(
+            "Optional YAML file of per-client rules: which controllers each "
+            "client may target, its highest risk tier, and tool allow and deny "
+            "lists. Unset means no policy layer at all. Loaded and checked by "
+            "mcp_unifi.policy when the server is built; any problem refuses "
+            "startup (ADR 0015). Env var: MCP_UNIFI_POLICY_FILE."
+        ),
+    )
     #: Populated by ``_assemble_controllers`` after model construction. Not
     #: bound directly to an env var — it's derived from one of three sources
     #: (YAML file, legacy env vars, or stub default). Tools read this list
@@ -887,6 +898,7 @@ class Settings(BaseSettings):
             "compact_responses": self.compact_responses,
             "force_full_text_responses": self.force_full_text_responses,
             "controllers_file": _path_or_none(self.controllers_file),
+            "policy_file": _path_or_none(self.policy_file),
             "default_controller": self.default_controller or None,
             "controllers": [
                 {

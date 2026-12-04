@@ -71,8 +71,9 @@ refusal and one `denied_by: "schema"` record, and nobody is asked: a person
 is never shown a change that could not run.
 
 **Order.** `ApprovalMiddleware` (`src/mcp_unifi/approval.py`) is registered
-right after the read-only gate, so the scope and read-only gates run first and
-a call either of them refuses never prompts a person. stdio gets the same gate:
+right after the read-only gate, so the scope, per-client policy (ADR 0015) and
+read-only gates run first, in that order, and a call any of them refuses never
+prompts a person. stdio gets the same gate:
 elicitation works there whenever the client supports it.
 
 **Both eras.** The era is read per request from

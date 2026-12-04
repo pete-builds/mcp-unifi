@@ -57,7 +57,12 @@ from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.config import ControllerConfig, Settings
 from mcp_unifi.modules._audit import risk_of, tool_risks
 from mcp_unifi.modules.network._pending import PREVIEW_TOOLS, get_pending_actions
-from mcp_unifi.scoping import DENIED_BY_READONLY, DENIED_BY_SCHEMA, DENIED_BY_SCOPE
+from mcp_unifi.scoping import (
+    DENIED_BY_POLICY,
+    DENIED_BY_READONLY,
+    DENIED_BY_SCHEMA,
+    DENIED_BY_SCOPE,
+)
 from mcp_unifi.server import build_server
 
 LEGACY = "legacy"
@@ -185,11 +190,44 @@ def test_unknown_mode_is_refused_at_startup() -> None:
         Settings(stub_mode=True, auth_required=False, approval="none")  # type: ignore[arg-type]
 
 
-def test_elicit_mode_installs_the_gate_inside_both_gates(stub_state: StubState) -> None:
-    server = _server(stub_state, readonly=True)
+def test_elicit_mode_installs_the_gate_inside_every_other_gate(
+    stub_state: StubState, tmp_path: Path
+) -> None:
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("default: {max_risk: critical}\n", encoding="utf-8")
+    server = _server(
+        stub_state,
+        readonly=True,
+        mcp_transport="streamable-http",
+        auth_tokens="ops:tok-ops:network",
+        policy_file=policy,
+    )
     names = [type(m).__name__ for m in server.middleware]
-    assert names.index("WriteGateMiddleware") < names.index("ApprovalMiddleware")
-    assert names.index("ApprovalMiddleware") < names.index("SchemaRefusalAuditMiddleware")
+    order = [
+        "ScopeMiddleware",
+        "PolicyMiddleware",
+        "WriteGateMiddleware",
+        "ApprovalMiddleware",
+        "SchemaRefusalAuditMiddleware",
+    ]
+    assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_a_policy_refusal_never_reaches_a_person(
+    era: str, stub_state: StubState, audit_log_path: Path, tmp_path: Path
+) -> None:
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("default: {max_risk: medium}\n", encoding="utf-8")
+    person = Person(APPROVE)
+    server = _server(stub_state, policy_file=policy)
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert person.prompts == []
+    assert _vlan_count(stub_state) == SEEDED
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_POLICY]
 
 
 @pytest.mark.asyncio

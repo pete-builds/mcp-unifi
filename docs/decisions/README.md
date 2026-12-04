@@ -27,6 +27,7 @@ accepted costs**. A decision with no downside listed has not been examined.
 | [0012](0012-every-tool-declares-a-risk-tier.md) | Every tool declares a risk tier, checked against its other classifications | Accepted; recorded, not enforced |
 | [0013](0013-controller-text-is-neutralised-at-the-serialiser.md) | Controller text is neutralised at the serialiser, except where it must round-trip | Accepted |
 | [0014](0014-high-and-critical-changes-are-approved-by-elicitation.md) | High and critical risk changes are approved by the person, through MCP elicitation | Accepted; interactive client not yet verified |
+| [0015](0015-per-client-policy-file.md) | A per-client policy file narrows controllers, risk tier and tools; every field only narrows | Accepted; opt-in, not live-tested |
 
 ## Template
 

@@ -62,6 +62,7 @@ from mcp_unifi.config import (
 from mcp_unifi.dispatcher import build_registry, register_modules
 from mcp_unifi.logging_setup import configure_logging
 from mcp_unifi.modules.network._pending import TOKEN_TTL_SECONDS
+from mcp_unifi.policy import install_policy_middleware
 from mcp_unifi.responses import AdaptiveResponseMiddleware, SimulatedDataNoticeMiddleware
 from mcp_unifi.scoping import (
     WILDCARD,
@@ -237,13 +238,18 @@ def build_server(
     # sat outside it and could only raise a bare ToolError.
     _install_adaptive_response_middleware(mcp, settings)
     _install_scope_middleware(mcp, settings)
+    # Between scope and the write gate (ADR 0015): a call scope refused never
+    # reaches it, and a call it refuses never reaches the write gate, so each
+    # refusal is recorded once, by the gate that made it.
+    install_policy_middleware(mcp, settings, registry)
     # Added after the gates, so it sits closest to the tool.
     _install_write_gate_middleware(mcp, settings)
-    # Inside both gates: a call they refuse never prompts a person. ADR 0014.
+    # Inside scope, policy and read-only: a call any of them refuses never
+    # prompts a person. ADR 0014.
     install_approval_gate(mcp, settings, registry)
-    # Below both gates, beside the tool: it records an argument the input
+    # Below every gate, beside the tool: it records an argument the input
     # schema refused (denied_by="schema"), which never reaches @audited. A
-    # call either gate refused never gets this far, and is recorded there.
+    # call a gate refused never gets this far, and is recorded there.
     mcp.add_middleware(SchemaRefusalAuditMiddleware())
     # Innermost: it only tallies what the tool body itself serialises, and
     # logs one WARNING (tool name and counts, never text) when controller

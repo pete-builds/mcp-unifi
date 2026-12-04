@@ -140,3 +140,15 @@ reconsider a flat string. It still answers "why" here: an input-validation refus
 has no policy id and no subject beyond the field list in `error`. The reconsideration
 moves to the per-client policy file (roadmap item 7), the first control whose
 refusals carry an identifier of their own.
+
+## Amendment: `"policy"` (per-client policy file)
+
+`PolicyMiddleware` (`src/mcp_unifi/policy.py`, ADR 0015) refuses calls the
+`MCP_UNIFI_POLICY_FILE` entry for the caller does not permit, with
+`denied_by: "policy"`. It sits between scope and read-only, so each refusal is still
+recorded once, by the gate that made it. The client message is the scope message.
+
+This is the first control whose refusals carry identifiers of their own (an entry and
+a rule). ADR 0015 keeps `denied_by` flat for now and opens `error` with
+`[entry=<entry> rule=<rule>]` with pinned rule ids, and states when that moves into
+structured fields.
