@@ -128,7 +128,7 @@ How it is read:
 - **A client with no entry gets `default`. With no `default`, it is refused everything.** On stdio, and on HTTP with auth off, there is no client id, so only `default` applies (and `mcp-unifi-replay` gets it too). With auth on, every `clients` key must be a configured client id or the server will not start, because a typo would otherwise send that client to `default`.
 - `confirm_destructive_action` is `critical`, so a client capped below `critical` can preview a delete but not confirm one.
 
-`tools/list` hides every tool a client's entry refuses, and a call to one is refused with the same message as a scope refusal. Each refusal is written to the audit log with `denied_by: "policy"`, and its `error` starts with the entry and the rule that fired, as `[entry=clients.n8n rule=max_risk]`. Match it at the start of the string: the rest of `error` contains the tool name the caller sent, which can contain anything.
+`tools/list` hides every tool a client's entry refuses, and a call to one is refused with the same message as a scope refusal. Each refusal is written to the audit log with `denied_by: "policy"`, and its `error` starts with the entry and the rule that fired, as `[entry=clients.n8n rule=max_risk]`. Match it at the start of the string: the rest of `error` contains the tool name the caller sent, which can contain anything. The entry is percent-encoded outside letters, digits and `-._~()`, so an ordinary client id reads as written and one holding `]`, a space or `%` cannot end the bracket early (`ops]lab` appears as `clients.ops%5Dlab`).
 
 ```bash
 jq -c 'select(.denied_by == "policy")

@@ -61,7 +61,9 @@ A controller refusal adds only "on that controller", which tells the caller
 nothing it did not send. The audit record is the other side of that wall:
 ``denied_by="policy"``, and ``error`` starts with ``[entry=<entry> rule=<rule>]``,
 followed by the reason. It starts with it so the caller's tool name, which
-comes later, can never put a forged bracket ahead of the real one.
+comes later, can never put a forged bracket ahead of the real one. The entry
+label is percent-encoded outside letters, digits and ``-._~()``, so a client
+id holding ``]`` cannot end the bracket early.
 
 Startup errors name the file and the location of the problem, never a value
 from the file. A ``clients`` key is someone's guess at a client id, and the
@@ -76,6 +78,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import quote
 
 import yaml
 from fastmcp.server.middleware.middleware import CallNext, Middleware, MiddlewareContext
@@ -625,7 +628,7 @@ class PolicyMiddleware(Middleware):
         # controller variant tells the caller nothing it did not send.
         message = f"Tool {tool_name!r} is not available to this client"
         message += " on that controller." if refusal.rule == RULE_CONTROLLERS else "."
-        label = entry.label if entry is not None else "(none)"
+        label = _bracket_label(entry.label) if entry is not None else "(none)"
         await _record_refusal(
             context,
             tool_name=tool_name,
@@ -640,6 +643,19 @@ class PolicyMiddleware(Middleware):
             ),
         )
         return refusal_result(message, stub_mode=self._stub_mode)
+
+
+def _bracket_label(label: str) -> str:
+    """``label`` made safe for the ``[entry=... rule=...]`` audit prefix.
+
+    A client id is whatever the operator wrote before the ``:`` in
+    ``MCP_UNIFI_AUTH_TOKENS``, so it can hold ``]``, a space or ``%``, and
+    ``clients.ops]x`` would end the bracket early for the anchored ``jq``
+    pattern ADR 0015 documents. Everything outside letters, digits and
+    ``-._~()`` is percent-encoded (RFC 3986), which leaves ordinary ids
+    unchanged and puts no ``]`` inside the bracket.
+    """
+    return quote(label, safe="()")
 
 
 def _authenticated_client_ids(settings: Settings) -> set[str] | None:

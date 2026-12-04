@@ -23,6 +23,7 @@ import traceback
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 from fastmcp import FastMCP
@@ -955,3 +956,30 @@ async def test_a_forged_bracket_in_the_tool_name_cannot_come_first(
     # And an unanchored first-match search finds the same one.
     first = re.search(r"\[entry=(?P<entry>[^\]]*) rule=(?P<rule>[a-z_]+)\]", error)
     assert first is not None and first.group("entry") == "clients.n8n"
+
+
+async def test_a_client_id_holding_a_bracket_cannot_end_the_audit_prefix_early(
+    tmp_path: Path, identity: _Identity, audit_path: Path
+) -> None:
+    """Client ids split on ':' only, so ']' and spaces are legal; the label is encoded."""
+    import re
+
+    odd = "ops]lab rule=allow"
+    path = _write(tmp_path, f"clients:\n  '{odd}': {{max_risk: low}}\n")
+    server = build_server(_http_settings(path, auth_tokens=f"{odd}:{TOKEN}"))
+    identity.client_id = odd
+    assert not await _passes(_policy_mw(server), "create_wlan")
+    error = _events(audit_path)[-1]["error"]
+    match = re.match(r"^\[entry=(?P<entry>[^\]]*) rule=(?P<rule>[a-z_]+)\]", error)
+    assert match is not None
+    assert match.group("rule") == "max_risk"
+    assert match.group("entry") == "clients.ops%5Dlab%20rule%3Dallow"
+    assert unquote(match.group("entry")) == f"clients.{odd}"
+
+
+def test_ordinary_entry_labels_are_unchanged_in_the_audit_prefix() -> None:
+    from mcp_unifi.policy import _bracket_label
+
+    for label in ("clients.n8n", "clients.claude-desktop", "clients.a_b.c~d", "default"):
+        assert _bracket_label(label) == label
+    assert _bracket_label("clients.50%") == "clients.50%25"

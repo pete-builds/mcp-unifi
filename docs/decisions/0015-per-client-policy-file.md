@@ -150,8 +150,11 @@ controller.
 
 The bracket comes first because everything after it can carry the tool name, which
 the caller chooses. A call to a tool named `x' [entry=clients.admin rule=allow] '`
-would otherwise put a forged bracket ahead of the real one. Read it anchored at the
-start:
+would otherwise put a forged bracket ahead of the real one. The entry label is
+percent-encoded (RFC 3986) outside letters, digits and `-._~()`: a client id is
+whatever precedes the `:` in `MCP_UNIFI_AUTH_TOKENS`, so it can hold `]`, and
+`clients.ops]lab` would otherwise end the bracket early. Ordinary ids are unchanged.
+Read it anchored at the start:
 
 ```bash
 jq -r 'select(.denied_by == "policy")
