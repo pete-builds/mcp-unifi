@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Dry-Run & Audit Log | mcp-unifi</title><link rel="canonical" href="https://pete-builds.github.io/mcp-unifi/guides/dry-run-audit/"/><link rel="sitemap" href="/mcp-unifi/sitemap-index.xml"/><link rel="shortcut icon" href="/mcp-unifi/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Dry-Run &amp; Audit Log"/><meta property="og:type" content="article"/><meta property="og:url" content="https://pete-builds.github.io/mcp-unifi/guides/dry-run-audit/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Preview destructive operations before applying them, and capture every call to a replayable JSONL log."/><meta property="og:site_name" content="mcp-unifi"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Preview destructive operations before applying them, and capture every call to a replayable JSONL log."/><script>
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Dry-Run & Audit Log | mcp-unifi</title><link rel="canonical" href="https://pete-builds.github.io/mcp-unifi/guides/dry-run-audit/"/><link rel="sitemap" href="/mcp-unifi/sitemap-index.xml"/><link rel="shortcut icon" href="/mcp-unifi/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="Dry-Run &amp; Audit Log"/><meta property="og:type" content="article"/><meta property="og:url" content="https://pete-builds.github.io/mcp-unifi/guides/dry-run-audit/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Preview destructive operations before applying them, and capture every call to a replayable JSONL log."/><meta property="og:site_name" content="mcp-unifi"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Preview destructive operations before applying them, and capture every call to a replayable JSONL log."/><script>
 	(() => {
 		const storedTheme =
 			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
@@ -110,6 +110,11 @@
 <td><code dir="auto">"scope"</code></td>
 <td>Per-client module scoping (<code dir="auto">MCP_UNIFI_AUTH_TOKENS</code>)</td>
 <td>Widen that client’s module allowlist.</td>
+</tr>
+<tr>
+<td><code dir="auto">"policy"</code></td>
+<td>The per-client policy file (<code dir="auto">MCP_UNIFI_POLICY_FILE</code>). <code dir="auto">error</code> starts with the entry and rule as <code dir="auto">[entry=... rule=...]</code>.</td>
+<td>Change that client’s entry in the file and restart.</td>
 </tr>
 <tr>
 <td><code dir="auto">null</code></td>
