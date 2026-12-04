@@ -331,6 +331,20 @@ class Settings(BaseSettings):
             "unaffected. Env var: MCP_UNIFI_READONLY."
         ),
     )
+    # Approval for high and critical risk tools (ADR 0014).
+    approval: Literal["elicit", "token"] = Field(
+        default="elicit",
+        validation_alias=AliasChoices("MCP_UNIFI_APPROVAL", "approval"),
+        description=(
+            "How a high or critical risk change gets approved. 'elicit' (default) "
+            "asks the person through the MCP client before the change runs and "
+            "refuses on decline, cancel, timeout, or a client that cannot ask. "
+            "'token' keeps the old preview and confirm_destructive_action "
+            "handshake for clients without elicitation; it is ceremony, not "
+            "consent (ADR 0004), and logs a WARNING at startup. "
+            "Env var: MCP_UNIFI_APPROVAL."
+        ),
+    )
 
     # ------------------------------------------------------------------
     # Default controller (issue #124, item 5)
@@ -401,6 +415,17 @@ class Settings(BaseSettings):
             "Optional YAML file describing one or more controllers. Used "
             "when running against >1 site. See ControllerConfig for fields. "
             "Env var: MCP_UNIFI_CONTROLLERS_FILE."
+        ),
+    )
+    policy_file: Path | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MCP_UNIFI_POLICY_FILE", "policy_file"),
+        description=(
+            "Optional YAML file of per-client rules: which controllers each "
+            "client may target, its highest risk tier, and tool allow and deny "
+            "lists. Unset means no policy layer at all. Loaded and checked by "
+            "mcp_unifi.policy when the server is built; any problem refuses "
+            "startup (ADR 0015). Env var: MCP_UNIFI_POLICY_FILE."
         ),
     )
     #: Populated by ``_assemble_controllers`` after model construction. Not
@@ -869,9 +894,11 @@ class Settings(BaseSettings):
         return {
             "stub_mode": self.stub_mode,
             "readonly": self.readonly,
+            "approval": self.approval,
             "compact_responses": self.compact_responses,
             "force_full_text_responses": self.force_full_text_responses,
             "controllers_file": _path_or_none(self.controllers_file),
+            "policy_file": _path_or_none(self.policy_file),
             "default_controller": self.default_controller or None,
             "controllers": [
                 {

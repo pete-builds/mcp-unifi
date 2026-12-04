@@ -1,6 +1,6 @@
 # 0012. Every tool declares a risk tier, checked against its other classifications
 
-**Status:** Accepted. Recorded, not enforced: nothing refuses or prompts on the tier yet.
+**Status:** Accepted. Enforced since [0014](0014-high-and-critical-changes-are-approved-by-elicitation.md): a `high` or `critical` call needs the person's approval. The body below describes the tier as it was when only recorded.
 
 ## Context
 

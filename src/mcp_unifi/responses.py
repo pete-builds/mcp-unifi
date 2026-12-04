@@ -99,7 +99,7 @@ from fastmcp.server.middleware.middleware import (
     Middleware,
     MiddlewareContext,
 )
-from fastmcp.tools import Tool, ToolResult
+from fastmcp.tools import InputRequiredToolResult, Tool, ToolResult
 from mcp import types as mt
 
 logger = logging.getLogger("mcp_unifi.responses")
@@ -401,6 +401,10 @@ class SimulatedDataNoticeMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         result = await call_next(context)
+        if isinstance(result, InputRequiredToolResult):
+            # Rebuilding it as a ToolResult would turn the approval question
+            # into an empty tool result. ADR 0014.
+            return result
         return ToolResult(
             content=[*result.content, mt.TextContent(type="text", text=self._notice)],
             structured_content=result.structured_content,

@@ -60,6 +60,10 @@ def register(mcp: FastMCP, settings: Settings, _registry: ControllerRegistry) ->
     async def confirm_destructive_action(token: str) -> str:
         """Execute a queued destructive action by its preview token.
 
+        Only when the operator set MCP_UNIFI_APPROVAL=token. By default the
+        delete tool asks the person and runs the change itself, and this tool
+        is refused.
+
         Side effects:
         - Runs the mutation that was previewed (delete VLAN, WLAN, firewall
           rule, port profile, port forward, or static DHCP lease).

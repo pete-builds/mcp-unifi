@@ -101,7 +101,8 @@ class AuditEvent:
     #: Which control refused this call before it ever reached the tool body
     #: (v0.21.0+): ``"readonly"`` for the write gate, ``"scope"`` for
     #: per-client module scoping, ``"schema"`` for an argument the tool's
-    #: input schema refused. ``None`` on every call that was actually
+    #: input schema refused, ``"approval"`` for a high or critical call the
+    #: person did not approve (ADR 0014). ``None`` on every call that was actually
     #: dispatched, so ``jq 'select(.denied_by)'`` isolates exactly the
     #: attempts that were blocked.
     #:
@@ -398,6 +399,8 @@ class AuditLog:
         denied_by: str | None = None,
         event_id: str | None = None,
         operation_id: str | None = None,
+        *,
+        raise_errors: bool = False,
     ) -> AuditEvent:
         """Record a single tool invocation, or a refusal to make one.
 
@@ -412,7 +415,10 @@ class AuditLog:
         :mod:`mcp_unifi.scoping`, still writes a complete record.
 
         Failures inside the sink are logged and swallowed: an audit-log
-        outage must never break a tool call.
+        outage must never break a tool call. ``raise_errors=True`` re-raises
+        a sink failure after logging it, for a caller that is not serving a
+        tool call and must know whether the record landed (the approval
+        gate's recorder of abandoned questions, ADR 0014).
         """
         eid = event_id or self._new_id()
         event = AuditEvent(
@@ -439,11 +445,13 @@ class AuditLog:
                 )
             try:
                 await self._sink.write(event)
-            except Exception:  # pragma: no cover - defensive only
+            except Exception:
                 logger.exception(
                     "audit sink write failed",
                     extra={"controller": controller, "tool": tool},
                 )
+                if raise_errors:
+                    raise
         return event
 
     async def aclose(self) -> None:

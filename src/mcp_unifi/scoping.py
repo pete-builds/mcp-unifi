@@ -99,6 +99,9 @@ MUTATING_TAG = "mutating"
 #: "widen this client's token".
 DENIED_BY_READONLY = "readonly"
 DENIED_BY_SCOPE = "scope"
+#: The per-client policy file (``MCP_UNIFI_POLICY_FILE``, ADR 0015). Enforced
+#: by :class:`mcp_unifi.policy.PolicyMiddleware`, between scope and read-only.
+DENIED_BY_POLICY = "policy"
 #: An argument the tool's input schema refused, before the tool body ran.
 DENIED_BY_SCHEMA = "schema"
 
@@ -425,21 +428,44 @@ class SchemaRefusalAuditMiddleware(Middleware):
         try:
             return await call_next(context)
         except FastMCPValidationError as exc:
-            tool_name = context.message.name
             cause = exc.__cause__
-            if isinstance(cause, pydantic.ValidationError) and cause.title == f"call[{tool_name}]":
-                await _record_refusal(
-                    context,
-                    tool_name=tool_name,
-                    denied_by=DENIED_BY_SCHEMA,
-                    error=schema_refusal_message(cause),
-                    # Bounded and cleaned like any controller text: a refusal
-                    # is often a value that was too long to accept, and the
-                    # record must not become the place it is stored whole.
-                    # Secret-named arguments are still scrubbed by emit().
-                    args=neutralize_untrusted_text(_attempted_args(context)),
-                )
+            if isinstance(cause, pydantic.ValidationError) and (
+                cause.title == f"call[{context.message.name}]"
+            ):
+                await record_schema_refusal(context, cause)
             raise
+
+
+async def record_schema_refusal(
+    context: MiddlewareContext[mt.CallToolRequestParams], cause: pydantic.ValidationError
+) -> None:
+    """Write one ``denied_by="schema"`` record for a call its input schema refused.
+
+    Used by :class:`SchemaRefusalAuditMiddleware` and by the approval gate,
+    which checks the arguments before it asks anyone (ADR 0014) and so
+    refuses a call that never reaches the middleware above.
+    """
+    attempted = _attempted_args(context)
+    try:
+        # Bounded and cleaned like any controller text: a refusal is often a
+        # value that was too long to accept, and the record must not become
+        # the place it is stored whole. Secret-named arguments are still
+        # scrubbed by emit().
+        args = neutralize_untrusted_text(attempted)
+    except RecursionError:
+        # Nesting deep enough to exhaust the cleaner: record the refusal
+        # with a note rather than lose it to the error.
+        args = {
+            "controller": str(attempted.get("controller", "default")),
+            "_arguments": "not recorded: nested too deeply",
+        }
+    await _record_refusal(
+        context,
+        tool_name=context.message.name,
+        denied_by=DENIED_BY_SCHEMA,
+        error=schema_refusal_message(cause),
+        args=args,
+    )
 
 
 #: Longest location segment a schema-refusal record keeps. Segments are
@@ -501,6 +527,7 @@ def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
 
 
 __all__ = [
+    "DENIED_BY_POLICY",
     "DENIED_BY_READONLY",
     "DENIED_BY_SCHEMA",
     "DENIED_BY_SCOPE",
@@ -509,6 +536,7 @@ __all__ = [
     "SchemaRefusalAuditMiddleware",
     "ScopeMiddleware",
     "WriteGateMiddleware",
+    "record_schema_refusal",
     "refusal_result",
     "schema_refusal_message",
 ]

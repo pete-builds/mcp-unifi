@@ -119,7 +119,13 @@ def _build_server(*, stub_mode: bool) -> Any:
     """
     from mcp_unifi.server import build_server  # local import on purpose
 
-    settings = Settings(stub_mode=stub_mode, log_format="text", mcp_transport="stdio")
+    # No MCP client sits between replay and the server, so there is nobody to
+    # ask: the approval gate would refuse every high or critical call. The
+    # operator who ran replay (with --i-mean-it in real mode) is the approval,
+    # so replay keeps the token handshake it has always used (ADR 0014).
+    settings = Settings(
+        stub_mode=stub_mode, log_format="text", mcp_transport="stdio", approval="token"
+    )
     if stub_mode:
         audit.set_audit_log(AuditLog(sink=_DiscardSink()))
     else:

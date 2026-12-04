@@ -47,9 +47,10 @@ defaulted. ``tests/test_risk_tiers.py`` holds the consistency rules that tie
 the tier to ``mutates`` and to the tool's ``destructiveHint``.
 
 This module records the tier and exposes it (:func:`risk_of`,
-:func:`tool_risks`). It enforces nothing: no call is refused or prompted
-because of its tier here. The tier is not written into audit records either,
-so the record format (schema ``"2"``, ADR 0011) is unchanged.
+:func:`tool_risks`). It enforces nothing itself; :mod:`mcp_unifi.approval`
+asks the person before a ``high`` or ``critical`` call runs (ADR 0014). The
+tier is not written into audit records either, so the record format (schema
+``"2"``, ADR 0011) is unchanged.
 
 Design notes
 ------------

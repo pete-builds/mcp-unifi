@@ -272,15 +272,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
-        """Preview deletion of a WiFi SSID.
+        """Delete a WiFi SSID, after the person approves or a token is confirmed.
 
-        v0.7.0: this tool no longer deletes on its own. It returns a preview
-        envelope with a ``token``; call ``confirm_destructive_action(token)``
-        to commit the delete. Tokens expire after 5 minutes.
+        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        the resolved target, asks them through the MCP client, and deletes in
+        this same call once they approve; any other answer returns an error and
+        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        and returns a preview envelope with a ``token``; call
+        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
+        minutes).
 
         Side effects:
-        - None until ``confirm_destructive_action`` runs against the token.
-        - On confirm: removes the WLAN record. APs stop broadcasting the
+        - Nothing changes until the person approves, or (token mode) until
+          ``confirm_destructive_action`` runs the token.
+        - When run: removes the WLAN record. APs stop broadcasting the
           SSID within seconds. Connected wireless clients on this SSID are
           immediately disconnected.
         - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
@@ -293,7 +298,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                generates a preview token that must be confirmed.
+                deletes once the person approves (a preview token to
+                confirm in token mode).
         """
         if dry_run:
             return format_json(

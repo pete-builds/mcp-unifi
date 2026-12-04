@@ -1,7 +1,9 @@
 # 0004. The confirm-token handshake is ceremony, not consent
 
-**Status:** Accepted as an interim control, with a known and stated inadequacy.
-Not equivalent to the "Accepted" in the other records here.
+**Status:** Superseded by [0014](0014-high-and-critical-changes-are-approved-by-elicitation.md).
+The handshake survives only as the operator opt-in `MCP_UNIFI_APPROVAL=token`,
+and everything below about it still holds there. Kept as written, so the
+reasoning that led to 0014 stays readable.
 
 ## Context
 

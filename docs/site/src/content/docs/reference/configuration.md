@@ -109,6 +109,7 @@ The pin covers the Network, Protect and console-session clients on that host. Th
 | Variable | Type | Default | Required | Notes |
 |---|---|---|---|---|
 | `MCP_UNIFI_READONLY` | bool | `false` | no | When `true`, every tool that changes state is hidden from `tools/list` and refused on `tools/call`. Applies to both transports. Refusals come back as the standard `{"error": ..., "stub_mode": ...}` envelope, so callers need no new error handling. See the [Security guide](/mcp-unifi/guides/security/#read-only-mode). |
+| `MCP_UNIFI_APPROVAL` | `elicit` or `token` | `elicit` | no | How a high or critical risk change is approved. `elicit` asks the person through the MCP client (elicitation) before the change runs, and refuses on decline, cancel, timeout, or a client that cannot ask. `token` keeps the older preview and `confirm_destructive_action` handshake for clients without elicitation; the same agent can complete it alone, so it is ceremony, not consent, and the server logs a WARNING at startup. See the [Security guide](/mcp-unifi/guides/security/#approval-by-the-person). |
 
 Read-only mode is defense in depth on top of a read-only UniFi API key, not a
 replacement for one. The key decides what the controller will accept; this
@@ -121,6 +122,16 @@ twelve mutating tools (`confirm_destructive_action`, `restore_config`,
 `block_client`, `restart_device`, `locate_device`, `trigger_speedtest`, and
 others) carry no `create_`/`update_`/`delete_`/`set_` prefix, so a name-based
 gate would leave them callable.
+
+## Per-client policy (opt-in)
+
+| Variable | Type | Default | Required | Notes |
+|---|---|---|---|---|
+| `MCP_UNIFI_POLICY_FILE` | path | (unset) | no | YAML file of per-client rules: which controllers each client may target (`controllers`), the highest risk tier it may call (`max_risk`), and tool `allow` and `deny` lists. Unset means no policy layer. Applies to both transports: on stdio, and on HTTP with auth off, only the `default` entry can apply. A file that is missing, unreadable, malformed, or names an unknown tool, controller, tier or (with auth on) client id fails startup with a message naming the file and the position of the problem, never a value from it. See the [Authentication guide](/mcp-unifi/guides/auth/#per-client-policy-file). |
+
+Refusals look exactly like scope refusals to the caller and are audited with `denied_by: "policy"`.
+The rules, their order, and why every field only narrows are in
+[ADR 0015](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0015-per-client-policy-file.md).
 
 ## Response shape
 
