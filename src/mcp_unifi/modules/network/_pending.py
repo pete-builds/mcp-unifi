@@ -409,8 +409,14 @@ def build_preview_envelope(pending: PendingAction) -> dict[str, Any]:
 
     Centralised so every delete tool returns the same shape and the
     confirm tool can document the contract in one place.
+
+    Under the approval gate (inside :func:`capture_pending`, ADR 0014) the
+    envelope never reaches the caller: the gate asks the person and runs or
+    drops the action itself. It still lands in the preview's audit record, so
+    there it says how this action is approved instead of naming a confirm
+    step nobody can take.
     """
-    return {
+    envelope: dict[str, Any] = {
         "preview_id": preview_id(pending.token),
         "preview": True,
         "action": pending.action,
@@ -418,8 +424,12 @@ def build_preview_envelope(pending: PendingAction) -> dict[str, Any]:
         "resource": pending.resource,
         "token": pending.token,
         "expires_at": pending.expires_at_iso(),
-        "confirm_with": "confirm_destructive_action",
     }
+    if _CAPTURE.get() is None:
+        envelope["confirm_with"] = "confirm_destructive_action"
+    else:
+        envelope["approval"] = "elicitation"
+    return envelope
 
 
 def format_preview_envelope(pending: PendingAction) -> str:

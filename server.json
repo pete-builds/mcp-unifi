@@ -43,6 +43,14 @@
           "choices": ["true", "false"]
         },
         {
+          "name": "MCP_UNIFI_APPROVAL",
+          "description": "How a high or critical risk change is approved. 'elicit' (default) asks the person through the MCP client and refuses on decline, cancel, timeout, or a client that cannot ask. 'token' asks nobody: deletes return a preview token for confirm_destructive_action and other high or critical changes run unasked; use it only for clients without MCP elicitation.",
+          "isRequired": false,
+          "default": "elicit",
+          "format": "string",
+          "choices": ["elicit", "token"]
+        },
+        {
           "name": "UNIFI_HOST",
           "description": "IP address or hostname of the UniFi OS gateway (UCG-Fiber, UDM Pro, etc). Required when STUB_MODE=false and MCP_UNIFI_CONTROLLERS_FILE is unset.",
           "isRequired": false,

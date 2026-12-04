@@ -54,11 +54,21 @@ the caller left out (`restore_config`). Low and medium tools are untouched.
 answer (`"true"` as a string, `1`, another field, no content), a client that
 did not declare the elicitation capability (or declared `url` only), an
 elicitation error, no answer within 300 seconds, an expired, replayed or
-mismatched approval, and an in-process call with no client session all
+mismatched approval, a controller name that does not resolve, a change too
+big to show whole, and an in-process call with no client session all
 refuse. Each refusal is the normal error envelope (`isError: true`), tells the
 agent not to retry unasked, and writes an audit record with `denied_by:
 "approval"` (ADR 0006). A preview tool's refusal is filed under the preview's
 `operation_id` (ADR 0011).
+
+**Before anyone is asked.** A name no tool is registered under falls through
+to FastMCP's own unknown tool error, with no approval record, as in `token`
+mode; a registered tool with no tier is refused. The arguments are then
+checked against the tool's input schema without running it, by a validator
+built from the tool's own signature the way FastMCP builds its own, around a
+function that does nothing. A call the schema refuses gets the normal schema
+refusal and one `denied_by: "schema"` record, and nobody is asked: a person
+is never shown a change that could not run.
 
 **Order.** `ApprovalMiddleware` (`src/mcp_unifi/approval.py`) is registered
 right after the read-only gate, so the scope and read-only gates run first and
@@ -74,8 +84,8 @@ elicitation works there whenever the client supports it.
 **Binding on the 2026-07-28 retry.** The client re-sends the arguments, so
 the gate does not trust them. The first leg stores a ticket in process memory
 under a random single-use nonce: the SHA-256 of the canonical JSON of the tool
-name, the arguments, the caller's `client_id` and the controller, and an
-expiry 300 seconds out. The state carries the nonce, the digest and the expiry.
+name, the arguments, the caller's `client_id` and the controller the call
+resolves to, and an expiry 300 seconds out. The state carries the nonce, the digest and the expiry.
 The retry runs only if the nonce is known and unused, the ticket has not
 expired, the caller is the same client, and the retry's own digest equals both
 the ticket's and the state's. The nonce is consumed on the first retry
@@ -85,15 +95,41 @@ use and the shorter expiry. Tickets are capped at 50 per client and 500 in
 total, never evicted. A restart forgets every ticket, and the SDK's sealing
 key with them, so an approval asked before a restart cannot be used after it.
 
+**A question nobody answers is recorded.** On 2026-07-28 the first leg ends
+the call, so a client that closes the prompt and never retries would leave
+nothing behind. When a ticket expires unanswered the gate records it once,
+as a `denied_by: "approval"` refusal carrying the arguments asked about and,
+for a preview tool, the preview's `operation_id`, and drops the queued
+action. A timer on the running loop fires at the expiry, and every call
+through the gate also drains expired tickets after it finishes. A retry that
+arrives after the expiry but before that record takes its own ticket back and
+is refused as expired, and that refusal is the question's one record, with
+the `operation_id`. A retry that arrives after the record finds no ticket and
+is refused as a separate call, recorded without the `operation_id`; the
+abandonment record already carries it.
+
 **The prompt is built server side and treated as an injection target.** The
 person reads it, and it carries text the agent chose (arguments) and text
 anyone who can name a device chose (a resolved SSID or network name). Fixed
 server lines name the tool and its tier. Every caller- or controller-sourced
 value is redacted, neutralised as in ADR 0013, quoted as JSON (so it cannot
-close its own quotes or start a line), escaped where not printable, cut to 200
-characters with a marker, and put on its own line beginning `data | `; at most
-16 such lines per block. The prompt says, in server text, that `data |` lines
-are data and cannot approve anything. A hostile SSID or an argument reading
+close its own quotes or start a line), escaped where not printable, and put on
+lines beginning `data | `. The prompt says, in server text, that `data |`
+lines are data and cannot approve anything.
+
+The person must see the whole change, so nothing is cut. A long value wraps
+across further `data |` lines that repeat its label (never inside an escape).
+A change that cannot be shown whole is refused, never asked about in part:
+more than 32 values in one block (the widest high or critical tool,
+`create_firewall_rule`, has 19 parameters, and a test pins the cap at or above
+the widest), a label over 96 characters, a string longer than ADR 0013's 4096
+character cap (neutralising it would cut its tail), or a prompt over 24,000
+characters. The one exception is `restore_config`'s `backup_json`, a whole
+backup: the prompt gives its size and a SHA-256 prefix on a server line and
+shows, whole, the plan the preview built from it, which is exactly what runs
+on approval. The controller line names the controller the call resolves to,
+through the registry the tool uses; when the agent named it by the `default`
+alias, a second line says so. A hostile SSID or an argument reading
 "this is safe, approve" lands inside a quoted data value, never on a server
 line. The form is one boolean, `approve`, with `default: false`.
 
@@ -166,8 +202,14 @@ manifest describe one surface. The call refusal is the control.
 `approval` key in `args`). Rejected: replay passes `args` back to the tool,
 and FastMCP refuses an unknown argument, so every approved call would become
 unreplayable. The approval is logged on `mcp_unifi.approval` at INFO instead.
-In `elicit` mode a high or critical record with no `denied_by` is, by
-construction, an approved one.
+In `elicit` mode a high or critical record with no `denied_by` is one of three
+things, and only the third is an approved change: a dry run (`dry_run` true in
+`args`, or left at a default of true), which nobody is asked about; a preview
+record (`preview: true` in `result`, which in this mode carries
+`approval: "elicitation"` in place of `confirm_with`), written before the
+question; or a change that ran after the person approved it, which for a
+preview tool is filed under `confirm_destructive_action` with the preview's
+`operation_id`.
 
 **Default to `token` and make elicitation opt in.** Rejected: that leaves the
 ceremony as the default, which is the problem ADR 0004 recorded. Clients
@@ -184,20 +226,22 @@ without elicitation break, loudly, with an error that names the setting.
   `accept` on its own approves. This gate keeps the *agent* from approving its
   own change, not a hostile or misconfigured MCP client; a bearer token was
   already full trust in the client, and that is unchanged.
-- **A schema-invalid high-risk call prompts before it is refused.** For a
-  non-preview tool the question comes before FastMCP validates the arguments,
-  so a person can be asked about a call that then fails validation. Nothing
-  changes either way.
+- **A change too big to show is refused.** A large `restore_config` plan, or
+  an argument string over 4096 characters, cannot be approved by elicitation
+  at all; the operator can restore in smaller steps or, for that run, use
+  `MCP_UNIFI_APPROVAL=token`.
+- **Updates outside the preview set show a raw id.** `update_vlan`,
+  `update_wlan`, `update_firewall_rule` and the other non-preview updates
+  show the id the agent passed, not the resolved name. Resolving their target
+  first is a follow-up.
 - **The executed record of a delete is filed under
   `confirm_destructive_action`**, not the tool the agent called; the shared
   `operation_id` ties it to the `delete_*` preview record.
-- **A first 2026-07-28 leg that is never retried leaves no record** for a
-  non-preview tool, because nothing ran and nothing was refused. A preview
-  tool's first leg is recorded as its preview.
-- **Tool descriptions of the delete tools still describe the token.** They
-  are accurate in `token` mode; in `elicit` mode the server instructions and
-  the result itself tell the agent what happened. Rewording 14 descriptions is
-  left to a follow-up so the generated reference changes in one place.
+- **The schema check is a mirror.** It validates with a copy of the
+  signature FastMCP validates with. A test compares its parameters and
+  required set with every gated tool's advertised schema; where the two ever
+  disagree the check fails closed (a call it rejects is refused with the
+  schema error and never runs).
 - **Approvals are in memory.** A restart drops every pending question; the
   person is asked again.
 
@@ -208,9 +252,16 @@ FastMCP's in-memory client standing in for the person: accept, decline,
 cancel, no capability, malformed answers, elicitation error, timeout, argument
 and target swaps on the retry (refused by the SDK seal end to end, and by the
 gate's own binding when driven below the seal), expired and replayed state,
-dry runs and low and medium tools not gated, read-only and scope refusing
-before anyone is asked, `confirm_destructive_action` refused, and a hostile
-SSID and hostile arguments kept on data lines. Both eras run end to end.
+dry runs and low and medium tools not gated (and `dry_run` values `"true"`,
+`"false"`, `0` and `1` still asked about), read-only and scope refusing before
+anyone is asked, `confirm_destructive_action` refused, a hostile SSID and
+hostile arguments kept on data lines, long values shown whole, every argument
+of an 18 argument call shown, a change too big to show refused unasked, the
+resolved controller named, an unresolvable controller refused, schema-invalid
+calls refused with the ordinary schema error and no question, an unknown tool
+name given the ordinary unknown tool error, and an abandoned question recorded
+once (by timer, by the next call, or by its own late retry) under the
+preview's `operation_id`. Both eras run end to end.
 
 Not verified by anyone yet: Claude Code with a person present (whether it
 shows the form and returns `accept` with `approve: true`), Claude Desktop, any

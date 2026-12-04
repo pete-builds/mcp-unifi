@@ -73,7 +73,7 @@ When `existingSecret` is set, the chart does not render its own Secret; the refe
 
 The `unifi.*` values cover one controller on the Network module. Everything else is set through four escape hatches, all empty by default and rendered only when you set them: `extraEnv` (a list of container environment entries), `extraEnvFrom` (a ConfigMap or Secret whose keys all become variables), `extraVolumes` and `extraVolumeMounts`. Between them you can set any environment variable the server reads, for example `UNIFI_PROTECT_API`, `UNIFI_WRITE_API`, `UNIFI_PINNED_CERT`, the `*_FILE` secret variables, `LOG_LEVEL` and `LOG_FORMAT`. The root filesystem is read-only, so a file the server must read is mounted through `extraVolumes`.
 
-Do not use `extraEnv` for a variable the chart already sets from its own values (`STUB_MODE`, `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `MCP_UNIFI_MODULES_ENABLED`, `MCP_UNIFI_AUTH_REQUIRED`, `MCP_UNIFI_READONLY`, `MCP_UNIFI_COMPACT_RESPONSES`, `MCP_UNIFI_AUDIT_SINK`, `MCP_PORT`). Set those through their values.
+Do not use `extraEnv` for a variable the chart already sets from its own values (`STUB_MODE`, `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `MCP_UNIFI_MODULES_ENABLED`, `MCP_UNIFI_AUTH_REQUIRED`, `MCP_UNIFI_READONLY`, `MCP_UNIFI_APPROVAL`, `MCP_UNIFI_COMPACT_RESPONSES`, `MCP_UNIFI_AUDIT_SINK`, `MCP_PORT`). Set those through their values.
 
 ### Multiple controllers
 

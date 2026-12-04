@@ -240,7 +240,7 @@ def build_server(
     # Added after the gates, so it sits closest to the tool.
     _install_write_gate_middleware(mcp, settings)
     # Inside both gates: a call they refuse never prompts a person. ADR 0014.
-    install_approval_gate(mcp, settings)
+    install_approval_gate(mcp, settings, registry)
     # Below both gates, beside the tool: it records an argument the input
     # schema refused (denied_by="schema"), which never reaches @audited. A
     # call either gate refused never gets this far, and is recorded there.

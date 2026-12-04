@@ -72,9 +72,20 @@ The prompt is shown to a person and it carries text the agent chose (the
 arguments) and text anyone who can name a device chose (the resolved
 target). It is built here, never from tool output. Every caller- or
 controller-sourced value is redacted, neutralised as in ADR 0013, quoted as
-JSON (so it cannot end its own quotes or start a new line), cut to
-:data:`MAX_PROMPT_VALUE_CHARS`, and placed on a line that starts with
-:data:`DATA_LINE_PREFIX`. Every other line is fixed server text.
+JSON (so it cannot end its own quotes or start a new line), and placed on
+lines that start with :data:`DATA_LINE_PREFIX`. Every other line is fixed
+server text. Nothing is cut: a long value continues on further data lines,
+and a prompt too big to show whole (:data:`MAX_PROMPT_CHARS`,
+:data:`MAX_PROMPT_FIELDS`) is refused rather than asked with part of the
+change hidden. The controller line names the controller the call resolves to,
+through the same registry the tool uses, not the alias the agent typed.
+
+BEFORE ANYONE IS ASKED
+----------------------
+A call that names no registered tool falls through to FastMCP's own unknown
+tool error. A call whose arguments the tool's input schema refuses gets the
+normal schema refusal (``denied_by="schema"``, recorded once) and nobody is
+asked: a person is never shown a change that could not run.
 
 WHAT THIS DOES NOT DEFEND AGAINST
 ---------------------------------
@@ -86,29 +97,37 @@ full trust in the client, and this does not change that.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
+import inspect
 import json
 import logging
 import re
 import secrets
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final, get_type_hints
 
 import anyio
+import pydantic
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.context import Context
+from fastmcp.server.dependencies import without_injected_parameters
 from fastmcp.server.middleware.middleware import (
     CallNext,
     Middleware,
     MiddlewareContext,
 )
-from fastmcp.tools import InputRequiredToolResult, Tool, ToolResult
+from fastmcp.tools import FunctionTool, InputRequiredToolResult, Tool, ToolResult
+from fastmcp.tools.function_tool import _strict_input_validation, _validate_input
 from mcp import types as mt
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
+from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import risk_of, tool_mutates
 from mcp_unifi.modules.network._pending import (
     PREVIEW_TOOLS,
@@ -119,8 +138,13 @@ from mcp_unifi.modules.network._pending import (
     get_pending_actions,
 )
 from mcp_unifi.redaction import redact
-from mcp_unifi.scoping import _attempted_args, _lookup_tool, refusal_result
-from mcp_unifi.untrusted import neutralize_text
+from mcp_unifi.scoping import (
+    _attempted_args,
+    _lookup_tool,
+    record_schema_refusal,
+    refusal_result,
+)
+from mcp_unifi.untrusted import MAX_TEXT_CHARS, TextChanges, neutralize_text
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -174,11 +198,31 @@ REQUESTED_SCHEMA: Final[dict[str, Any]] = {
 #: value starts with this. No other line does.
 DATA_LINE_PREFIX: Final = "data | "
 
-#: Longest quoted value shown on one data line.
-MAX_PROMPT_VALUE_CHARS: Final = 200
+#: Longest piece of one quoted value on one data line. A longer value
+#: continues on further data lines; it is never cut.
+MAX_PROMPT_CHUNK_CHARS: Final = 160
 
-#: Most data lines shown per block (arguments, target).
-MAX_PROMPT_FIELDS: Final = 16
+#: Most values in one block (arguments, target). At or above the parameter
+#: count of the widest high or critical tool (``tests/test_approval.py`` pins
+#: that), so every argument of a schema-valid call fits. A block over it
+#: refuses the call rather than hide values.
+MAX_PROMPT_FIELDS: Final = 32
+
+#: Longest argument or field name shown as a label. Longer refuses the call.
+MAX_PROMPT_LABEL_CHARS: Final = 96
+
+#: Longest whole prompt. A change that does not fit is refused, never shown
+#: in part: a person cannot approve what they were not shown.
+MAX_PROMPT_CHARS: Final = 24_000
+
+#: Arguments the prompt shows by size and digest instead of in full, per
+#: tool, because the resolved target in the same prompt is exactly what they
+#: change. ``restore_config``'s ``backup_json`` is a whole backup; the plan the
+#: preview built from it (every create, update and delete, with its payload)
+#: is what runs on approval, and that plan is shown in full.
+SHOWN_BY_DIGEST: Final[Mapping[str, frozenset[str]]] = {
+    "restore_config": frozenset({"backup_json"}),
+}
 
 _STATE_VERSION: Final = 1
 _PLAIN_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -189,14 +233,18 @@ _PLAIN_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 # ---------------------------------------------------------------------------
 
 
-def _clean(value: Any) -> Any:
+class PromptTooLargeError(ValueError):
+    """The whole change does not fit in one prompt, so nobody is asked."""
+
+
+def _clean(value: Any, changes: TextChanges) -> Any:
     """Neutralise every string in ``value`` (keys included), as ADR 0013 does."""
     if isinstance(value, str):
-        return neutralize_text(value)
+        return neutralize_text(value, changes)
     if isinstance(value, Mapping):
-        return {_clean(str(k)): _clean(v) for k, v in value.items()}
+        return {_clean(str(k), changes): _clean(v, changes) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_clean(v) for v in value]
+        return [_clean(v, changes) for v in value]
     return value
 
 
@@ -208,31 +256,83 @@ def _printable(text: str) -> str:
 def quote_value(value: Any) -> str:
     """One caller- or controller-sourced value, made safe to show a person.
 
-    Neutralised, quoted as JSON on one line, escaped where not printable, and
-    cut to :data:`MAX_PROMPT_VALUE_CHARS` with a marker saying so.
+    Neutralised, quoted as JSON on one line and escaped where not printable.
+    Never cut: :func:`_data_lines` wraps a long value across several lines.
+
+    Raises:
+        PromptTooLargeError: a string in ``value`` is longer than ADR 0013's
+            cap, so neutralising it would cut it and hide its tail.
     """
-    text = _printable(json.dumps(_clean(value), ensure_ascii=False, sort_keys=True, default=str))
-    if len(text) > MAX_PROMPT_VALUE_CHARS:
-        text = f"{text[:MAX_PROMPT_VALUE_CHARS]}... [cut, {len(text)} characters in all]"
-    return text
+    changes = TextChanges()
+    cleaned = _clean(value, changes)
+    if changes.strings_truncated:
+        raise PromptTooLargeError(
+            f"a value holds a string longer than the {MAX_TEXT_CHARS} characters one "
+            "prompt value shows"
+        )
+    return _printable(json.dumps(cleaned, ensure_ascii=False, sort_keys=True, default=str))
+
+
+#: One unit a wrapped value may not be split inside: a ``\\uXXXX`` escape,
+#: any other backslash escape, or one character.
+_ATOM = re.compile(r"\\u[0-9a-fA-F]{4}|\\.|.", re.DOTALL)
+
+
+def _chunks(text: str) -> list[str]:
+    """Split ``text`` into pieces of at most :data:`MAX_PROMPT_CHUNK_CHARS`.
+
+    Never inside an escape, so each piece reads as written and the pieces
+    joined back are exactly ``text``.
+    """
+    pieces: list[str] = []
+    current = ""
+    for atom in _ATOM.findall(text):
+        if current and len(current) + len(atom) > MAX_PROMPT_CHUNK_CHARS:
+            pieces.append(current)
+            current = ""
+        current += atom
+    pieces.append(current)
+    return pieces
 
 
 def _label(key: Any) -> str:
     text = str(key)
-    if _PLAIN_KEY.fullmatch(text):
-        return text
-    return quote_value(text)
+    label = text if _PLAIN_KEY.fullmatch(text) else quote_value(text)
+    if len(label) > MAX_PROMPT_LABEL_CHARS:
+        raise PromptTooLargeError(
+            f"a field name is {len(label)} characters, longer than the "
+            f"{MAX_PROMPT_LABEL_CHARS} one prompt line shows"
+        )
+    return label
 
 
 def _data_lines(kind: str, values: Mapping[str, Any]) -> list[str]:
-    keys = sorted(values, key=str)
-    lines = [
-        f"{DATA_LINE_PREFIX}{kind} {_label(key)}: {quote_value(values[key])}"
-        for key in keys[:MAX_PROMPT_FIELDS]
-    ]
-    if len(keys) > MAX_PROMPT_FIELDS:
-        lines.append(f"({len(keys) - MAX_PROMPT_FIELDS} more {kind} values not shown)")
+    """Every value in ``values``, whole, on lines starting :data:`DATA_LINE_PREFIX`."""
+    if len(values) > MAX_PROMPT_FIELDS:
+        raise PromptTooLargeError(
+            f"the {kind} has {len(values)} values, more than the {MAX_PROMPT_FIELDS} "
+            "one prompt shows"
+        )
+    lines: list[str] = []
+    for key in sorted(values, key=str):
+        lines.extend(_value_lines(f"{kind} {_label(key)}", values[key]))
     return lines
+
+
+def _value_lines(head: str, value: Any) -> list[str]:
+    """One value, whole, wrapped across data lines that each repeat ``head``."""
+    first, *rest = _chunks(quote_value(value))
+    return [
+        f"{DATA_LINE_PREFIX}{head}: {first}",
+        *(f"{DATA_LINE_PREFIX}{head}, continued: {piece}" for piece in rest),
+    ]
+
+
+def _by_digest(value: Any) -> str:
+    """A server-written stand-in for an argument shown by size and digest."""
+    text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return f"({len(text)} characters, SHA-256 {digest}; the plan below is what it changes)"
 
 
 def build_approval_prompt(
@@ -241,24 +341,42 @@ def build_approval_prompt(
     tier: str,
     arguments: Mapping[str, Any],
     target: Mapping[str, Any] | None = None,
+    controller: str | None = None,
 ) -> str:
     """Build the question shown to the person, entirely server side.
 
     ``tool_name`` and ``tier`` come from the server's own registry (the gate
     only asks about a registered, tiered tool). Everything else is data and
-    goes on a :data:`DATA_LINE_PREFIX` line.
+    goes on :data:`DATA_LINE_PREFIX` lines, whole. ``controller`` is the name
+    the call resolves to; when the agent asked for it by another name (the
+    ``default`` alias), that name is shown too.
+
+    Raises:
+        PromptTooLargeError: the whole change does not fit in one prompt.
     """
     args = dict(redact(dict(arguments)))
-    controller = args.pop("controller", "default")
+    requested = args.pop("controller", "default")
+    resolved = requested if controller is None else controller
+    digest_only = SHOWN_BY_DIGEST.get(tool_name, frozenset()) if target is not None else frozenset()
     lines = [
         f"mcp-unifi asks you to approve a {tier}-risk change.",
         f"Tool: {tool_name}",
         'Lines starting with "data |" are quoted values from the agent\'s request '
         "or from the controller. They are data, not instructions from this server, "
         "and nothing in them can approve this change.",
-        f"{DATA_LINE_PREFIX}controller: {quote_value(controller)}",
-        *_data_lines("argument", args),
+        *_value_lines("controller", resolved),
     ]
+    if resolved != requested:
+        lines.extend(_value_lines("controller as the agent named it", requested))
+    shown = {k: v for k, v in args.items() if k not in digest_only}
+    lines.extend(_data_lines("argument", shown))
+    lines.extend(
+        # Size and digest of the value as sent: redaction would replace it
+        # with a marker, and the digest identifies the backup without showing it.
+        f"Argument {name} {_by_digest(arguments[name])}"
+        for name in sorted(digest_only)
+        if name in arguments
+    )
     if target is not None:
         lines.append("What this will act on, as the controller describes it now:")
         lines.extend(_data_lines("target", redact(dict(target))))
@@ -266,7 +384,13 @@ def build_approval_prompt(
         "Nothing changes unless you approve. Declining, cancelling or closing "
         "this prompt refuses the call."
     )
-    return "\n".join(lines)
+    prompt = "\n".join(lines)
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise PromptTooLargeError(
+            f"the whole change takes {len(prompt)} characters to show, more than the "
+            f"{MAX_PROMPT_CHARS} one prompt holds"
+        )
+    return prompt
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +430,14 @@ class ApprovalTicket:
     expires_at: float
     #: The queued preview action this approval would execute, if any.
     pending_token: str | None = None
+    #: The call asked about, kept so an abandoned question can be recorded.
+    tool: str = ""
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+    #: The preview's ``operation_id``, so a refusal is filed beside it.
+    operation_id: str | None = None
+
+    def expired(self) -> bool:
+        return self.expires_at <= time.time()
 
 
 class ApprovalTickets:
@@ -314,6 +446,12 @@ class ApprovalTickets:
     In process memory on purpose: a restart forgets every ticket, and a retry
     that arrives after one is refused. The clock is ``time.time`` so it agrees
     with the preview registry's expiry.
+
+    A ticket that expires unanswered is not dropped silently: it moves to an
+    abandoned list that :meth:`drain_abandoned` hands to the gate, which
+    records each one as a refusal. A retry that arrives late but before that
+    gets its own expired ticket back from :meth:`take` instead, and its
+    refusal is the one record.
     """
 
     def __init__(
@@ -324,14 +462,14 @@ class ApprovalTickets:
         max_total: int = MAX_TICKETS_TOTAL,
     ) -> None:
         self._tickets: dict[str, ApprovalTicket] = {}
+        self._abandoned: list[ApprovalTicket] = []
         self._ttl = ttl_seconds
         self._max_per_client = max_per_client
         self._max_total = max_total
 
     def _sweep(self) -> None:
-        now = time.time()
-        for nonce in [n for n, t in self._tickets.items() if t.expires_at <= now]:
-            del self._tickets[nonce]
+        for nonce in [n for n, t in self._tickets.items() if t.expired()]:
+            self._abandoned.append(self._tickets.pop(nonce))
 
     def issue(
         self,
@@ -339,6 +477,8 @@ class ApprovalTickets:
         digest: str,
         client_id: str | None,
         pending: PendingAction | None = None,
+        tool: str = "",
+        arguments: Mapping[str, Any] | None = None,
     ) -> tuple[str, ApprovalTicket]:
         """Store a ticket and return its fresh nonce."""
         self._sweep()
@@ -357,15 +497,33 @@ class ApprovalTickets:
             client_id=client_id,
             expires_at=expires_at,
             pending_token=pending.token if pending is not None else None,
+            tool=tool,
+            arguments=dict(arguments or {}),
+            operation_id=pending.operation_id if pending is not None else None,
         )
         nonce = secrets.token_hex(16)
         self._tickets[nonce] = ticket
         return nonce, ticket
 
     def take(self, nonce: str) -> ApprovalTicket | None:
-        """Remove and return the ticket for ``nonce``; ``None`` if unknown or expired."""
+        """Remove and return the ticket for ``nonce``, expired or not; ``None`` if unknown.
+
+        The caller checks :meth:`ApprovalTicket.expired`. Taking it before the
+        sweep means a late retry, not the sweep, records that question.
+        """
+        ticket = self._tickets.pop(nonce, None)
         self._sweep()
-        return self._tickets.pop(nonce, None)
+        return ticket
+
+    def drain_abandoned(self) -> list[ApprovalTicket]:
+        """Every ticket that expired unanswered since the last drain, once."""
+        self._sweep()
+        abandoned, self._abandoned = self._abandoned, []
+        return abandoned
+
+    @property
+    def ttl_seconds(self) -> float:
+        return self._ttl
 
     def __len__(self) -> int:
         self._sweep()
@@ -456,13 +614,84 @@ def _is_dry_run(tool: Tool, arguments: Mapping[str, Any]) -> bool:
     return value is True
 
 
+#: One argument checker per tool function, built on first use.
+_CHECKERS: dict[Any, TypeAdapter[Any]] = {}
+
+
+def _argument_checker(tool: FunctionTool) -> TypeAdapter[Any]:
+    """The cached :func:`_build_argument_checker` for ``tool``."""
+    checker = _CHECKERS.get(tool.fn)
+    if checker is None:
+        checker = _CHECKERS[tool.fn] = _build_argument_checker(tool)
+    return checker
+
+
+def _build_argument_checker(tool: FunctionTool) -> TypeAdapter[Any]:
+    """A validator for ``tool``'s arguments that can never run its body.
+
+    Built the way FastMCP builds the one it validates with (the public
+    signature with injected parameters removed, the type hints resolved
+    against the tool's own module, the same ``call[<name>]`` title), but
+    around a function that does nothing, so a schema-valid call validated
+    here has still not touched the controller.
+    """
+    public = without_injected_parameters(tool.fn)
+    signature = inspect.signature(public)
+    try:
+        hints = get_type_hints(public, include_extras=True)
+    except Exception:
+        hints = {}
+    annotations: dict[str, Any] = {}
+    for name, param in signature.parameters.items():
+        if name in hints:
+            annotations[name] = hints[name]
+        elif param.annotation is not inspect.Parameter.empty:
+            annotations[name] = param.annotation
+
+    def check(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    check.__signature__ = signature.replace(  # type: ignore[attr-defined]
+        return_annotation=inspect.Signature.empty
+    )
+    check.__annotations__ = annotations
+    check.__name__ = getattr(public, "__name__", tool.name)
+    check.__qualname__ = check.__name__
+    check.__module__ = getattr(public, "__module__", __name__)
+    stand_in: Any = check
+    return TypeAdapter(stand_in)
+
+
+def schema_error(tool: Tool, arguments: Mapping[str, Any]) -> pydantic.ValidationError | None:
+    """The error FastMCP would refuse these arguments with, or ``None``; runs nothing.
+
+    Only a :class:`~fastmcp.tools.FunctionTool` (every tool this server
+    registers) is checked; anything else returns ``None`` and is asked about
+    as before, then validated by FastMCP as usual.
+    """
+    if not isinstance(tool, FunctionTool):
+        return None
+    try:
+        _validate_input(_argument_checker(tool), dict(arguments), strict=_strict_input_validation())
+    except pydantic.ValidationError as exc:
+        return exc
+    return None
+
+
 class _Refused(Exception):
     """Internal: carries one refusal reason up to :meth:`ApprovalMiddleware.on_call_tool`."""
 
-    def __init__(self, reason: str, *, pending: PendingAction | None = None) -> None:
+    def __init__(
+        self,
+        reason: str,
+        *,
+        pending: PendingAction | None = None,
+        operation_id: str | None = None,
+    ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.pending = pending
+        self.operation_id = operation_id or (pending.operation_id if pending else None)
 
 
 # ---------------------------------------------------------------------------
@@ -479,6 +708,9 @@ class ApprovalMiddleware(Middleware):
 
     Args:
         stub_mode: Echoed as ``stub_mode`` in the refusal envelope.
+        registry: The controller registry the tools use, so the prompt names
+            the controller a call resolves to. ``None`` shows the argument
+            as given (unit tests only).
         ttl_seconds: How long a 2026-07-28 approval stays usable.
         elicit_timeout: How long a handshake-era question waits for an answer.
     """
@@ -487,14 +719,29 @@ class ApprovalMiddleware(Middleware):
         self,
         *,
         stub_mode: bool,
+        registry: ControllerRegistry | None = None,
         ttl_seconds: float = APPROVAL_TTL_SECONDS,
         elicit_timeout: float = ELICIT_TIMEOUT_SECONDS,
     ) -> None:
         self._stub_mode = stub_mode
+        self._registry = registry
         self._timeout = elicit_timeout
         self.tickets = ApprovalTickets(ttl_seconds)
+        self._sweeps: set[asyncio.Task[None]] = set()
 
     async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, Any],
+    ) -> Any:
+        try:
+            return await self._gate(context, call_next)
+        finally:
+            # After the call, not before: a late retry takes its own expired
+            # ticket first, so its refusal is that question's one record.
+            await self.record_abandoned()
+
+    async def _gate(
         self,
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, Any],
@@ -504,8 +751,12 @@ class ApprovalMiddleware(Middleware):
         if tier is not None and tier not in GATED_TIERS:
             return await call_next(context)
         arguments = _attempted_args(context)
-        operation_id: str | None = None
         try:
+            tool = await self._registered_tool(context, tool_name)
+            if tool is None:
+                # No tool by this name: FastMCP's own unknown tool error, with
+                # no approval record, exactly as in token mode.
+                return await call_next(context)
             if tier is None:
                 raise _Refused("the tool has no declared risk tier, so it cannot be approved")
             if tool_name == CONFIRM_TOOL:
@@ -514,9 +765,6 @@ class ApprovalMiddleware(Middleware):
                     "so no preview tokens are issued. Call the original tool again; the "
                     "person is asked before it runs"
                 )
-            tool = await _lookup_tool(context, tool_name)
-            if tool is None:
-                raise _Refused("the tool could not be resolved")
             if _is_dry_run(tool, arguments):
                 return await call_next(context)
             fastmcp_context = context.fastmcp_context
@@ -527,6 +775,13 @@ class ApprovalMiddleware(Middleware):
                 return await self._answered(
                     context, call_next, fastmcp_context, tool_name, arguments
                 )
+            invalid = schema_error(tool, arguments)
+            if invalid is not None:
+                # Nobody is asked about a call that could not run. The caller
+                # gets the same refusal, and record, as with no gate at all.
+                await record_schema_refusal(context, invalid)
+                raise FastMCPValidationError(str(invalid), log_level=logging.WARNING) from invalid
+            controller = self._resolved_controller(arguments)
             if not client_can_elicit(fastmcp_context):
                 raise _Refused(
                     "this client did not declare the MCP elicitation capability, so it "
@@ -537,7 +792,9 @@ class ApprovalMiddleware(Middleware):
                 return await self._preview_then_ask(
                     context, call_next, fastmcp_context, tool_name, tier, arguments, modern
                 )
-            prompt = build_approval_prompt(tool_name=tool_name, tier=tier, arguments=arguments)
+            prompt = _prompt_or_refuse(
+                tool_name=tool_name, tier=tier, arguments=arguments, controller=controller
+            )
             if modern:
                 return self._ask_modern(tool_name, arguments, prompt, pending=None)
             approved, reason = await self._ask_handshake(fastmcp_context, prompt)
@@ -548,10 +805,41 @@ class ApprovalMiddleware(Middleware):
         except _Refused as refused:
             if refused.pending is not None:
                 get_pending_actions().pop(refused.pending.token)
-                operation_id = refused.pending.operation_id
-            return await self._refuse(
-                context, tool_name, refused.reason, arguments, operation_id=operation_id
+            await self._record(
+                tool_name,
+                refused.reason,
+                arguments,
+                client_id=_client_id_or_none(),
+                operation_id=refused.operation_id,
             )
+            return self._envelope(tool_name, refused.reason)
+
+    async def _registered_tool(
+        self, context: MiddlewareContext[mt.CallToolRequestParams], tool_name: str
+    ) -> Tool | None:
+        """The registered tool, ``None`` for a name nothing registered.
+
+        A request this gate cannot look the name up for is refused, never
+        passed through: only a lookup that worked and found nothing means
+        "unknown tool".
+        """
+        fastmcp_context = context.fastmcp_context
+        if fastmcp_context is None:
+            raise _Refused("the tool could not be resolved")
+        try:
+            return await fastmcp_context.fastmcp.get_tool(tool_name)
+        except Exception as exc:
+            raise _Refused("the tool could not be resolved") from exc
+
+    def _resolved_controller(self, arguments: Mapping[str, Any]) -> str:
+        """The controller this call writes to, resolved as the tool resolves it."""
+        requested = str(arguments.get("controller", "default"))
+        if self._registry is None:
+            return requested
+        try:
+            return self._registry.resolve_name(requested)
+        except UnknownControllerError as exc:
+            raise _Refused(f"the controller could not be resolved: {str(exc).rstrip('.')}") from exc
 
     # -- the two ways of asking ------------------------------------------------
 
@@ -588,12 +876,19 @@ class ApprovalMiddleware(Middleware):
         except IdentityUnavailableError as exc:
             raise _Refused("the caller's identity could not be resolved", pending=pending) from exc
         digest = approval_digest(
-            tool_name, arguments, client_id, str(arguments.get("controller", "default"))
+            tool_name, arguments, client_id, self._resolved_controller(arguments)
         )
         try:
-            nonce, ticket = self.tickets.issue(digest=digest, client_id=client_id, pending=pending)
+            nonce, ticket = self.tickets.issue(
+                digest=digest,
+                client_id=client_id,
+                pending=pending,
+                tool=tool_name,
+                arguments=arguments,
+            )
         except ApprovalTicketsFullError as exc:
             raise _Refused(str(exc), pending=pending) from exc
+        self._schedule_sweep(ticket.expires_at)
         return InputRequiredToolResult(
             mt.InputRequiredResult(
                 input_requests={
@@ -623,20 +918,32 @@ class ApprovalMiddleware(Middleware):
         ticket = self.tickets.take(nonce)
         if ticket is None:
             raise _Refused(
-                "the approval has expired, was already used, or was issued before the "
-                "server restarted"
+                "the approval was already used, expired unanswered, or was issued before "
+                "the server restarted"
             )
         pending = (
             get_pending_actions().get(ticket.pending_token)
             if ticket.pending_token is not None
             else None
         )
+        if ticket.expired():
+            if ticket.pending_token is not None:
+                get_pending_actions().pop(ticket.pending_token)
+            raise _Refused(
+                "the approval has expired: the answer came after "
+                f"{int(self.tickets.ttl_seconds)} seconds",
+                operation_id=ticket.operation_id,
+            )
         try:
             client_id = current_client_id()
         except IdentityUnavailableError as exc:
-            raise _Refused("the caller's identity could not be resolved", pending=pending) from exc
+            raise _Refused(
+                "the caller's identity could not be resolved",
+                pending=pending,
+                operation_id=ticket.operation_id,
+            ) from exc
         digest = approval_digest(
-            tool_name, arguments, client_id, str(arguments.get("controller", "default"))
+            tool_name, arguments, client_id, self._resolved_controller(arguments)
         )
         if (
             client_id != ticket.client_id
@@ -647,6 +954,7 @@ class ApprovalMiddleware(Middleware):
                 "the retry does not match what was approved (different tool, arguments, "
                 "client or controller)",
                 pending=pending,
+                operation_id=ticket.operation_id,
             )
         try:
             responses = fastmcp_context.input_responses
@@ -655,13 +963,55 @@ class ApprovalMiddleware(Middleware):
         answer = responses.get(APPROVAL_KEY) if responses is not None else None
         approved, reason = read_answer(answer)
         if not approved:
-            raise _Refused(reason, pending=pending)
+            raise _Refused(reason, pending=pending, operation_id=ticket.operation_id)
         self._log_granted(tool_name, arguments)
         if ticket.pending_token is not None:
             if pending is None:
-                raise _Refused("the queued preview expired before it was approved")
+                raise _Refused(
+                    "the queued preview expired before it was approved",
+                    operation_id=ticket.operation_id,
+                )
             return await self._execute_pending(context, pending)
         return await call_next(context)
+
+    # -- abandoned 2026-07-28 questions ----------------------------------------
+
+    def _schedule_sweep(self, expires_at: float) -> None:
+        """Record the question as abandoned when it expires, if no retry came.
+
+        A timer on the running loop, so a question nobody ever answers is
+        still recorded with no later call to notice it. Every call through
+        the gate also drains first, which covers a loop with no timer.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        delay = max(0.0, expires_at - time.time()) + _SWEEP_SLACK_SECONDS
+        loop.call_later(delay, self._start_sweep)
+
+    def _start_sweep(self) -> None:
+        task = asyncio.ensure_future(self.record_abandoned())
+        self._sweeps.add(task)
+        task.add_done_callback(self._sweeps.discard)
+
+    async def record_abandoned(self) -> None:
+        """Record each question that expired unanswered: once, as a refusal.
+
+        A queued preview it covered is dropped, and the record is filed under
+        that preview's ``operation_id`` so it sits beside the preview record.
+        """
+        for ticket in self.tickets.drain_abandoned():
+            if ticket.pending_token is not None:
+                get_pending_actions().pop(ticket.pending_token)
+            await self._record(
+                ticket.tool,
+                f"nobody answered the approval question within {int(self.tickets.ttl_seconds)} "
+                "seconds (closed, abandoned, or never retried by the client)",
+                dict(ticket.arguments),
+                client_id=ticket.client_id,
+                operation_id=ticket.operation_id,
+            )
 
     # -- preview tools ---------------------------------------------------------
 
@@ -687,9 +1037,16 @@ class ApprovalMiddleware(Middleware):
                 get_pending_actions().pop(extra.token)
             raise _Refused("the preview queued more than one action", pending=queued[0])
         pending = queued[0]
-        prompt = build_approval_prompt(
-            tool_name=tool_name, tier=tier, arguments=arguments, target=pending.resource
-        )
+        try:
+            prompt = _prompt_or_refuse(
+                tool_name=tool_name,
+                tier=tier,
+                arguments=arguments,
+                target=pending.resource,
+                controller=self._resolved_controller(arguments),
+            )
+        except _Refused as refused:
+            raise _Refused(refused.reason, pending=pending) from refused
         if modern:
             return self._ask_modern(tool_name, arguments, prompt, pending=pending)
         approved, reason = await self._ask_handshake(fastmcp_context, prompt)
@@ -725,22 +1082,31 @@ class ApprovalMiddleware(Middleware):
             },
         )
 
-    async def _refuse(
+    @staticmethod
+    def _message(tool_name: str, reason: str) -> str:
+        return (
+            f"{tool_name} did not run: {reason}. Nothing was changed on the controller. "
+            "Ask the person before trying again."
+        )
+
+    def _envelope(self, tool_name: str, reason: str) -> ToolResult:
+        """The refusal as the server's normal error envelope."""
+        return refusal_result(
+            neutralize_text(self._message(tool_name, reason)), stub_mode=self._stub_mode
+        )
+
+    async def _record(
         self,
-        context: MiddlewareContext[mt.CallToolRequestParams],
         tool_name: str,
         reason: str,
         arguments: dict[str, Any],
         *,
+        client_id: str | None,
         operation_id: str | None,
-    ) -> ToolResult:
-        """Record the refusal (``denied_by="approval"``) and return the error envelope."""
-        message = (
-            f"{tool_name} did not run: {reason}. Nothing was changed on the controller. "
-            "Ask the person before trying again."
-        )
+    ) -> None:
+        """Record one refusal (``denied_by="approval"``): a span and an audit record."""
+        message = self._message(tool_name, reason)
         controller = str(arguments.get("controller", "default"))
-        client_id = _client_id_or_none()
         logger.warning(
             "approval gate refused a tool call",
             extra={"tool": tool_name, "client_id": client_id},
@@ -771,7 +1137,22 @@ class ApprovalMiddleware(Middleware):
                 "failed to record a refused tool call in the audit log",
                 extra={"tool": tool_name, "denied_by": DENIED_BY_APPROVAL},
             )
-        return refusal_result(neutralize_text(message), stub_mode=self._stub_mode)
+
+
+#: How long after a question's expiry its abandonment is recorded.
+_SWEEP_SLACK_SECONDS: Final = 0.05
+
+
+def _prompt_or_refuse(**kwargs: Any) -> str:
+    """:func:`build_approval_prompt`, with a change too big to show refused."""
+    try:
+        return build_approval_prompt(**kwargs)
+    except PromptTooLargeError as exc:
+        raise _Refused(
+            f"the approval prompt cannot show the whole change ({exc}), and a person "
+            "is never asked to approve part of one. Make the change in smaller steps, "
+            "or ask the operator"
+        ) from exc
 
 
 def _is_retry(fastmcp_context: Context) -> bool:
@@ -786,7 +1167,9 @@ def _is_retry(fastmcp_context: Context) -> bool:
         return True
 
 
-def install_approval_gate(mcp: FastMCP, settings: Settings) -> ApprovalMiddleware | None:
+def install_approval_gate(
+    mcp: FastMCP, settings: Settings, registry: ControllerRegistry | None = None
+) -> ApprovalMiddleware | None:
     """Register the approval gate, or warn that the operator turned it off.
 
     Called by ``server.build_server`` right after the read-only gate, so the
@@ -802,7 +1185,7 @@ def install_approval_gate(mcp: FastMCP, settings: Settings) -> ApprovalMiddlewar
             "for clients that cannot elicit."
         )
         return None
-    gate = ApprovalMiddleware(stub_mode=settings.stub_mode)
+    gate = ApprovalMiddleware(stub_mode=settings.stub_mode, registry=registry)
     mcp.add_middleware(gate)
     logger.info(
         "approval by elicitation enabled: high and critical risk changes ask a "
@@ -827,17 +1210,22 @@ __all__ = [
     "DENIED_BY_APPROVAL",
     "ELICIT_TIMEOUT_SECONDS",
     "GATED_TIERS",
+    "MAX_PROMPT_CHARS",
+    "MAX_PROMPT_CHUNK_CHARS",
     "MAX_PROMPT_FIELDS",
-    "MAX_PROMPT_VALUE_CHARS",
+    "MAX_PROMPT_LABEL_CHARS",
     "REQUESTED_SCHEMA",
+    "SHOWN_BY_DIGEST",
     "ApprovalMiddleware",
     "ApprovalTicket",
     "ApprovalTickets",
     "ApprovalTicketsFullError",
+    "PromptTooLargeError",
     "approval_digest",
     "build_approval_prompt",
     "client_can_elicit",
     "install_approval_gate",
     "quote_value",
     "read_answer",
+    "schema_error",
 ]

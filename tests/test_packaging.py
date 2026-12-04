@@ -83,7 +83,9 @@ def test_server_json_does_not_promise_an_out_of_the_box_image() -> None:
     assert "MCP_UNIFI_AUTH_TOKENS" in env["STUB_MODE"]["description"]
 
 
-@pytest.mark.parametrize("name", ["MCP_UNIFI_READONLY", "UNIFI_API_KEY_FILE", "UNIFI_PINNED_CERT"])
+@pytest.mark.parametrize(
+    "name", ["MCP_UNIFI_READONLY", "MCP_UNIFI_APPROVAL", "UNIFI_API_KEY_FILE", "UNIFI_PINNED_CERT"]
+)
 def test_server_json_declares_the_safety_and_secret_file_variables(name: str) -> None:
     assert name in _server_json_env()
 
@@ -318,3 +320,45 @@ def test_chart_env_names_are_variables_the_server_reads() -> None:
     names = set(re.findall(r"- name: ([A-Z][A-Z0-9_]+)\n", deployment))
     assert names, "no env names found in deployment.yaml"
     assert names - known == set()
+
+
+# ---------------------------------------------------------------------------
+# MCP_UNIFI_APPROVAL on every surface an operator configures (ADR 0014)
+# ---------------------------------------------------------------------------
+
+#: The values ``Settings.approval`` accepts, read from the model, not retyped.
+APPROVAL_MODES = set(Settings.model_fields["approval"].annotation.__args__)  # type: ignore[union-attr]
+
+
+def test_approval_modes_are_read_from_settings() -> None:
+    assert {"elicit", "token"} == APPROVAL_MODES
+
+
+def test_server_json_offers_both_approval_modes_and_defaults_to_asking() -> None:
+    entry = _server_json_env()["MCP_UNIFI_APPROVAL"]
+    assert set(entry["choices"]) == APPROVAL_MODES
+    assert entry["default"] == "elicit"
+
+
+def test_dxt_form_lets_a_desktop_user_choose_the_approval_mode() -> None:
+    """Desktop's elicitation support is unverified, so the bundle must be able to opt out."""
+    manifest = _dxt_manifest()
+    field = manifest["user_config"]["approval"]
+    assert field["default"] == "elicit"
+    assert all(mode in field["description"] for mode in APPROVAL_MODES)
+    env = manifest["server"]["mcp_config"]["env"]
+    assert env["MCP_UNIFI_APPROVAL"] == "${user_config.approval}"
+
+
+def test_env_example_sets_the_approval_mode_to_its_default() -> None:
+    lines = (REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "MCP_UNIFI_APPROVAL=elicit" in lines
+
+
+def test_chart_sets_the_approval_mode_from_its_values() -> None:
+    assert _values()["approval"] == "elicit"
+    deployment = (CHART / "templates" / "deployment.yaml").read_text(encoding="utf-8")
+    assert re.search(
+        r"- name: MCP_UNIFI_APPROVAL\n\s+value: \{\{ \.Values\.approval \| quote \}\}",
+        deployment,
+    )
