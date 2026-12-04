@@ -67,7 +67,7 @@
 <li>Approve the install. The extension appears in <strong>Settings → Extensions</strong> in Claude Desktop.</li>
 </ol>
 <div class="sl-heading-wrapper level-h2"><h2 id="configure">Configure</h2><a class="sl-anchor-link" href="#configure"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Configure”</span></a></div>
-<p>Click the extension’s gear icon in <strong>Settings → Extensions</strong> to open the configuration form. Five fields from 0.29.0 (the 0.28.0 bundle has no Read-only field):</p>
+<p>Click the extension’s gear icon in <strong>Settings → Extensions</strong> to open the configuration form. Six fields (bundles up to 0.33.0 have no Approval field, and the 0.28.0 bundle has no Read-only field):</p>
 <table>
 <thead>
 <tr>
@@ -86,6 +86,11 @@
 <td><strong>Read-only</strong> (from 0.29.0)</td>
 <td><code dir="auto">MCP_UNIFI_READONLY</code>. While on, Claude can look but not change anything: every tool that would make a change is hidden and refused.</td>
 <td>On</td>
+</tr>
+<tr>
+<td><strong>Approval of risky changes</strong> (after 0.33.0)</td>
+<td><code dir="auto">MCP_UNIFI_APPROVAL</code>. <code dir="auto">elicit</code> asks you to approve each high or critical risk change (a delete, an opened port) before it runs. If your Claude Desktop cannot show that question, every such change is refused; <code dir="auto">token</code> turns the question off and Claude makes those changes without asking. Claude Desktop’s support for the question is not yet verified.</td>
+<td><code dir="auto">elicit</code></td>
 </tr>
 <tr>
 <td><strong>UniFi Host</strong></td>

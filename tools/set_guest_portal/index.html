@@ -74,7 +74,10 @@ who sees a login screen, not who can reach what.</li>
 expires; the change affects subsequent authorisations.</li>
 <li>Returns a before/after diff so any collateral edit by the controller
 is visible rather than silent.</li>
-<li>Mutates controller state. <code dir="auto">dry_run=True</code> previews; otherwise this
+<li>Mutates controller state. <code dir="auto">dry_run=True</code> previews. Otherwise, by
+default (<code dir="auto">MCP_UNIFI_APPROVAL=elicit</code>) the person is shown the
+change and asked through the MCP client, and it is written in this
+same call once they approve; with <code dir="auto">MCP_UNIFI_APPROVAL=token</code> this
 returns a confirmation token that must be passed to
 <code dir="auto">confirm_destructive_action</code> to commit.</li>
 </ul>
