@@ -30,10 +30,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-import anyio
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.client.elicitation import ElicitResult
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.tools import FunctionTool
 from mcp import types as mt
 
@@ -819,11 +819,53 @@ def test_prompt_quotes_hostile_arguments_as_data() -> None:
     assert prompt.count("\nTool: ") == 1
 
 
-@pytest.mark.parametrize(
-    ("one", "other"),
-    [("a\tb", "a b"), ("\u200b", "\ufffd"), ("x\u2028y", "x y"), ("\u202e", "")],
-    ids=["tab-space", "zero-width-replacement", "line-separator", "bidi-empty"],
-)
+#: Pairs that would render the same if the prompt showed them as text.
+LOOK_ALIKES = {
+    "tab-space": ("a\tb", "a b"),
+    "zero-width-replacement": ("\u200b", "\ufffd"),
+    "line-separator": ("x\u2028y", "x y"),
+    "paragraph-separator": ("x\u2029y", "x y"),
+    "bidi-empty": ("\u202e", ""),
+    "hangul-filler": ("a\u3164b", "ab"),
+    "hangul-choseong-filler": ("a\u115fb", "ab"),
+    "hangul-jungseong-filler": ("a\u1160b", "ab"),
+    "halfwidth-hangul-filler": ("a\uffa0b", "ab"),
+    "braille-blank": ("a\u2800b", "a b"),
+    "variation-selector": ("a\ufe0fb", "ab"),
+    "variation-selector-supplement": ("a\U000e0100b", "ab"),
+    "soft-hyphen": ("a\u00adb", "ab"),
+    "word-joiner": ("a\u2060b", "ab"),
+    "arabic-letter-mark": ("a\u061cb", "ab"),
+}
+
+
+def test_every_invisible_format_character_is_escaped() -> None:
+    """No character in category Cf, or another listed blank, is shown as itself."""
+    import sys
+    import unicodedata
+
+    hidden = [
+        chr(c)
+        for c in range(sys.maxunicode + 1)
+        if chr(c).isprintable()
+        and (
+            unicodedata.category(chr(c)) == "Cf"
+            or 0xFE00 <= c <= 0xFE0F
+            or 0xE0100 <= c <= 0xE01EF
+            or chr(c) in "\u115f\u1160\u3164\uffa0\u2800"
+        )
+    ]
+    assert hidden
+    assert all("\\u" in approval.quote_value(ch) for ch in hidden)
+    # Python itself counts every format character as unprintable today; the
+    # gate's own Cf check holds if that ever changes.
+    assert not any(
+        chr(c).isprintable() and unicodedata.category(chr(c)) == "Cf"
+        for c in range(sys.maxunicode + 1)
+    )
+
+
+@pytest.mark.parametrize(("one", "other"), list(LOOK_ALIKES.values()), ids=list(LOOK_ALIKES))
 def test_different_values_never_look_alike(one: str, other: str) -> None:
     def shown(value: str) -> str:
         prompt = build_approval_prompt(
@@ -833,6 +875,8 @@ def test_different_values_never_look_alike(one: str, other: str) -> None:
         return _shown(prompt, "argument updates")
 
     assert shown(one) != shown(other)
+    # Every special character is a visible escape, not the character itself.
+    assert shown(one).isascii(), shown(one)
     assert json.loads(shown(one)) == {"name": one}
 
 
@@ -1469,9 +1513,11 @@ async def test_an_abandoned_question_is_recorded_once(
         assert _events(audit_log_path) == []
         real = time.time
         monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
-        # Any later call through the gate notices it; a second one adds nothing.
+        # A later call through the gate nudges the recorder (it never waits
+        # for it); a second nudge adds nothing.
         await client.call_tool("list_networks", {})
         await client.call_tool("list_networks", {})
+        await asyncio.sleep(0.3)
     (record,) = _approval_records(audit_log_path)
     assert record["tool"] == "create_vlan"
     assert record["args"]["vlan_id"] == CREATE_VLAN["vlan_id"]
@@ -1592,8 +1638,8 @@ async def test_preview_tool_descriptions_are_true_in_both_modes(stub_state: Stub
 # ---------------------------------------------------------------------------
 
 
-def test_prompt_masks_secret_leaves_and_keeps_the_shape() -> None:
-    """A sensitive key masks only its secrets: references and counts stay visible."""
+def test_prompt_shows_only_the_known_reference_under_a_secret() -> None:
+    """Only ``networkconf_id`` in a private pre-shared key entry is shown; the count stays."""
     keys = [
         {"password": "first-secret", "networkconf_id": "net-mgmt"},
         {"password": "second-secret", "networkconf_id": "net-iot"},
@@ -1607,7 +1653,6 @@ def test_prompt_masks_secret_leaves_and_keeps_the_shape() -> None:
                 "private_preshared_keys": keys,
                 "private_preshared_keys_enabled": True,
                 "x_passphrase": "wlan-secret",
-                "x_secret": {"card_id": "card-123", "network_id": "n9", "pin": 1234},
             },
         },
     )
@@ -1618,10 +1663,65 @@ def test_prompt_masks_secret_leaves_and_keeps_the_shape() -> None:
     ]
     assert shown["private_preshared_keys_enabled"] is True
     assert shown["x_passphrase"] == "[REDACTED]"
-    # A sensitive name ending in _id stays masked; a plain reference does not.
-    assert shown["x_secret"] == {"card_id": "[REDACTED]", "network_id": "n9", "pin": "[REDACTED]"}
-    for secret in ("first-secret", "second-secret", "wlan-secret", "card-123", "1234"):
+    for secret in ("first-secret", "second-secret", "wlan-secret"):
         assert secret not in prompt
+
+
+SECRET = "HUNTER2SECRET"
+
+#: Each shape a reviewer used to get a secret past the prompt's masking, and
+#: what the prompt shows instead.
+MASKED_SHAPES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "secret-as-key-under-preshared-keys": (
+        {"private_preshared_keys": {SECRET: "net1"}},
+        {"private_preshared_keys": "[REDACTED]"},
+    ),
+    "unknown-key-in-a-preshared-key-entry": (
+        {"private_preshared_keys": [{SECRET: "net1", "networkconf_id": "n"}]},
+        {"private_preshared_keys": ["[REDACTED]"]},
+    ),
+    "id-like-child-of-a-passphrase": (
+        {"x_passphrase": {"key_id": SECRET}},
+        {"x_passphrase": "[REDACTED]"},
+    ),
+    "id-like-list-under-a-secret": (
+        {"x_secret": {"peer_ids": [SECRET]}},
+        {"x_secret": "[REDACTED]"},
+    ),
+    "secret-as-key-in-a-list": (
+        {"x_passphrase": [{SECRET: 1}]},
+        {"x_passphrase": ["[REDACTED]"]},
+    ),
+    "float-pin": ({"pin_code": 4321.0}, {"pin_code": "[REDACTED]"}),
+    "list-of-secret-strings": (
+        {"x_passphrase": [SECRET, SECRET]},
+        {"x_passphrase": ["[REDACTED]", "[REDACTED]"]},
+    ),
+    "id-like-key-holding-a-dict": (
+        {"x_secret": {"peer_id": {"k": SECRET}}},
+        {"x_secret": "[REDACTED]"},
+    ),
+    "secret-nested-in-lists": (
+        {"x_passphrase": [[SECRET]]},
+        {"x_passphrase": ["[REDACTED]"]},
+    ),
+    "boolean-under-a-secret": ({"x_passphrase": True}, {"x_passphrase": "[REDACTED]"}),
+    "reference-that-is-not-a-string": (
+        {"private_preshared_keys": [{"password": "p", "networkconf_id": {"k": SECRET}}]},
+        {"private_preshared_keys": [{"password": "[REDACTED]", "networkconf_id": "[REDACTED]"}]},
+    ),
+    "sensitive-id-anywhere": ({"card_id": SECRET}, {"card_id": "[REDACTED]"}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MASKED_SHAPES))
+def test_prompt_masks_every_shape_of_secret(case: str) -> None:
+    updates, expected = MASKED_SHAPES[case]
+    prompt = build_approval_prompt(
+        tool_name="update_wlan", tier="high", arguments={"updates": updates}, target=updates
+    )
+    assert SECRET not in prompt and "4321" not in prompt
+    assert json.loads(_shown(prompt, "argument updates")) == expected
 
 
 def test_prompt_masks_secrets_inside_a_restore_plan() -> None:
@@ -1675,37 +1775,201 @@ async def test_a_private_key_change_shows_which_network_it_grants(
     assert record["args"]["updates"]["private_preshared_keys"] != shown["private_preshared_keys"]
 
 
+class _GatedSink:
+    """An audit sink that blocks abandonment records until released, or forever."""
+
+    def __init__(self, path: Path, *, block: bool = True) -> None:
+        self._file = FileSink(path)
+        self.block = block
+        self.release = asyncio.Event()
+        self.blocked = 0
+
+    async def write(self, event: Any) -> None:
+        if self.block and event.error and "nobody answered" in event.error:
+            self.blocked += 1
+            await self.release.wait()
+        await self._file.write(event)
+
+    async def aclose(self) -> None:
+        await self._file.aclose()
+
+
+def _abandon(gate: ApprovalMiddleware, count: int) -> list[str]:
+    """Issue ``count`` questions that have already expired; return their nonces."""
+    nonces = []
+    for i in range(count):
+        nonce, _ = gate.tickets.issue(
+            digest=f"d{i}", client_id=None, tool="create_vlan", arguments={"vlan_id": i}
+        )
+        nonces.append(nonce)
+    return nonces
+
+
 @pytest.mark.asyncio
-async def test_a_cancelled_drain_still_records_every_abandoned_question(
-    audit_log_path: Path,
-) -> None:
+async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -> None:
+    """Cancelled mid-batch, every unwritten ticket stays; the next run writes each once."""
+    path = tmp_path / "cancel.jsonl"
+    sink = _GatedSink(path)
+    set_audit_log(AuditLog(sink=sink))
     gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
-
-    async def _never() -> str:
-        pytest.fail("an abandoned action must not run")
-
-    queued = [
-        get_pending_actions().put(
-            action="delete_vlan", controller="default", resource={"_id": str(i)}, executor=_never
-        )
-        for i in range(3)
-    ]
-    for i, pending in enumerate(queued):
-        gate.tickets.issue(
-            digest=f"d{i}",
-            client_id=None,
-            pending=pending,
-            tool="delete_vlan",
-            arguments={"network_id": str(i)},
-        )
+    _abandon(gate, 3)
     await asyncio.sleep(0.05)
-    with anyio.CancelScope() as scope:
-        scope.cancel()
+    sink.block = False
+
+    async def first_then_block() -> None:
         await gate.record_abandoned()
-    records = _approval_records(audit_log_path)
-    assert sorted(r["args"]["network_id"] for r in records) == ["0", "1", "2"]
-    assert gate.tickets.drain_abandoned() == []
-    assert all(get_pending_actions().get(p.token) is None for p in queued)
+
+    # Let the first record through, then block the second and cancel natively.
+    real_write = sink.write
+    writes = 0
+
+    async def write(event: Any) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            await asyncio.Event().wait()
+        await real_write(event)
+
+    sink.write = write  # type: ignore[method-assign]
+    task = asyncio.ensure_future(first_then_block())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(_approval_records(path)) == 1
+    assert len(gate.tickets) == 2
+    sink.write = real_write  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is True
+    records = _approval_records(path)
+    assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1, 2]
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_sink_that_never_returns_blocks_no_tool_call(
+    stub_state: StubState, tmp_path: Path
+) -> None:
+    """The recorder waits on the sink; tool calls, reads included, do not."""
+    path = tmp_path / "hung.jsonl"
+    sink = _GatedSink(path)
+    set_audit_log(AuditLog(sink=sink))
+    server = _server(stub_state)
+    gate = _gate(server)
+    gate.tickets = ApprovalTickets(0.1)
+    gate._record_timeout = 0.3
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await asyncio.sleep(0.2)  # abandoned; the recorder is now stuck in the sink
+        started = time.monotonic()
+        for _ in range(3):
+            await asyncio.wait_for(client.call_tool("list_networks", {}), 5)
+        await asyncio.wait_for(_first_leg(client, "create_vlan", {**CREATE_VLAN, "vlan_id": 78}), 5)
+        assert time.monotonic() - started < 3
+        assert sink.blocked >= 1
+        await asyncio.sleep(0.4)  # the stuck write timed out: the ticket stayed
+        assert len(gate.tickets) == 2
+        assert gate._retry_after > time.time()
+        if gate._timer is not None:
+            gate._timer.cancel()
+    assert _approval_records(path) == []
+
+
+@pytest.mark.asyncio
+async def test_no_tool_call_waits_for_the_recorder(stub_state: StubState) -> None:
+    """A call through the gate may nudge the recorder; it never awaits it."""
+    server = _server(stub_state)
+    gate = _gate(server)
+    gate.tickets = ApprovalTickets(0.05)
+
+    async def stuck() -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    gate.record_abandoned = stuck  # type: ignore[method-assign]
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await asyncio.sleep(0.2)
+        await asyncio.wait_for(client.call_tool("list_networks", {}), 5)
+        await asyncio.wait_for(_first_leg(client, "create_vlan", {**CREATE_VLAN, "vlan_id": 78}), 5)
+        if gate._recorder is not None:
+            gate._recorder.cancel()
+        if gate._timer is not None:
+            gate._timer.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_keeps_the_ticket_for_the_next_run(tmp_path: Path) -> None:
+    path = tmp_path / "failing.jsonl"
+    sink = _GatedSink(path, block=False)
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 2)
+    await asyncio.sleep(0.05)
+    real_write = sink.write
+
+    async def failing(event: Any) -> None:
+        raise OSError("disk full")
+
+    sink.write = failing  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is False
+    assert len(gate.tickets) == 2
+    sink.write = real_write  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is True
+    assert len(_approval_records(path)) == 2
+    assert len(gate.tickets) == 0
+
+
+def test_a_late_retry_in_the_recording_window_is_the_one_record() -> None:
+    """Expired but not yet claimed: the retry takes it, and no abandonment follows."""
+    tickets = ApprovalTickets(ttl_seconds=0.01)
+    nonce, ticket = tickets.issue(digest="d", client_id="b", tool="create_vlan")
+    time.sleep(0.03)
+    assert tickets.take("unrelated") is None
+    taken = tickets.take(nonce)
+    assert taken is not None and taken.operation_id == ticket.operation_id
+    assert tickets.claim_due() is None
+
+
+def test_a_retry_while_the_record_is_written_finds_its_operation() -> None:
+    tickets = ApprovalTickets(ttl_seconds=0.01)
+    nonce, ticket = tickets.issue(digest="d", client_id="b", tool="create_vlan")
+    time.sleep(0.03)
+    claimed = tickets.claim_due()
+    assert claimed is not None and claimed[0] == nonce
+    assert tickets.take(nonce) is None
+    assert tickets.recorded_operation(nonce) == (True, ticket.operation_id)
+    tickets.finish(nonce, recorded=False)  # the write failed: the ticket stays
+    assert len(tickets) == 1
+    assert tickets.claim_due() is not None
+
+
+def test_recorded_questions_forget_the_oldest_first() -> None:
+    tickets = ApprovalTickets(ttl_seconds=0.001, max_per_client=10_000, max_total=3)
+    nonces = []
+    for i in range(4):
+        nonce, _ = tickets.issue(digest=str(i), client_id=f"c{i}", tool="t")
+        nonces.append(nonce)
+        time.sleep(0.005)
+        claimed = tickets.claim_due()
+        assert claimed is not None
+        tickets.finish(claimed[0], recorded=True)
+    assert tickets.recorded_operation(nonces[0]) == (False, None)
+    assert all(tickets.recorded_operation(n)[0] for n in nonces[1:])
+
+
+def test_a_timer_from_another_loop_is_replaced() -> None:
+    gate = ApprovalMiddleware(stub_mode=True)
+    gate.tickets.issue(digest="d", client_id=None, tool="create_vlan")
+
+    async def arm() -> Any:
+        gate._schedule_sweep()
+        return gate._timer
+
+    first = asyncio.run(arm())
+    second = asyncio.run(arm())
+    assert first is not None and second is not None and second is not first
+    assert first.cancelled()
+    second.cancel()
 
 
 @pytest.mark.asyncio
@@ -1874,3 +2138,47 @@ async def test_the_digest_shown_for_a_backup_is_its_sha256(stub_state: StubState
     (prompt,) = person.prompts
     digest = hashlib.sha256(backup.encode("utf-8")).hexdigest()[:16]
     assert f"Argument backup_json ({len(backup)} characters, SHA-256 {digest};" in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_a_deep_but_deliverable_change_keeps_its_arguments_on_record(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    wlan = stub_state.wlans[0]
+    deep = functools.reduce(lambda inner, _: {"k": inner}, range(100), {})
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        await client.call_tool(
+            "update_wlan", {"wlan_id": wlan["_id"], "updates": {"x": deep}}, raise_on_error=False
+        )
+    assert len(person.prompts) == 1
+    (record,) = _approval_records(audit_log_path)
+    assert "_arguments" not in record["args"]
+    assert record["args"]["updates"]["x"] == deep
+
+
+def test_the_record_depth_cap_matches_what_the_transport_delivers() -> None:
+    assert approval.MAX_RECORD_DEPTH >= 256
+    deep = functools.reduce(lambda inner, _: {"k": inner}, range(300), {})
+    assert approval.recordable({"updates": deep})["_arguments"].startswith("not recorded")
+
+
+@pytest.mark.asyncio
+async def test_a_schema_refusal_too_deep_to_clean_is_still_recorded(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    deep = functools.reduce(lambda inner, _: [inner], range(3000), [])
+
+    async def call_next(_ctx: Any) -> Any:
+        pytest.fail("a schema-invalid call must not run")
+
+    call = _FakeCall(
+        server, "create_vlan", {**CREATE_VLAN, "name": deep}, state=None, responses=None
+    )
+    with pytest.raises(FastMCPValidationError):
+        await _gate(server).on_call_tool(call, call_next)  # type: ignore[arg-type]
+    (record,) = _events(audit_log_path)
+    assert record["denied_by"] == DENIED_BY_SCHEMA
+    assert record["args"]["_arguments"] == "not recorded: nested too deeply"

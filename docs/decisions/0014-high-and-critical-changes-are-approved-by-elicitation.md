@@ -104,25 +104,39 @@ question has an `operation_id`: the preview's for a preview tool, a fresh one
 otherwise, and every refusal of that question is filed under it. A ticket
 keeps only a redacted snapshot of the arguments, bounded to 8192 characters
 (so a `backup_json` of several megabytes is never held), and the record is
-written from that; the digest still binds the retry. One timer on the running
-loop, re-armed for the next outstanding expiry, records abandoned questions
-with no later call needed, and every call through the gate also drains
-expired tickets after it finishes. The drain is shielded from cancellation,
-because the batch has left the ticket store by then. A retry that arrives
-after the expiry but before the abandonment record takes its own ticket back
-and is refused as expired: that refusal is the question's one record. A retry
-that arrives after the abandonment record is refused as a separate call, a
-second record, filed under the same `operation_id`: the gate remembers each
-recorded question for 600 seconds (the SDK's own state lifetime), at most 500
-of them.
+written from that; the digest still binds the retry.
+
+The records are written by one recorder task the gate owns, started by a
+single timer armed for the next expiry, never inside a tool call: a call
+through the gate only re-arms the timer, it never waits for the recorder. A
+ticket leaves the store only after its record is written. The recorder claims
+one expired ticket, drops its queued action, writes the record with a 10
+second limit, and then removes the ticket. A write that fails, times out or
+is cancelled (natively or by anyio) leaves the ticket, which the next run
+records; nothing is shielded, so a stalled audit sink can hold the recorder
+but never a request, and after a failed run the recorder waits 30 seconds
+before trying again. One caveat remains in the audit log itself: it writes
+under one lock, so while the recorder's write is stuck in the sink, other
+audit writes wait for it, up to that 10 second limit.
+
+Until the recorder claims it, a retry that arrives after the expiry takes its
+own expired ticket and is refused as expired, and that refusal is the
+question's one record. A retry that arrives while the record is being
+written, or after it, is refused as a separate call, a second record, filed
+under the same `operation_id`: the gate remembers each recorded question for
+600 seconds (the SDK's own state lifetime), at most 500 of them, oldest
+dropped first.
 
 **The prompt is built server side and treated as an injection target.** The
 person reads it, and it carries text the agent chose (arguments) and text
 anyone who can name a device chose (a resolved SSID or network name). Fixed
 server lines name the tool and its tier. Every caller- or controller-sourced
 value is quoted as JSON (so it cannot close its own quotes or start a line),
-every character that is not printable is shown as a JSON escape (`\t`,
-`\u200b`, a surrogate pair past U+FFFF), and it is put on lines beginning
+every character that would not render as itself is shown as a JSON escape
+(`\t`, `\u200b`, a surrogate pair past U+FFFF): anything `str.isprintable`
+rejects, every format character (category Cf), the variation selectors, and
+the printable blanks (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0 and
+the braille blank U+2800). It is put on lines beginning
 `data | `. It is not neutralised as ADR 0013 neutralises tool output:
 replacing or cutting characters would make different values look alike (a
 tab and a space, a zero-width space and U+FFFD), and the person must see
@@ -131,12 +145,18 @@ The prompt says, in server text, that `data |` lines are data and cannot
 approve anything.
 
 Secrets are masked for the prompt by their own walk, not by the response
-redaction, which replaces the whole value under a sensitive key. Under a
-sensitive key every string or number leaf is masked, except a leaf whose own
-key names a reference (`_id`, `*_id`, `*_ids`) and is not itself sensitive;
-lists keep their length and dicts their keys. So a private pre-shared key
-change shows how many keys there are and which network each puts a client
-on, and never the password. The audit and response redaction is unchanged.
+redaction, which replaces the whole value under a sensitive key with one
+marker. The prompt does the same, with two exceptions: a list under a
+sensitive key keeps its length (one marker per entry), and a known reference
+at its expected path stays visible. There is one such path today:
+`networkconf_id` inside each `private_preshared_keys` entry, the network a
+client using that key lands on. An entry with any key other than `password`
+and `networkconf_id` is masked whole, since an unknown key may be the secret,
+and a `networkconf_id` that is not a string is masked. Everything else under
+a sensitive key is masked, booleans included, and no key under it is shown.
+So a private pre-shared key change shows how many keys there are and which
+network each grants, and never a password. A new path is added only with a
+reason of the same kind. The audit and response redaction is unchanged.
 
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).
@@ -145,9 +165,10 @@ more than 32 values in one block (the widest high or critical tool,
 `create_firewall_rule`, has 19 parameters, and a test pins the cap at or above
 the widest), a label over 96 characters, or a prompt over 24,000 characters.
 A value the prompt cannot render at all (an integer past Python's 4300 digit
-limit, nesting deep enough to exhaust the stack) is refused the same way and
-recorded with a note in place of the arguments. The one exception is `restore_config`'s `backup_json`, a whole
-backup: the prompt gives its size and a SHA-256 prefix on a server line and
+limit, nesting deep enough to exhaust the stack) is refused the same way. Its
+record keeps the arguments up to 256 levels of nesting, about what the
+transport delivers, and a note in their place beyond that. The one exception
+is `restore_config`'s `backup_json`, a whole backup: the prompt gives its size and a SHA-256 prefix on a server line and
 shows, whole, the plan the preview built from it, which is exactly what runs
 on approval. The controller line names the controller the call resolves to,
 through the registry the tool uses; when the agent named it by the `default`
@@ -287,11 +308,15 @@ calls refused with the ordinary schema error and no question, an unknown tool
 name given the ordinary unknown tool error, and an abandoned question recorded
 once (by timer, by the next call, or by its own late retry) under the
 preview's `operation_id`, a later retry filed under the same operation, a
-cancelled drain that still records every question, one timer however many
-questions wait, a ticket that holds no copy of a large backup, values shown
-losslessly (a tab and a space, a zero-width space and U+FFFD, all distinct),
-secrets masked while the keys' networks stay visible, and a value too deep or
-too long to render refused with one record. Both eras run end to end.
+recorder cancelled natively mid-batch that loses no record, an audit sink that
+never returns blocking no tool call, a late retry in the recording window
+giving one record, one timer however many questions wait, a ticket that holds
+no copy of a large backup, values shown losslessly (a tab and a space, a
+zero-width space and U+FFFD, the Hangul fillers and the variation selectors,
+all distinct), every shape of secret a reviewer tried masked while the keys'
+networks stay visible, a value too deep or too long to render refused with
+one record, and a depth 100 change keeping its arguments on record. Both
+eras run end to end.
 
 Not verified by anyone yet: Claude Code with a person present (whether it
 shows the form and returns `accept` with `approve: true`), Claude Desktop, any

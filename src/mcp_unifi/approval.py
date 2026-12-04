@@ -109,6 +109,7 @@ import logging
 import re
 import secrets
 import time
+import unicodedata
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -255,13 +256,30 @@ def _escape(ch: str) -> str:
     return f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}"
 
 
+#: Characters ``str.isprintable`` passes that still render as nothing: the
+#: Hangul fillers and the braille blank. Format characters (category Cf) and
+#: variation selectors are caught by category and range in :func:`_visible`.
+_BLANK_LOOKING: Final = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+
+
+def _visible(ch: str) -> bool:
+    """Whether ``ch`` renders as itself, so it can be shown unescaped."""
+    if not ch.isprintable() or ch in _BLANK_LOOKING:
+        return False
+    code = ord(ch)
+    if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+        return False
+    return unicodedata.category(ch) != "Cf"
+
+
 def _printable(text: str) -> str:
-    """Escape anything that is not printable, so nothing renders invisibly.
+    """Escape anything that would not render as itself, so nothing hides.
 
     The escapes are JSON's own, so the shown text still parses back to the
-    exact value: a tab, a zero-width space and U+FFFD each look different.
+    exact value: a tab, a zero-width space, a Hangul filler and U+FFFD each
+    look different.
     """
-    return "".join(ch if ch.isprintable() else _escape(ch) for ch in text)
+    return "".join(ch if _visible(ch) else _escape(ch) for ch in text)
 
 
 def quote_value(value: Any) -> str:
@@ -276,44 +294,65 @@ def quote_value(value: Any) -> str:
     return _printable(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str))
 
 
-def _id_like(key: str) -> bool:
-    """A key that names a reference, not a secret: ``_id``, ``*_id``, ``*_ids``."""
+#: The only places a value under a sensitive key is shown unmasked: for a
+#: sensitive key whose value is a list of entries, the entry fields named here
+#: hold references, not secrets, and the person needs them to judge the change.
+#: ``private_preshared_keys``: each entry's ``networkconf_id`` is the network a
+#: client using that key lands on. Add a path only with that kind of reason.
+REFERENCES_UNDER_SECRET: Final[Mapping[str, frozenset[str]]] = {
+    "private_preshared_keys": frozenset({"networkconf_id"}),
+}
+
+#: Every field a ``private_preshared_keys`` entry may hold. An entry with any
+#: other key is masked whole: an unknown key may itself be the secret.
+_KNOWN_ENTRY_FIELDS: Final[Mapping[str, frozenset[str]]] = {
+    "private_preshared_keys": frozenset({"password", "networkconf_id"}),
+}
+
+
+def _masked(key: str, value: Any) -> Any:
+    """The value of sensitive key ``key``: masked, keeping only known references.
+
+    A list keeps its length (how many keys, not what they are). Every other
+    leaf is masked, booleans included, and dict keys are never shown, except
+    the entry fields of :data:`REFERENCES_UNDER_SECRET` at their exact path.
+    """
     lowered = key.lower()
-    return (lowered == "_id" or lowered.endswith(("_id", "_ids"))) and not is_sensitive(key)
+    shown = REFERENCES_UNDER_SECRET.get(lowered)
+    if isinstance(value, list | tuple):
+        if shown is not None:
+            return [_masked_entry(entry, shown, _KNOWN_ENTRY_FIELDS[lowered]) for entry in value]
+        return [REDACTED_OUTPUT for _ in value]
+    return REDACTED_OUTPUT
 
 
-def _plain_reference(item: Any) -> bool:
-    """A string or number id, or a flat list of them."""
-    if isinstance(item, list | tuple):
-        return all(_plain_reference(i) and not isinstance(i, list | tuple) for i in item)
-    return isinstance(item, str | int) and not isinstance(item, bool)
+def _masked_entry(entry: Any, shown: frozenset[str], known: frozenset[str]) -> Any:
+    if not isinstance(entry, Mapping) or not all(str(k) in known for k in entry):
+        return REDACTED_OUTPUT
+    return {
+        str(k): v if str(k) in shown and isinstance(v, str) else REDACTED_OUTPUT
+        for k, v in entry.items()
+    }
 
 
-def prompt_redact(value: Any, *, secret: bool = False) -> Any:
+def prompt_redact(value: Any) -> Any:
     """Mask the secrets in ``value`` and keep everything else a person must see.
 
     :func:`~mcp_unifi.redaction.redact` replaces the whole value under a
-    sensitive key, which is right for responses and the audit log but hides
-    the shape of a change from the person approving it: which VLAN a private
-    pre-shared key puts a client on, or how many keys there are. Here a
-    sensitive key masks only the leaves beneath it. Inside that subtree every
-    string or number is masked unless its own key names a reference
-    (``networkconf_id``) and is not itself sensitive; lists keep their length
-    and dicts their keys. Booleans and nulls are shown: they hold no secret.
+    sensitive key with one marker, which is right for responses and the audit
+    log. Here the value under a sensitive key is masked by :func:`_masked`:
+    the same, except that a list keeps its length and the known reference
+    fields of :data:`REFERENCES_UNDER_SECRET` stay visible, so a private
+    pre-shared key change shows how many keys there are and which network
+    each grants. Everything outside a sensitive key is shown as sent.
     """
     if isinstance(value, Mapping):
-        out: dict[str, Any] = {}
-        for key, item in value.items():
-            name = str(key)
-            if secret and _id_like(name) and _plain_reference(item):
-                out[name] = item
-            else:
-                out[name] = prompt_redact(item, secret=secret or is_sensitive(name))
-        return out
+        return {
+            str(key): _masked(str(key), item) if is_sensitive(str(key)) else prompt_redact(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list | tuple):
-        return [prompt_redact(item, secret=secret) for item in value]
-    if secret and isinstance(value, str | int | float) and not isinstance(value, bool):
-        return REDACTED_OUTPUT
+        return [prompt_redact(item) for item in value]
     return value
 
 
@@ -494,14 +533,17 @@ class ApprovalTickets:
     that arrives after one is refused. The clock is ``time.time`` so it agrees
     with the preview registry's expiry.
 
-    A ticket that expires unanswered is not dropped silently: it moves to an
-    abandoned list that :meth:`drain_abandoned` hands to the gate, which
-    records each one as a refusal. A retry that arrives late but before that
-    gets its own expired ticket back from :meth:`take` instead, and its
-    refusal is the one record. A retry that arrives after the drain finds the
-    drained question's ``operation_id`` with :meth:`recorded_operation`, kept
-    for :data:`RECORDED_RETENTION_SECONDS` and at most :data:`MAX_TICKETS_TOTAL`
-    entries, so its refusal is filed under the same operation.
+    A ticket that expires unanswered stays in the store until its abandonment
+    record is written: the gate's recorder claims it (:meth:`claim_due`),
+    writes the record, and only then removes it (:meth:`finish`). A write that
+    fails, times out or is cancelled leaves the ticket for the next run, so no
+    question goes unrecorded. Until it is claimed, a late retry still finds
+    its expired ticket with :meth:`take`, and that retry's refusal is the one
+    record. A retry that arrives while the record is being written, or after,
+    finds the question's ``operation_id`` with :meth:`recorded_operation`
+    (kept for :data:`RECORDED_RETENTION_SECONDS`, at most
+    :data:`MAX_TICKETS_TOTAL` entries, oldest dropped first), so its refusal is
+    filed under the same operation.
     """
 
     def __init__(
@@ -512,16 +554,15 @@ class ApprovalTickets:
         max_total: int = MAX_TICKETS_TOTAL,
     ) -> None:
         self._tickets: dict[str, ApprovalTicket] = {}
-        self._abandoned: list[tuple[str, ApprovalTicket]] = []
+        #: Nonces whose abandonment record is being written right now.
+        self._recording: set[str] = set()
         #: nonce -> (forget at, operation_id) for questions already recorded.
         self._recorded: dict[str, tuple[float, str | None]] = {}
         self._ttl = ttl_seconds
         self._max_per_client = max_per_client
         self._max_total = max_total
 
-    def _sweep(self) -> None:
-        for nonce in [n for n, t in self._tickets.items() if t.expired()]:
-            self._abandoned.append((nonce, self._tickets.pop(nonce)))
+    def _forget_old(self) -> None:
         now = time.time()
         for nonce in [n for n, (at, _) in self._recorded.items() if at <= now]:
             del self._recorded[nonce]
@@ -535,8 +576,13 @@ class ApprovalTickets:
         tool: str = "",
         arguments: Mapping[str, Any] | None = None,
     ) -> tuple[str, ApprovalTicket]:
-        """Store a ticket and return its fresh nonce."""
-        self._sweep()
+        """Store a ticket and return its fresh nonce.
+
+        Tickets awaiting their abandonment record still count against the
+        caps: if records cannot be written, new questions are refused rather
+        than the store growing without bound.
+        """
+        self._forget_old()
         held = sum(1 for t in self._tickets.values() if t.client_id == client_id)
         if held >= self._max_per_client or len(self._tickets) >= self._max_total:
             raise ApprovalTicketsFullError(
@@ -561,52 +607,64 @@ class ApprovalTickets:
         return nonce, ticket
 
     def take(self, nonce: str) -> ApprovalTicket | None:
-        """Remove and return the ticket for ``nonce``, expired or not; ``None`` if unknown.
+        """Remove and return the ticket for ``nonce``, expired or not.
 
-        The caller checks :meth:`ApprovalTicket.expired`. Taking it before the
-        sweep means a late retry, not the sweep, records that question.
+        ``None`` if unknown, or if its abandonment record is being written
+        (:meth:`recorded_operation` then answers for it). The caller checks
+        :meth:`ApprovalTicket.expired`.
         """
+        if nonce in self._recording:
+            return None
+        return self._tickets.pop(nonce, None)
+
+    def claim_due(self) -> tuple[str, ApprovalTicket] | None:
+        """One expired, unclaimed ticket for the recorder, marked as being written."""
+        for nonce, ticket in self._tickets.items():
+            if nonce not in self._recording and ticket.expired():
+                self._recording.add(nonce)
+                return nonce, ticket
+        return None
+
+    def finish(self, nonce: str, *, recorded: bool) -> None:
+        """End a claim: remove the ticket once recorded, or leave it for the next run."""
+        self._recording.discard(nonce)
+        if not recorded:
+            return
         ticket = self._tickets.pop(nonce, None)
-        self._sweep()
-        return ticket
-
-    def drain_abandoned(self) -> list[ApprovalTicket]:
-        """Every ticket that expired unanswered since the last drain, once.
-
-        Each drained nonce is remembered with its ``operation_id`` for
-        :data:`RECORDED_RETENTION_SECONDS` (:meth:`recorded_operation`), oldest
-        dropped past :data:`MAX_TICKETS_TOTAL`.
-        """
-        self._sweep()
-        abandoned, self._abandoned = self._abandoned, []
+        if ticket is None:
+            return
+        self._forget_old()
         forget_at = time.time() + max(self._ttl, RECORDED_RETENTION_SECONDS)
-        for nonce, ticket in abandoned:
-            self._recorded[nonce] = (forget_at, ticket.operation_id)
+        self._recorded[nonce] = (forget_at, ticket.operation_id)
         while len(self._recorded) > self._max_total:
             del self._recorded[next(iter(self._recorded))]
-        return [ticket for _, ticket in abandoned]
 
     def recorded_operation(self, nonce: str) -> tuple[bool, str | None]:
-        """``(known, operation_id)`` for a question already recorded as abandoned."""
-        self._sweep()
+        """``(known, operation_id)`` for a question recorded, or being recorded, as abandoned."""
+        self._forget_old()
+        if nonce in self._recording:
+            ticket = self._tickets.get(nonce)
+            return True, ticket.operation_id if ticket is not None else None
         entry = self._recorded.get(nonce)
         return (False, None) if entry is None else (True, entry[1])
 
     def next_expiry(self) -> float | None:
-        """When the next outstanding question expires, or ``None`` if none is waiting."""
-        return min((t.expires_at for t in self._tickets.values()), default=None)
+        """When the next unclaimed question expires (possibly already), or ``None``."""
+        return min(
+            (t.expires_at for n, t in self._tickets.items() if n not in self._recording),
+            default=None,
+        )
 
     @property
     def ttl_seconds(self) -> float:
         return self._ttl
 
     def __len__(self) -> int:
-        self._sweep()
         return len(self._tickets)
 
 
 #: Deepest nesting a refusal record keeps the arguments for.
-MAX_RECORD_DEPTH: Final = 64
+MAX_RECORD_DEPTH: Final = 256
 
 
 def _depth(value: Any) -> int:
@@ -866,21 +924,21 @@ class ApprovalMiddleware(Middleware):
         self._registry = registry
         self._timeout = elicit_timeout
         self.tickets = ApprovalTickets(ttl_seconds)
-        self._sweeps: set[asyncio.Task[None]] = set()
+        self._recorder: asyncio.Future[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._timer_loop: asyncio.AbstractEventLoop | None = None
+        self._retry_after = 0.0
+        self._record_timeout = RECORD_TIMEOUT_SECONDS
 
     async def on_call_tool(
         self,
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, Any],
     ) -> Any:
-        try:
-            return await self._gate(context, call_next)
-        finally:
-            # After the call, not before: a late retry takes its own expired
-            # ticket first, so its refusal is that question's one record.
-            await self.record_abandoned()
+        # A nudge, never a wait: abandoned questions are recorded by the
+        # gate's own recorder task, off every request's path.
+        self._schedule_sweep()
+        return await self._gate(context, call_next)
 
     async def _gate(
         self,
@@ -1124,29 +1182,30 @@ class ApprovalMiddleware(Middleware):
     # -- abandoned 2026-07-28 questions ----------------------------------------
 
     def _schedule_sweep(self) -> None:
-        """Keep one timer armed for the next outstanding question's expiry.
+        """Keep one timer armed for when the recorder next has work. Never awaits.
 
-        A question nobody ever answers is still recorded with no later call
-        to notice it. There is at most one timer, re-armed for an earlier
-        expiry and after each sweep, so the timer count stays at one however
-        many questions wait. A timer whose loop has closed is replaced, and a
-        call through the gate also drains after it finishes, which covers a
-        loop with no timer at all.
+        Called when a question is asked and at the start of every call
+        through the gate, as a nudge. There is at most one timer: it is
+        re-armed only for an earlier time, a timer left on another (or a
+        closed) event loop is replaced, and after a failed run the next one
+        waits :data:`RECORD_RETRY_SECONDS`, so a broken audit sink is not
+        retried on every call.
         """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        due = self.tickets.next_expiry()
         timer = self._timer
         if timer is not None and (timer.cancelled() or self._timer_loop is not loop):
             timer.cancel()
             timer = self._timer = None
+        due = self.tickets.next_expiry()
         if due is None:
             if timer is not None:
                 timer.cancel()
                 self._timer = None
             return
+        due = max(due, self._retry_after)
         if timer is not None and timer.when() <= loop.time() + (due - time.time()) + 1.0:
             return
         if timer is not None:
@@ -1156,36 +1215,64 @@ class ApprovalMiddleware(Middleware):
         self._timer_loop = loop
 
     def _start_sweep(self) -> None:
+        """Timer callback: start the recorder task unless it is already running."""
         self._timer = None
-        task = asyncio.ensure_future(self._sweep_and_rearm())
-        self._sweeps.add(task)
-        task.add_done_callback(self._sweeps.discard)
+        recorder = self._recorder
+        if recorder is not None and not recorder.done():
+            return
+        self._recorder = asyncio.ensure_future(self._run_recorder())
 
-    async def _sweep_and_rearm(self) -> None:
-        await self.record_abandoned()
+    async def _run_recorder(self) -> None:
+        """The recorder task: record what is due, then re-arm the timer."""
+        try:
+            recorded = await self.record_abandoned()
+        except Exception:
+            logger.exception("the recorder of abandoned approval questions failed")
+            recorded = False
+        if not recorded:
+            self._retry_after = time.time() + RECORD_RETRY_SECONDS
         self._schedule_sweep()
 
-    async def record_abandoned(self) -> None:
-        """Record each question that expired unanswered: once, as a refusal.
+    async def record_abandoned(self) -> bool:
+        """Record each question that expired unanswered, once, as a refusal.
 
-        A queued preview it covered is dropped, and the record is filed under
-        the question's ``operation_id`` (the preview's, for a preview tool).
-        Shielded from cancellation: the batch has already left the ticket
-        store, so a cancel part way through would lose the rest.
+        Runs on the recorder task, never inside a tool call. Each ticket is
+        claimed, its queued preview dropped, its record written with a time
+        limit (:data:`RECORD_TIMEOUT_SECONDS`), and only then removed. A write
+        that fails, times out or is cancelled leaves the ticket in the store,
+        so the next run records it; nothing is shielded. Returns whether
+        every due question was recorded.
         """
-        with anyio.CancelScope(shield=True):
-            for ticket in self.tickets.drain_abandoned():
+        while (claimed := self.tickets.claim_due()) is not None:
+            nonce, ticket = claimed
+            written = False
+            try:
                 if ticket.pending_token is not None:
                     get_pending_actions().pop(ticket.pending_token)
-                await self._record(
-                    ticket.tool,
-                    "nobody answered the approval question within "
-                    f"{int(self.tickets.ttl_seconds)} seconds (closed, abandoned, or never "
-                    "retried by the client)",
-                    dict(ticket.arguments),
-                    client_id=ticket.client_id,
-                    operation_id=ticket.operation_id,
+                with anyio.move_on_after(self._record_timeout):
+                    await self._record(
+                        ticket.tool,
+                        "nobody answered the approval question within "
+                        f"{int(self.tickets.ttl_seconds)} seconds (closed, abandoned, or never "
+                        "retried by the client)",
+                        dict(ticket.arguments),
+                        client_id=ticket.client_id,
+                        operation_id=ticket.operation_id,
+                        strict=True,
+                    )
+                    written = True
+            except Exception:
+                written = False
+            finally:
+                self.tickets.finish(nonce, recorded=written)
+            if not written:
+                logger.error(
+                    "an abandoned approval question could not be recorded; it stays "
+                    "queued and the recorder tries again",
+                    extra={"tool": ticket.tool, "operation_id": ticket.operation_id},
                 )
+                return False
+        return True
 
     # -- preview tools ---------------------------------------------------------
 
@@ -1277,8 +1364,13 @@ class ApprovalMiddleware(Middleware):
         *,
         client_id: str | None,
         operation_id: str | None,
+        strict: bool = False,
     ) -> None:
-        """Record one refusal (``denied_by="approval"``): a span and an audit record."""
+        """Record one refusal (``denied_by="approval"``): a span and an audit record.
+
+        ``strict`` re-raises a failed write, for the recorder, which must know
+        whether the record landed. A tool call's refusal never raises.
+        """
         message = self._message(tool_name, reason)
         controller = str(arguments.get("controller", "default"))
         logger.warning(
@@ -1305,8 +1397,11 @@ class ApprovalMiddleware(Middleware):
                 client_id=client_id,
                 denied_by=DENIED_BY_APPROVAL,
                 operation_id=operation_id,
+                raise_errors=strict,
             )
-        except Exception:  # pragma: no cover - defensive only
+        except Exception:
+            if strict:
+                raise
             logger.exception(
                 "failed to record a refused tool call in the audit log",
                 extra={"tool": tool_name, "denied_by": DENIED_BY_APPROVAL},
@@ -1315,6 +1410,13 @@ class ApprovalMiddleware(Middleware):
 
 #: How long after a question's expiry its abandonment is recorded.
 _SWEEP_SLACK_SECONDS: Final = 0.05
+
+#: Longest one abandonment record may take to write before the recorder
+#: gives up on it for this run (the ticket stays and is tried again).
+RECORD_TIMEOUT_SECONDS: Final = 10.0
+
+#: How long the recorder waits after a failed run before trying again.
+RECORD_RETRY_SECONDS: Final = 30.0
 
 
 def _prompt_or_refuse(**kwargs: Any) -> str:
@@ -1400,6 +1502,9 @@ __all__ = [
     "MAX_RECORD_DEPTH",
     "MAX_TICKET_SNAPSHOT_CHARS",
     "RECORDED_RETENTION_SECONDS",
+    "RECORD_RETRY_SECONDS",
+    "RECORD_TIMEOUT_SECONDS",
+    "REFERENCES_UNDER_SECRET",
     "REQUESTED_SCHEMA",
     "SHOWN_BY_DIGEST",
     "ApprovalMiddleware",
