@@ -257,9 +257,13 @@ def _escape(ch: str) -> str:
 
 
 #: Characters ``str.isprintable`` passes that still render as nothing: the
-#: Hangul fillers and the braille blank. Format characters (category Cf) and
-#: variation selectors are caught by category and range in :func:`_visible`.
-_BLANK_LOOKING: Final = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+#: Hangul fillers, the braille blank, the combining grapheme joiner, the two
+#: Khmer inherent vowels and the Mongolian free variation selectors. Format
+#: characters (category Cf) and the variation selectors are caught by
+#: category and range in :func:`_visible`.
+_BLANK_LOOKING: Final = frozenset(
+    "\u115f\u1160\u3164\uffa0\u2800\u034f\u17b4\u17b5\u180b\u180c\u180d\u180f"
+)
 
 
 def _visible(ch: str) -> bool:
@@ -928,7 +932,6 @@ class ApprovalMiddleware(Middleware):
         self._timer: asyncio.TimerHandle | None = None
         self._timer_loop: asyncio.AbstractEventLoop | None = None
         self._retry_after = 0.0
-        self._record_timeout = RECORD_TIMEOUT_SECONDS
 
     async def on_call_tool(
         self,
@@ -1237,11 +1240,15 @@ class ApprovalMiddleware(Middleware):
         """Record each question that expired unanswered, once, as a refusal.
 
         Runs on the recorder task, never inside a tool call. Each ticket is
-        claimed, its queued preview dropped, its record written with a time
-        limit (:data:`RECORD_TIMEOUT_SECONDS`), and only then removed. A write
-        that fails, times out or is cancelled leaves the ticket in the store,
-        so the next run records it; nothing is shielded. Returns whether
-        every due question was recorded.
+        claimed, its queued preview dropped, its record written, and only then
+        removed. A write that fails, or a recorder cancelled mid-write, leaves
+        the ticket in the store, so the next run records it; nothing is
+        shielded. The write has no time limit of its own: the file sink writes
+        in a thread no cancel can stop, so giving up on the wait would release
+        the audit lock while the record is still landing, out of chain order,
+        and the ticket would be recorded twice. The recorder is on no
+        request's path, so waiting costs no tool call more than a stuck sink
+        already does. Returns whether every due question was recorded.
         """
         while (claimed := self.tickets.claim_due()) is not None:
             nonce, ticket = claimed
@@ -1249,18 +1256,17 @@ class ApprovalMiddleware(Middleware):
             try:
                 if ticket.pending_token is not None:
                     get_pending_actions().pop(ticket.pending_token)
-                with anyio.move_on_after(self._record_timeout):
-                    await self._record(
-                        ticket.tool,
-                        "nobody answered the approval question within "
-                        f"{int(self.tickets.ttl_seconds)} seconds (closed, abandoned, or never "
-                        "retried by the client)",
-                        dict(ticket.arguments),
-                        client_id=ticket.client_id,
-                        operation_id=ticket.operation_id,
-                        strict=True,
-                    )
-                    written = True
+                await self._record(
+                    ticket.tool,
+                    "nobody answered the approval question within "
+                    f"{int(self.tickets.ttl_seconds)} seconds (closed, abandoned, or never "
+                    "retried by the client)",
+                    dict(ticket.arguments),
+                    client_id=ticket.client_id,
+                    operation_id=ticket.operation_id,
+                    strict=True,
+                )
+                written = True
             except Exception:
                 written = False
             finally:
@@ -1411,10 +1417,6 @@ class ApprovalMiddleware(Middleware):
 #: How long after a question's expiry its abandonment is recorded.
 _SWEEP_SLACK_SECONDS: Final = 0.05
 
-#: Longest one abandonment record may take to write before the recorder
-#: gives up on it for this run (the ticket stays and is tried again).
-RECORD_TIMEOUT_SECONDS: Final = 10.0
-
 #: How long the recorder waits after a failed run before trying again.
 RECORD_RETRY_SECONDS: Final = 30.0
 
@@ -1503,7 +1505,6 @@ __all__ = [
     "MAX_TICKET_SNAPSHOT_CHARS",
     "RECORDED_RETENTION_SECONDS",
     "RECORD_RETRY_SECONDS",
-    "RECORD_TIMEOUT_SECONDS",
     "REFERENCES_UNDER_SECRET",
     "REQUESTED_SCHEMA",
     "SHOWN_BY_DIGEST",

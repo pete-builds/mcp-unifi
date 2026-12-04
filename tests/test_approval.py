@@ -37,7 +37,7 @@ from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.tools import FunctionTool
 from mcp import types as mt
 
-from mcp_unifi import approval
+from mcp_unifi import approval, audit, audit_chain
 from mcp_unifi.approval import (
     APPROVAL_KEY,
     DATA_LINE_PREFIX,
@@ -836,6 +836,13 @@ LOOK_ALIKES = {
     "soft-hyphen": ("a\u00adb", "ab"),
     "word-joiner": ("a\u2060b", "ab"),
     "arabic-letter-mark": ("a\u061cb", "ab"),
+    "combining-grapheme-joiner": ("a\u034fb", "ab"),
+    "khmer-inherent-aq": ("a\u17b4b", "ab"),
+    "khmer-inherent-aa": ("a\u17b5b", "ab"),
+    "mongolian-fvs1": ("a\u180bb", "ab"),
+    "mongolian-fvs2": ("a\u180cb", "ab"),
+    "mongolian-fvs3": ("a\u180db", "ab"),
+    "mongolian-fvs4": ("a\u180fb", "ab"),
 }
 
 
@@ -1846,32 +1853,27 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_a_sink_that_never_returns_blocks_no_tool_call(
-    stub_state: StubState, tmp_path: Path
-) -> None:
-    """The recorder waits on the sink; tool calls, reads included, do not."""
-    path = tmp_path / "hung.jsonl"
+async def test_a_stuck_write_is_waited_for_and_lands_once(tmp_path: Path) -> None:
+    """The recorder waits on a slow sink, keeps the ticket meanwhile, and writes once.
+
+    That a stuck sink holds no tool call on the recorder is
+    ``test_no_tool_call_waits_for_the_recorder``; the audit log's own lock
+    still makes every audit write wait for a stuck sink, as it always has.
+    """
+    path = tmp_path / "stuck.jsonl"
     sink = _GatedSink(path)
     set_audit_log(AuditLog(sink=sink))
-    server = _server(stub_state)
-    gate = _gate(server)
-    gate.tickets = ApprovalTickets(0.1)
-    gate._record_timeout = 0.3
-    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
-        await _first_leg(client, "create_vlan", CREATE_VLAN)
-        await asyncio.sleep(0.2)  # abandoned; the recorder is now stuck in the sink
-        started = time.monotonic()
-        for _ in range(3):
-            await asyncio.wait_for(client.call_tool("list_networks", {}), 5)
-        await asyncio.wait_for(_first_leg(client, "create_vlan", {**CREATE_VLAN, "vlan_id": 78}), 5)
-        assert time.monotonic() - started < 3
-        assert sink.blocked >= 1
-        await asyncio.sleep(0.4)  # the stuck write timed out: the ticket stayed
-        assert len(gate.tickets) == 2
-        assert gate._retry_after > time.time()
-        if gate._timer is not None:
-            gate._timer.cancel()
-    assert _approval_records(path) == []
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    run = asyncio.ensure_future(gate.record_abandoned())
+    await asyncio.sleep(0.5)
+    assert not run.done() and sink.blocked == 1
+    assert len(gate.tickets) == 1
+    sink.release.set()
+    assert await asyncio.wait_for(run, 5) is True
+    assert len(_approval_records(path)) == 1
+    assert len(gate.tickets) == 0
 
 
 @pytest.mark.asyncio
@@ -1917,6 +1919,46 @@ async def test_a_failed_write_keeps_the_ticket_for_the_next_run(tmp_path: Path) 
     assert await gate.record_abandoned() is True
     assert len(_approval_records(path)) == 2
     assert len(gate.tickets) == 0
+
+
+class _SlowFileSink(FileSink):
+    """The real file sink, whose thread is slow to append an abandonment record."""
+
+    def _append(self, line: str) -> None:
+        if "nobody answered" in line:
+            time.sleep(0.5)
+        super()._append(line)
+
+
+@pytest.mark.asyncio
+async def test_a_slow_threaded_write_lands_once_and_in_chain_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file sink writes in a thread that no cancel can stop. The recorder waits for it.
+
+    Abandoning the wait would release the audit lock while the thread still
+    writes: the record lands anyway, after a later record (the chain reads
+    as reordered), and the ticket that looked unwritten is recorded again.
+    """
+    monkeypatch.setattr(approval, "RECORD_RETRY_SECONDS", 0.3)
+    path = tmp_path / "slow.jsonl"
+    set_audit_log(AuditLog(sink=_SlowFileSink(path)))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    gate._record_timeout = 0.2  # a time limit, if the recorder still had one
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    gate._schedule_sweep()
+    await asyncio.sleep(0.3)
+    await audit.get_audit_log().emit(
+        controller="default", tool="list_clients", args={}, result=None, success=True, latency_ms=0
+    )
+    await asyncio.sleep(1.5)
+    assert len(_approval_records(path)) == 1
+    assert len(gate.tickets) == 0
+    report = audit_chain.verify_lines(audit_chain.read_lines([path]))
+    assert report.ok, report
+    if gate._timer is not None:
+        gate._timer.cancel()
 
 
 def test_a_late_retry_in_the_recording_window_is_the_one_record() -> None:

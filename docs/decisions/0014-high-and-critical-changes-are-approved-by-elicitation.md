@@ -110,14 +110,18 @@ The records are written by one recorder task the gate owns, started by a
 single timer armed for the next expiry, never inside a tool call: a call
 through the gate only re-arms the timer, it never waits for the recorder. A
 ticket leaves the store only after its record is written. The recorder claims
-one expired ticket, drops its queued action, writes the record with a 10
-second limit, and then removes the ticket. A write that fails, times out or
-is cancelled (natively or by anyio) leaves the ticket, which the next run
-records; nothing is shielded, so a stalled audit sink can hold the recorder
-but never a request, and after a failed run the recorder waits 30 seconds
-before trying again. One caveat remains in the audit log itself: it writes
-under one lock, so while the recorder's write is stuck in the sink, other
-audit writes wait for it, up to that 10 second limit.
+one expired ticket, drops its queued action, writes the record, and then
+removes the ticket. A write that fails, or a recorder cancelled mid-write
+(natively or by anyio), leaves the ticket, which the next run records; nothing
+is shielded, and after a failed run the recorder waits 30 seconds before
+trying again. The write has no time limit of its own. The file sink writes in
+a thread that no cancel can stop, so a recorder that gave up waiting would
+release the audit lock while its record was still landing: the record would
+arrive after a later one, which the chain verifier reports as reordered, and
+the ticket, looking unwritten, would be recorded again. The recorder is on no
+request's path, so it waits. A stalled audit sink then holds the audit lock
+exactly as it does for any other record: while it is stuck, every audit
+write, the recorder's included, waits for it.
 
 Until the recorder claims it, a retry that arrives after the expiry takes its
 own expired ticket and is refused as expired, and that refusal is the
@@ -135,8 +139,10 @@ value is quoted as JSON (so it cannot close its own quotes or start a line),
 every character that would not render as itself is shown as a JSON escape
 (`\t`, `\u200b`, a surrogate pair past U+FFFF): anything `str.isprintable`
 rejects, every format character (category Cf), the variation selectors, and
-the printable blanks (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0 and
-the braille blank U+2800). It is put on lines beginning
+the printable blanks (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, the
+braille blank U+2800, the combining grapheme joiner U+034F, the Khmer
+inherent vowels U+17B4 and U+17B5, and the Mongolian free variation selectors
+U+180B to U+180D and U+180F). It is put on lines beginning
 `data | `. It is not neutralised as ADR 0013 neutralises tool output:
 replacing or cutting characters would make different values look alike (a
 tab and a space, a zero-width space and U+FFFD), and the person must see
