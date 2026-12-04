@@ -66,7 +66,7 @@ The declaration is a required argument next to `mutates`:
 
 Leave it out, or misspell it, and the server refuses to start. CI checks every registered tool against its other classifications: a read is `low` or `medium`, a write is at least `medium`, a tool annotated destructive is at least `high`, and `confirm_destructive_action` is never below any action it can execute. Every tool's page in the [tool reference](/mcp-unifi/tools/) shows its tier, and the reference index lists them all.
 
-Today the tier is a label: no call is refused or prompted because of it. It is the input for the approval and per-client policy features on the roadmap. The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
+Nothing is refused because of the tier unless you opt in: a [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) can cap each client at a maximum tier (`MCP_UNIFI_POLICY_FILE`, ADR 0015). Approval prompts for the riskiest tiers are on the roadmap. The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
 
 ## Secret handling
 
@@ -146,7 +146,7 @@ docker buildx imagetools inspect \
 
 ## What's intentionally not in scope
 
-- **No per-tool RBAC.** Per-**module** scoping is supported (`client_id:token:module1|module2` in `MCP_UNIFI_AUTH_TOKENS`; see the [Authentication guide](/mcp-unifi/guides/auth/)) so a client can be restricted to Network, Protect, or Access. Finer per-tool scopes are a v1.x decision.
+- **No roles.** Per-**module** scoping is supported (`client_id:token:module1|module2` in `MCP_UNIFI_AUTH_TOKENS`), and an opt-in [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) narrows each client to named controllers, a maximum risk tier and tool allow and deny lists. There are no role definitions shared between clients.
 - **No token rotation API.** Rotate by editing `MCP_UNIFI_AUTH_TOKENS` and restarting.
 - **No rate limiting.**
 - **No remote-control of the audit log.** The log is local. Ship it to your SIEM with whatever you already use (Fluent Bit, syslog forwarder, etc).

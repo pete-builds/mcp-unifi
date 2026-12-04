@@ -33,7 +33,7 @@ MCP_UNIFI_AUTH_REQUIRED=true
 
 In the example above, `admin` sees every tool, `n8n-flows` can only see Network and Protect, and `camera-viewer` only sees Protect. On `tools/list` a scoped client only sees the tools it's allowed to call; attempts to call a tool outside the scope return an auth error without leaking which other modules exist.
 
-Note that **module scoping is not action scoping**: a client scoped to `network` can still call every Network tool, including destructive ones like `delete_vlan` or `create_port_forward`. If you need to publish an audit or observability workflow, pair the module scope with a client name that reflects the workflow (`n8n-flows`, `camera-viewer`), and only hand out tokens to processes that will actually restrict themselves to read tools. Per-tool RBAC is a v1.x decision.
+Note that **module scoping is not action scoping**: a client scoped to `network` can still call every Network tool, including destructive ones like `delete_vlan` or `create_port_forward`. If you need to publish an audit or observability workflow, pair the module scope with a client name that reflects the workflow (`n8n-flows`, `camera-viewer`), and only hand out tokens to processes that will actually restrict themselves to read tools. To limit a client to particular tools, controllers or a maximum risk tier, use a [per-client policy file](#per-client-policy-file).
 
 On boot, the server logs the configured client_ids (never the tokens) and starts. Without tokens and with `MCP_UNIFI_AUTH_REQUIRED=true`, the server raises at startup with a clear error.
 
@@ -98,6 +98,46 @@ Not covered by the transport-layer gate:
 - **Stdio transport.** Same reasoning: the parent process (Claude Desktop, `uvx`) owns the security boundary. Stdio ignores `MCP_UNIFI_AUTH_TOKENS` entirely.
 - **Composite tools calling other Network tools.** As of writing, no tool body invokes another registered tool by name (composites go straight to the UniFi backend via `resolve_backend`). If a future tool adds an internal `tools/call` dispatch, the scope check would not fire on that inner call — write it to route through the backend layer instead.
 
+## Per-client policy file
+
+Module scope decides which modules a token reaches. A policy file narrows further, per client: which controllers it may target, the highest [risk tier](/mcp-unifi/guides/security/#risk-tiers) it may call, and which tools. Point `MCP_UNIFI_POLICY_FILE` at it and restart.
+
+```yaml
+# /etc/mcp-unifi/policy.yaml
+default:                  # any client without an entry of its own
+  max_risk: low           # reads of ordinary state only
+clients:                  # keyed by client id (the name before the first ':'), never by token
+  n8n:                    # an automation that blocks and unblocks clients at home
+    controllers: [home]
+    max_risk: high
+    allow: [list_clients, get_client_stats, block_client, unblock_client]
+  claude:                 # an assistant trusted with most things, on every controller
+    max_risk: critical
+    deny: [restore_config, set_wan_ipv6]
+  lab-agent:              # free rein on the lab, nowhere else
+    controllers: [lab]
+```
+
+How it is read:
+
+- **Every field only narrows.** A missing field places no limit on its axis, so `lab-agent` above may call any tool, but only on `lab`. An entry with no fields at all (`ops: {}`) is unrestricted, which is how one client is exempted from a strict `default`.
+- **`max_risk`** is one of `low`, `medium`, `high`, `critical`. A tool above it is refused **even if it is on `allow`**: `allow` never raises the ceiling. `update_firewall_policy` is `high`, so `max_risk: medium` blocks it.
+- **`deny` wins over `allow`.** With `allow` present, only the tools it lists can be called.
+- **`deny` blocks a tool, not every route to the same effect.** `restore_config` can delete networks and WLANs, and composites such as `create_guest_network` create a WLAN, so pair `deny` with `max_risk` (or use `allow`) when what you want to stop is an effect rather than one tool.
+- **`controllers`** is checked against the controller the call actually reaches. A call that omits `controller=` is checked against the default it resolves to (a controller named `default`, then `MCP_UNIFI_DEFAULT_CONTROLLER`, then the only controller), not against the word `default`.
+- **A client with no entry gets `default`. With no `default`, it is refused everything.** On stdio, and on HTTP with auth off, there is no client id, so only `default` applies (and `mcp-unifi-replay` gets it too). With auth on, every `clients` key must be a configured client id or the server will not start, because a typo would otherwise send that client to `default`.
+- `confirm_destructive_action` is `critical`, so a client capped below `critical` can preview a delete but not confirm one.
+
+`tools/list` hides every tool a client's entry refuses, and a call to one is refused with the same message as a scope refusal. Each refusal is written to the audit log with `denied_by: "policy"`, and its `error` starts with the entry and the rule that fired, as `[entry=clients.n8n rule=max_risk]`. Match it at the start of the string: the rest of `error` contains the tool name the caller sent, which can contain anything. The entry is percent-encoded outside letters, digits and `-._~()`, so an ordinary client id reads as written and one holding `]`, a space or `%` cannot end the bracket early (`ops]lab` appears as `clients.ops%5Dlab`).
+
+```bash
+jq -c 'select(.denied_by == "policy")
+  | {ts, client_id, tool, controller}
+    + (.error | capture("^\\[entry=(?<entry>[^\\]]*) rule=(?<rule>[a-z_]+)\\]"))' audit.jsonl
+```
+
+The order is scope, then policy, then read-only mode, and each refusal is recorded once, by the control that made it. The policy is read at startup; edit the file and restart to change it. The design record is [ADR 0015](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0015-per-client-policy-file.md).
+
 ## Audit log
 
 Every tool call records the authenticated `client_id` in the JSONL audit log:
@@ -118,7 +158,7 @@ Every tool call records the authenticated `client_id` in the JSONL audit log:
 
 ## What's still out of scope
 
-- **Per-tool scopes**: scoping is per-module (`network` / `protect` / `access`), not per-tool. A client with `network` scope can call every Network tool, including destructive ones. Finer-grained per-tool scopes are a v1.x decision.
+- **Per-tool rules in the token itself**: a token's scope is per module (`network` / `protect` / `access`). Per-tool, per-controller and per-tier limits live in the [policy file](#per-client-policy-file), not in `MCP_UNIFI_AUTH_TOKENS`.
 - **Token rotation API**: rotate by editing the env var and restarting. No live rotation endpoint.
 - **OAuth flows**: out of scope. The static-token model fits homelab single-admin use; if you need OAuth, front mcp-unifi with an authenticating reverse proxy (Authelia, Caddy + auth_request, etc.) and keep `MCP_UNIFI_AUTH_REQUIRED=false`.
 - **Rate limiting**: not implemented.
