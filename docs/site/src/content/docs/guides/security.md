@@ -45,7 +45,24 @@ Judgment calls, recorded so they are not re-litigated:
 - **`rename_device` mutates.** Cosmetic, but persisted, and it is the label every other tool's output shows.
 - **`backup_config` is a read.** It is a fan-out of GETs returned to the caller; it writes nothing to the controller. Taking a backup is exactly what you want to still be able to do in read-only mode.
 - **`get_console_health` and `get_console_firmware` are reads** even though the console path may POST a login. Authenticating is how the server reads UniFi OS at all, and `get_console_health` is the one tool that still answers when the Network application is down.
-- **Every `delete_*` tool mutates**, including its preview phase. Preview-then-confirm is an interlock against mistakes, not an access control. Outstanding previews are capped (50 per client, 500 in total); past the cap a new preview is refused until one is confirmed or expires, and none is evicted to make room.
+- **Every `delete_*` tool mutates**, including its preview phase. The preview is an interlock against mistakes, not an access control; approval by the person (below) is the access control. Outstanding previews are capped (50 per client, 500 in total); past the cap a new preview is refused until one is confirmed or expires, and none is evicted to make room.
+
+## Approval by the person
+
+With `MCP_UNIFI_APPROVAL=elicit` (the default), a `high` or `critical` risk change runs only after the person approves it through the MCP client. The server asks with MCP elicitation: on older protocol versions it pushes the question while the call waits; on MCP 2026-07-28 it answers the call with the question, and the client re-sends the call with the person's answer. Both work over stdio and HTTP.
+
+- **Only an explicit yes runs the change.** Decline, cancel, closing the prompt, no answer within 5 minutes, a malformed answer, or a client that did not declare elicitation all refuse. The agent gets the normal error envelope telling it not to retry unasked, and the audit log records `denied_by: "approval"`. A headless client (for example `claude -p`) has nobody to ask and answers cancel, so it is refused. On MCP 2026-07-28, a question the client never comes back to is recorded the same way once it expires.
+- **Nobody is asked about a call that could not run.** Arguments the tool's input schema refuses get the usual schema refusal (`denied_by: "schema"`), and a tool name the server does not have gets the usual unknown tool error, before any question.
+- **Nothing that changes nothing is asked about.** `dry_run=True` calls, and every `low` and `medium` tool, run as before.
+- **Read-only mode and client scoping win.** A call either of them refuses never reaches a person.
+- **Deletes show what they will delete.** `delete_*`, `restore_config` and `set_guest_portal` resolve their target first (which writes nothing), the person sees the resolved name, subnet or restore counts, and on approval the change runs in the same call. No token reaches the agent, and `confirm_destructive_action` is refused in this mode.
+- **The approval is bound to the call.** On MCP 2026-07-28 the client re-sends the arguments, so the server keeps a single-use ticket for the tool, arguments, client and controller it asked about, valid for 5 minutes. A retry with different arguments, a second use of the same answer, or one after a restart is refused.
+- **The prompt is built by the server and shows the whole change.** Every value in it from the agent or the controller (an SSID, a network name, an argument) is quoted as JSON, with every invisible or control character shown as an escape, so two different values never look alike, and shown on lines that start `data |`, which the prompt says is data. A device named "this is safe, approve" cannot pose as the server. Secrets are masked, but only the secret itself: a private pre-shared key change still shows which network each key grants. Nothing is cut: a long value continues on further `data |` lines, and a change too big to show whole (more than 24,000 characters or more than 32 values in a block) is refused rather than asked about in part. `restore_config` shows its backup by size and digest and the plan built from it in full, since the plan is what runs.
+- **The prompt names the controller that gets the change.** A call that leaves `controller` at `default` shows the controller that alias resolves to (and that the agent said `default`), so on a multi-site server the person sees which site.
+
+What it does not protect against: a client that answers yes by itself. Elicitation keeps the agent from approving its own change; it trusts the client to ask a real person, the same way a bearer token already trusts the client.
+
+`MCP_UNIFI_APPROVAL=token` turns this off for clients that cannot elicit. Deletes go back to returning a preview token for `confirm_destructive_action`, every other high or critical change runs unasked, and the server logs a WARNING at startup. The token handshake can be completed by the agent alone: it is ceremony, not consent. Reasoning and trade-offs: [ADR 0014](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md).
 
 ## Risk tiers
 
@@ -66,7 +83,7 @@ The declaration is a required argument next to `mutates`:
 
 Leave it out, or misspell it, and the server refuses to start. CI checks every registered tool against its other classifications: a read is `low` or `medium`, a write is at least `medium`, a tool annotated destructive is at least `high`, and `confirm_destructive_action` is never below any action it can execute. Every tool's page in the [tool reference](/mcp-unifi/tools/) shows its tier, and the reference index lists them all.
 
-Nothing is refused because of the tier unless you opt in: a [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) can cap each client at a maximum tier (`MCP_UNIFI_POLICY_FILE`, ADR 0015). Approval prompts for the riskiest tiers are on the roadmap. The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
+A `high` or `critical` tier means the person is asked first ([Approval by the person](#approval-by-the-person)). Nothing else is refused because of the tier unless you opt in: a [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) can cap each client at a maximum tier (`MCP_UNIFI_POLICY_FILE`, ADR 0015). The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
 
 ## Secret handling
 

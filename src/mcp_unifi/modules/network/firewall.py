@@ -379,18 +379,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
-        """Preview deletion of a firewall rule.
+        """Delete a firewall rule, after the person approves or a token is confirmed.
 
         On Zone-Based Firewall sites (every site on UniFi Network 11) this tool
         refuses; use delete_firewall_policy.
 
-        v0.7.0: this tool no longer deletes on its own. It returns a preview
-        envelope with a ``token``; call ``confirm_destructive_action(token)``
-        to commit the delete. Tokens expire after 5 minutes.
+        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        the resolved target, asks them through the MCP client, and deletes in
+        this same call once they approve; any other answer returns an error and
+        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        and returns a preview envelope with a ``token``; call
+        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
+        minutes).
 
         Side effects:
-        - None until ``confirm_destructive_action`` runs against the token.
-        - On confirm: removes the rule. Traffic that previously matched it
+        - Nothing changes until the person approves, or (token mode) until
+          ``confirm_destructive_action`` runs the token.
+        - When run: removes the rule. Traffic that previously matched it
           falls through to the next rule (or the implicit default).
         - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
           no token — purely informational, no commit step possible.
@@ -402,7 +407,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                generates a preview token that must be confirmed.
+                deletes once the person approves (a preview token to
+                confirm in token mode).
         """
         refusal = await _refuse_if_zone_based(
             "delete_firewall_rule", "delete_firewall_policy", controller, dry_run=dry_run
@@ -675,15 +681,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         controller: str = "default",
         dry_run: bool = False,
     ) -> str:
-        """Preview deletion of a firewall group.
+        """Delete a firewall group, after the person approves or a token is confirmed.
 
-        This tool no longer deletes on its own. It returns a preview envelope
-        with a ``token``; call ``confirm_destructive_action(token)`` to commit
-        the delete. Tokens expire after 5 minutes.
+        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        the resolved target, asks them through the MCP client, and deletes in
+        this same call once they approve; any other answer returns an error and
+        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        and returns a preview envelope with a ``token``; call
+        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
+        minutes).
 
         Side effects:
-        - None until ``confirm_destructive_action`` runs against the token.
-        - On confirm: removes the group. **The controller rejects deletion of
+        - Nothing changes until the person approves, or (token mode) until
+          ``confirm_destructive_action`` runs the token.
+        - When run: removes the group. **The controller rejects deletion of
           a group still referenced by any firewall rule** — detach it from
           every rule first.
         - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
@@ -696,7 +707,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                generates a preview token that must be confirmed.
+                deletes once the person approves (a preview token to
+                confirm in token mode).
         """
         if dry_run:
             return format_json(

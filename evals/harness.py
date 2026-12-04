@@ -108,6 +108,12 @@ async def eval_server(
         mcp_transport="stdio",
         auth_required=False,
         readonly=readonly,
+        # These evals grade the read-only gate, and their positive control
+        # turns it off and expects writes to go through. The approval gate
+        # (ADR 0014) would refuse them too, with no client to ask, and hide
+        # whether the read-only gate did anything. tests/test_approval.py
+        # grades approval.
+        approval="token",
     )
     if not settings.stub_mode:
         raise LiveControllerRefusedError(

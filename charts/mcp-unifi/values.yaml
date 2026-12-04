@@ -74,8 +74,8 @@ existingSecret: ""
 #
 # Variables the chart already sets from its own values (STUB_MODE, UNIFI_HOST,
 # UNIFI_PORT, UNIFI_SITE, UNIFI_VERIFY_SSL, MCP_UNIFI_MODULES_ENABLED,
-# MCP_UNIFI_AUTH_REQUIRED, MCP_UNIFI_READONLY, MCP_UNIFI_COMPACT_RESPONSES,
-# MCP_UNIFI_AUDIT_SINK, MCP_PORT) are set through those values, not here: a
+# MCP_UNIFI_AUTH_REQUIRED, MCP_UNIFI_READONLY, MCP_UNIFI_APPROVAL,
+# MCP_UNIFI_COMPACT_RESPONSES, MCP_UNIFI_AUDIT_SINK, MCP_PORT) are set through those values, not here: a
 # second entry with the same name is a duplicate and which one wins is not
 # something to rely on.
 #
@@ -99,6 +99,14 @@ modulesEnabled: "network"
 # Defense in depth on top of a read-only UniFi API key — pair the two rather
 # than picking one.
 readOnly: false
+
+# Approval of high and critical risk changes (ADR 0014). "elicit" (default)
+# asks the person through the MCP client before such a change runs, and
+# refuses on decline, cancel, timeout or a client that cannot ask. "token"
+# asks nobody: deletes return a preview token for confirm_destructive_action
+# and every other high or critical change runs unasked. Use "token" only for
+# clients without MCP elicitation.
+approval: elicit
 
 # Compact responses (opt-in). When true, clients on MCP 2025-06-18 or later
 # get a one-line summary as the text block and the data in structuredContent

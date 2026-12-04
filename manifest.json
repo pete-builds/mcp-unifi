@@ -40,6 +40,7 @@
         "PYTHONPATH": "${__dirname}/bundle",
         "STUB_MODE": "${user_config.stub_mode}",
         "MCP_UNIFI_READONLY": "${user_config.readonly}",
+        "MCP_UNIFI_APPROVAL": "${user_config.approval}",
         "UNIFI_HOST": "${user_config.unifi_host}",
         "UNIFI_API_KEY": "${user_config.unifi_api_key}",
         "MCP_TRANSPORT": "stdio",
@@ -61,6 +62,13 @@
       "title": "Read-only",
       "description": "While this is on, Claude can look at your network but cannot change it: every tool that would make a change is hidden and refused. Turn it off only when you want Claude to make changes.",
       "default": true,
+      "required": false
+    },
+    "approval": {
+      "type": "string",
+      "title": "Approval of risky changes",
+      "description": "elicit (the default): before a high or critical risk change, such as deleting a network or opening a port, Claude Desktop asks you to approve it, and nothing changes unless you do. If your Claude Desktop cannot show that question, every such change is refused; set this to token to turn the question off, and Claude then makes those changes without asking you.",
+      "default": "elicit",
       "required": false
     },
     "unifi_host": {

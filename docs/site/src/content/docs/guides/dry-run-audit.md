@@ -175,6 +175,7 @@ A call that a control turned away never reaches a tool body, so it would otherwi
 |---|---|---|
 | `"readonly"` | The read-only write gate (`MCP_UNIFI_READONLY=true`) | Turn the posture off, or run the change by hand. |
 | `"scope"` | Per-client module scoping (`MCP_UNIFI_AUTH_TOKENS`) | Widen that client's module allowlist. |
+| `"approval"` | A high or critical change the person did not approve: declined, cancelled, no answer, or a client that cannot ask (`MCP_UNIFI_APPROVAL=elicit`) | Approve it when asked, or use a client that supports MCP elicitation. See the [Security guide](/mcp-unifi/guides/security/#approval-by-the-person). |
 | `"policy"` | The per-client policy file (`MCP_UNIFI_POLICY_FILE`). `error` starts with the entry and rule as `[entry=... rule=...]`. | Change that client's entry in the file and restart. |
 | `null` | Nothing — the call was dispatched | n/a |
 
@@ -189,7 +190,7 @@ Don't key off `success` alone: it is also `false` when a tool raised, and when t
 
 ### Follow one change
 
-A destructive tool (`delete_vlan`, `restore_config` and the rest) only previews. The change happens later, when the caller passes the token to `confirm_destructive_action`. Both halves are recorded, and both carry the same `operation_id`, so one filter returns the whole story of a change, in order:
+A destructive tool (`delete_vlan`, `restore_config` and the rest) first previews: it resolves the target and queues the change. With approval by elicitation (the default) the server then asks the person, showing that resolved target, and runs the queued change in the same call once they approve. With `MCP_UNIFI_APPROVAL=token` the change happens later, when the caller passes the token to `confirm_destructive_action`. Either way both halves are recorded, the executed change under `confirm_destructive_action`, and both carry the same `operation_id`, so one filter returns the whole story of a change, in order (a refusal by the person is filed under it too):
 
 ```bash
 # Every record that belongs to the change that preview started

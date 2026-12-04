@@ -25,7 +25,10 @@ Side effects:
   expires; the change affects subsequent authorisations.
 - Returns a before/after diff so any collateral edit by the controller
   is visible rather than silent.
-- Mutates controller state. ``dry_run=True`` previews; otherwise this
+- Mutates controller state. ``dry_run=True`` previews. Otherwise, by
+  default (``MCP_UNIFI_APPROVAL=elicit``) the person is shown the
+  change and asked through the MCP client, and it is written in this
+  same call once they approve; with ``MCP_UNIFI_APPROVAL=token`` this
   returns a confirmation token that must be passed to
   ``confirm_destructive_action`` to commit.
 

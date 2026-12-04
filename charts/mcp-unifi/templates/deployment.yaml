@@ -65,6 +65,8 @@ spec:
               value: {{ .Values.auth.required | quote }}
             - name: MCP_UNIFI_READONLY
               value: {{ .Values.readOnly | quote }}
+            - name: MCP_UNIFI_APPROVAL
+              value: {{ .Values.approval | quote }}
             - name: MCP_UNIFI_COMPACT_RESPONSES
               value: {{ .Values.compactResponses | quote }}
             - name: MCP_UNIFI_AUDIT_SINK

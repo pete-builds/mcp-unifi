@@ -1,6 +1,6 @@
 ---
 title: delete_firewall_policy
-description: "Preview deletion of a Zone-Based Firewall policy you created."
+description: "Delete a Zone-Based Firewall policy you created, after the person approves or a token is confirmed."
 draft: false
 ---
 
@@ -8,15 +8,20 @@ draft: false
 
 **Risk tier:** `critical` ([what the tiers mean](/mcp-unifi/guides/security/#risk-tiers))
 
-Preview deletion of a Zone-Based Firewall policy you created.
+Delete a Zone-Based Firewall policy you created, after the person approves or a token is confirmed.
 
-This tool does not delete on its own. It returns a preview envelope
-with a ``token``; call ``confirm_destructive_action(token)`` to commit
-the delete. Tokens expire after 5 minutes.
+By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+the resolved target, asks them through the MCP client, and deletes in
+this same call once they approve; any other answer returns an error and
+deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+and returns a preview envelope with a ``token``; call
+``confirm_destructive_action(token)`` to commit (tokens expire after 5
+minutes).
 
 Side effects:
-- None until ``confirm_destructive_action`` runs against the token.
-- On confirm: removes the policy through the Integration API. Traffic
+- Nothing changes until the person approves, or (token mode) until
+  ``confirm_destructive_action`` runs the token.
+- When run: removes the policy through the Integration API. Traffic
   it matched falls through to the next policy or the zone pair's
   default.
 - Controller-managed policies are refused.

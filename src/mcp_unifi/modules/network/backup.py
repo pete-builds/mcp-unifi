@@ -891,6 +891,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Restore controller state from a ``backup_config`` envelope.
 
+        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=elicit``) the
+        server shows the person the plan, asks them through the MCP client,
+        and applies it in this same call once they approve; any other answer
+        returns an error and writes nothing. With ``MCP_UNIFI_APPROVAL=token``
+        it returns a preview with a one-time ``token`` instead, and nothing is
+        written until ``confirm_destructive_action(token)`` runs it.
+
         Side effects:
         - Diffs the envelope against current controller state and applies
           an ordered create/delete plan. Deletes run first (firewall_rules,
@@ -950,10 +957,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
           secret and re-enable manually.
         - Defaults to a dry run: a call with ``dry_run`` left at its default
           returns the plan (``would_apply``) and writes nothing and mints no
-          token. Pass ``dry_run=False`` to get a preview with a one-time
-          token; nothing is written until ``confirm_destructive_action``
-          runs it.
-        - At confirm, a zone policy the plan updates is re-read first; one
+          token. Pass ``dry_run=False`` to apply it once approved, as above.
+        - When it runs, a zone policy the plan updates is re-read first; one
           that changed since the preview is refused (not written, counted
           in the summary and named in a warning).
         - Zone policy order: restore does not reorder. The plan warns when
@@ -980,7 +985,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             backup_json: The envelope JSON string from ``backup_config``.
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` (default) returns the plan and writes nothing.
-                ``False`` returns a preview with a confirm token.
+                ``False`` applies the plan once the person approves (a
+                preview with a confirm token in token mode).
         """
         # Parse envelope
         try:
