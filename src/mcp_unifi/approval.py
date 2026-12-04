@@ -71,11 +71,14 @@ THE PROMPT IS AN INJECTION TARGET
 The prompt is shown to a person and it carries text the agent chose (the
 arguments) and text anyone who can name a device chose (the resolved
 target). It is built here, never from tool output. Every caller- or
-controller-sourced value is redacted, neutralised as in ADR 0013, quoted as
-JSON (so it cannot end its own quotes or start a new line), and placed on
-lines that start with :data:`DATA_LINE_PREFIX`. Every other line is fixed
-server text. Nothing is cut: a long value continues on further data lines,
-and a prompt too big to show whole (:data:`MAX_PROMPT_CHARS`,
+controller-sourced value has its secrets masked (:func:`prompt_redact`, which
+keeps the shape and the references around a secret), is quoted as JSON (so it
+cannot end its own quotes or start a new line) with every character that is
+not printable shown as an escape, and is placed on lines that start with
+:data:`DATA_LINE_PREFIX`. Nothing is neutralised or replaced, so two
+different values never look alike. Every other line is fixed server text.
+Nothing is cut: a long value continues on further data lines, and a prompt
+too big to show whole (:data:`MAX_PROMPT_CHARS`,
 :data:`MAX_PROMPT_FIELDS`) is refused rather than asked with part of the
 change hidden. The controller line names the controller the call resolves to,
 through the same registry the tool uses, not the alias the agent typed.
@@ -106,6 +109,7 @@ import logging
 import re
 import secrets
 import time
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, get_type_hints
@@ -137,14 +141,14 @@ from mcp_unifi.modules.network._pending import (
     current_client_id,
     get_pending_actions,
 )
-from mcp_unifi.redaction import redact
+from mcp_unifi.redaction import REDACTED_OUTPUT, is_sensitive, redact
 from mcp_unifi.scoping import (
     _attempted_args,
     _lookup_tool,
     record_schema_refusal,
     refusal_result,
 )
-from mcp_unifi.untrusted import MAX_TEXT_CHARS, TextChanges, neutralize_text
+from mcp_unifi.untrusted import neutralize_text, neutralize_untrusted_text
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -168,6 +172,11 @@ APPROVAL_TTL_SECONDS: Final = 300.0
 
 #: Seconds the handshake-era gate waits for the client to answer.
 ELICIT_TIMEOUT_SECONDS: Final = 300.0
+
+#: How long a question recorded as abandoned is remembered, so a retry that
+#: comes later still is filed under its operation. The SDK's sealed request
+#: state lives 600 seconds, so no retry can arrive after this.
+RECORDED_RETENTION_SECONDS: Final = 600.0
 
 #: Outstanding 2026-07-28 approvals one client may hold, and in total.
 MAX_TICKETS_PER_CLIENT: Final = 50
@@ -237,45 +246,80 @@ class PromptTooLargeError(ValueError):
     """The whole change does not fit in one prompt, so nobody is asked."""
 
 
-def _clean(value: Any, changes: TextChanges) -> Any:
-    """Neutralise every string in ``value`` (keys included), as ADR 0013 does."""
-    if isinstance(value, str):
-        return neutralize_text(value, changes)
-    if isinstance(value, Mapping):
-        return {_clean(str(k), changes): _clean(v, changes) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_clean(v, changes) for v in value]
-    return value
+def _escape(ch: str) -> str:
+    """One character as a JSON escape: ``\\uXXXX``, or a surrogate pair past U+FFFF."""
+    code = ord(ch)
+    if code <= 0xFFFF:
+        return f"\\u{code:04x}"
+    code -= 0x10000
+    return f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}"
 
 
 def _printable(text: str) -> str:
-    """Escape anything that is not printable, so nothing renders invisibly."""
-    return "".join(ch if ch.isprintable() else f"\\u{ord(ch):04x}" for ch in text)
+    """Escape anything that is not printable, so nothing renders invisibly.
+
+    The escapes are JSON's own, so the shown text still parses back to the
+    exact value: a tab, a zero-width space and U+FFFD each look different.
+    """
+    return "".join(ch if ch.isprintable() else _escape(ch) for ch in text)
 
 
 def quote_value(value: Any) -> str:
-    """One caller- or controller-sourced value, made safe to show a person.
+    """One caller- or controller-sourced value, shown losslessly and safely.
 
-    Neutralised, quoted as JSON on one line and escaped where not printable.
-    Never cut: :func:`_data_lines` wraps a long value across several lines.
-
-    Raises:
-        PromptTooLargeError: a string in ``value`` is longer than ADR 0013's
-            cap, so neutralising it would cut it and hide its tail.
+    Quoted as JSON on one line (so it cannot end its own quotes or start a
+    line) with every character that is not printable escaped visibly. Nothing
+    is replaced or cut, so two different values never look alike, and
+    ``json.loads`` of the shown text gives the value back exactly. A long
+    value wraps across several lines (:func:`_data_lines`).
     """
-    changes = TextChanges()
-    cleaned = _clean(value, changes)
-    if changes.strings_truncated:
-        raise PromptTooLargeError(
-            f"a value holds a string longer than the {MAX_TEXT_CHARS} characters one "
-            "prompt value shows"
-        )
-    return _printable(json.dumps(cleaned, ensure_ascii=False, sort_keys=True, default=str))
+    return _printable(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str))
 
 
-#: One unit a wrapped value may not be split inside: a ``\\uXXXX`` escape,
-#: any other backslash escape, or one character.
-_ATOM = re.compile(r"\\u[0-9a-fA-F]{4}|\\.|.", re.DOTALL)
+def _id_like(key: str) -> bool:
+    """A key that names a reference, not a secret: ``_id``, ``*_id``, ``*_ids``."""
+    lowered = key.lower()
+    return (lowered == "_id" or lowered.endswith(("_id", "_ids"))) and not is_sensitive(key)
+
+
+def _plain_reference(item: Any) -> bool:
+    """A string or number id, or a flat list of them."""
+    if isinstance(item, list | tuple):
+        return all(_plain_reference(i) and not isinstance(i, list | tuple) for i in item)
+    return isinstance(item, str | int) and not isinstance(item, bool)
+
+
+def prompt_redact(value: Any, *, secret: bool = False) -> Any:
+    """Mask the secrets in ``value`` and keep everything else a person must see.
+
+    :func:`~mcp_unifi.redaction.redact` replaces the whole value under a
+    sensitive key, which is right for responses and the audit log but hides
+    the shape of a change from the person approving it: which VLAN a private
+    pre-shared key puts a client on, or how many keys there are. Here a
+    sensitive key masks only the leaves beneath it. Inside that subtree every
+    string or number is masked unless its own key names a reference
+    (``networkconf_id``) and is not itself sensitive; lists keep their length
+    and dicts their keys. Booleans and nulls are shown: they hold no secret.
+    """
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            name = str(key)
+            if secret and _id_like(name) and _plain_reference(item):
+                out[name] = item
+            else:
+                out[name] = prompt_redact(item, secret=secret or is_sensitive(name))
+        return out
+    if isinstance(value, list | tuple):
+        return [prompt_redact(item, secret=secret) for item in value]
+    if secret and isinstance(value, str | int | float) and not isinstance(value, bool):
+        return REDACTED_OUTPUT
+    return value
+
+
+#: One unit a wrapped value may not be split inside: a surrogate pair, a
+#: ``\\uXXXX`` escape, any other backslash escape, or one character.
+_ATOM = re.compile(r"\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|\\u[0-9a-fA-F]{4}|\\.|.", re.DOTALL)
 
 
 def _chunks(text: str) -> list[str]:
@@ -354,7 +398,7 @@ def build_approval_prompt(
     Raises:
         PromptTooLargeError: the whole change does not fit in one prompt.
     """
-    args = dict(redact(dict(arguments)))
+    args = dict(prompt_redact(dict(arguments)))
     requested = args.pop("controller", "default")
     resolved = requested if controller is None else controller
     digest_only = SHOWN_BY_DIGEST.get(tool_name, frozenset()) if target is not None else frozenset()
@@ -379,7 +423,7 @@ def build_approval_prompt(
     )
     if target is not None:
         lines.append("What this will act on, as the controller describes it now:")
-        lines.extend(_data_lines("target", redact(dict(target))))
+        lines.extend(_data_lines("target", prompt_redact(dict(target))))
     lines.append(
         "Nothing changes unless you approve. Declining, cancelling or closing "
         "this prompt refuses the call."
@@ -430,10 +474,13 @@ class ApprovalTicket:
     expires_at: float
     #: The queued preview action this approval would execute, if any.
     pending_token: str | None = None
-    #: The call asked about, kept so an abandoned question can be recorded.
+    #: The call asked about, kept so an abandoned question can be recorded:
+    #: a bounded, redacted snapshot (:func:`audit_snapshot`), never the raw
+    #: arguments. The digest is what binds the retry.
     tool: str = ""
     arguments: Mapping[str, Any] = field(default_factory=dict)
-    #: The preview's ``operation_id``, so a refusal is filed beside it.
+    #: The preview's ``operation_id``, or a fresh one, so every refusal of
+    #: this question (abandoned, late retry) is filed under one operation.
     operation_id: str | None = None
 
     def expired(self) -> bool:
@@ -451,7 +498,10 @@ class ApprovalTickets:
     abandoned list that :meth:`drain_abandoned` hands to the gate, which
     records each one as a refusal. A retry that arrives late but before that
     gets its own expired ticket back from :meth:`take` instead, and its
-    refusal is the one record.
+    refusal is the one record. A retry that arrives after the drain finds the
+    drained question's ``operation_id`` with :meth:`recorded_operation`, kept
+    for :data:`RECORDED_RETENTION_SECONDS` and at most :data:`MAX_TICKETS_TOTAL`
+    entries, so its refusal is filed under the same operation.
     """
 
     def __init__(
@@ -462,14 +512,19 @@ class ApprovalTickets:
         max_total: int = MAX_TICKETS_TOTAL,
     ) -> None:
         self._tickets: dict[str, ApprovalTicket] = {}
-        self._abandoned: list[ApprovalTicket] = []
+        self._abandoned: list[tuple[str, ApprovalTicket]] = []
+        #: nonce -> (forget at, operation_id) for questions already recorded.
+        self._recorded: dict[str, tuple[float, str | None]] = {}
         self._ttl = ttl_seconds
         self._max_per_client = max_per_client
         self._max_total = max_total
 
     def _sweep(self) -> None:
         for nonce in [n for n, t in self._tickets.items() if t.expired()]:
-            self._abandoned.append(self._tickets.pop(nonce))
+            self._abandoned.append((nonce, self._tickets.pop(nonce)))
+        now = time.time()
+        for nonce in [n for n, (at, _) in self._recorded.items() if at <= now]:
+            del self._recorded[nonce]
 
     def issue(
         self,
@@ -498,8 +553,8 @@ class ApprovalTickets:
             expires_at=expires_at,
             pending_token=pending.token if pending is not None else None,
             tool=tool,
-            arguments=dict(arguments or {}),
-            operation_id=pending.operation_id if pending is not None else None,
+            arguments=audit_snapshot(arguments or {}),
+            operation_id=pending.operation_id if pending is not None else uuid.uuid4().hex,
         )
         nonce = secrets.token_hex(16)
         self._tickets[nonce] = ticket
@@ -516,10 +571,30 @@ class ApprovalTickets:
         return ticket
 
     def drain_abandoned(self) -> list[ApprovalTicket]:
-        """Every ticket that expired unanswered since the last drain, once."""
+        """Every ticket that expired unanswered since the last drain, once.
+
+        Each drained nonce is remembered with its ``operation_id`` for
+        :data:`RECORDED_RETENTION_SECONDS` (:meth:`recorded_operation`), oldest
+        dropped past :data:`MAX_TICKETS_TOTAL`.
+        """
         self._sweep()
         abandoned, self._abandoned = self._abandoned, []
-        return abandoned
+        forget_at = time.time() + max(self._ttl, RECORDED_RETENTION_SECONDS)
+        for nonce, ticket in abandoned:
+            self._recorded[nonce] = (forget_at, ticket.operation_id)
+        while len(self._recorded) > self._max_total:
+            del self._recorded[next(iter(self._recorded))]
+        return [ticket for _, ticket in abandoned]
+
+    def recorded_operation(self, nonce: str) -> tuple[bool, str | None]:
+        """``(known, operation_id)`` for a question already recorded as abandoned."""
+        self._sweep()
+        entry = self._recorded.get(nonce)
+        return (False, None) if entry is None else (True, entry[1])
+
+    def next_expiry(self) -> float | None:
+        """When the next outstanding question expires, or ``None`` if none is waiting."""
+        return min((t.expires_at for t in self._tickets.values()), default=None)
 
     @property
     def ttl_seconds(self) -> float:
@@ -528,6 +603,70 @@ class ApprovalTickets:
     def __len__(self) -> int:
         self._sweep()
         return len(self._tickets)
+
+
+#: Deepest nesting a refusal record keeps the arguments for.
+MAX_RECORD_DEPTH: Final = 64
+
+
+def _depth(value: Any) -> int:
+    """Nesting depth of ``value``, counted without recursion."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        deepest = max(deepest, level)
+        if deepest > MAX_RECORD_DEPTH:
+            break
+        if isinstance(item, Mapping):
+            stack.extend((v, level + 1) for v in item.values())
+        elif isinstance(item, list | tuple):
+            stack.extend((v, level + 1) for v in item)
+    return deepest
+
+
+def recordable(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments, or a stand-in when no audit record could hold them.
+
+    Nesting past :data:`MAX_RECORD_DEPTH` exhausts the recursive scrubbers,
+    and an integer past Python's digit limit cannot be written as JSON. A
+    record that failed to write would leave the refusal unrecorded, so those
+    calls are recorded with the controller and a note instead.
+    """
+    try:
+        if _depth(arguments) <= MAX_RECORD_DEPTH:
+            json.dumps(arguments, default=str)
+            return dict(arguments)
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return {
+        "controller": str(arguments.get("controller", "default")),
+        "_arguments": "not recorded: nested too deeply or holding a number too long to write",
+    }
+
+
+#: Longest audit snapshot an outstanding question keeps, as JSON characters.
+MAX_TICKET_SNAPSHOT_CHARS: Final = 8192
+
+
+def audit_snapshot(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """What a ticket keeps of the arguments: redacted, cleaned and bounded.
+
+    Redacted as the audit log redacts (so ``backup_json`` is never kept) and
+    each string cut as ADR 0013 cuts it. If that is still over
+    :data:`MAX_TICKET_SNAPSHOT_CHARS`, only the controller and the size are
+    kept. The audit record of an abandoned question is written from this.
+    """
+    snapshot: dict[str, Any] = dict(neutralize_untrusted_text(redact(recordable(arguments))))
+    try:
+        size = len(json.dumps(snapshot, default=str))
+    except (TypeError, ValueError, RecursionError):
+        size = MAX_TICKET_SNAPSHOT_CHARS + 1
+    if size > MAX_TICKET_SNAPSHOT_CHARS:
+        snapshot = {
+            "controller": str(arguments.get("controller", "default")),
+            "_arguments": f"not kept: over {MAX_TICKET_SNAPSHOT_CHARS} characters",
+        }
+    return snapshot
 
 
 def _encode_state(nonce: str, ticket: ApprovalTicket) -> str:
@@ -728,6 +867,8 @@ class ApprovalMiddleware(Middleware):
         self._timeout = elicit_timeout
         self.tickets = ApprovalTickets(ttl_seconds)
         self._sweeps: set[asyncio.Task[None]] = set()
+        self._timer: asyncio.TimerHandle | None = None
+        self._timer_loop: asyncio.AbstractEventLoop | None = None
 
     async def on_call_tool(
         self,
@@ -888,7 +1029,7 @@ class ApprovalMiddleware(Middleware):
             )
         except ApprovalTicketsFullError as exc:
             raise _Refused(str(exc), pending=pending) from exc
-        self._schedule_sweep(ticket.expires_at)
+        self._schedule_sweep()
         return InputRequiredToolResult(
             mt.InputRequiredResult(
                 input_requests={
@@ -917,6 +1058,12 @@ class ApprovalMiddleware(Middleware):
         nonce, state_digest = decoded
         ticket = self.tickets.take(nonce)
         if ticket is None:
+            recorded, operation_id = self.tickets.recorded_operation(nonce)
+            if recorded:
+                raise _Refused(
+                    "the approval expired unanswered and was already recorded as abandoned",
+                    operation_id=operation_id,
+                )
             raise _Refused(
                 "the approval was already used, expired unanswered, or was issued before "
                 "the server restarted"
@@ -976,42 +1123,69 @@ class ApprovalMiddleware(Middleware):
 
     # -- abandoned 2026-07-28 questions ----------------------------------------
 
-    def _schedule_sweep(self, expires_at: float) -> None:
-        """Record the question as abandoned when it expires, if no retry came.
+    def _schedule_sweep(self) -> None:
+        """Keep one timer armed for the next outstanding question's expiry.
 
-        A timer on the running loop, so a question nobody ever answers is
-        still recorded with no later call to notice it. Every call through
-        the gate also drains first, which covers a loop with no timer.
+        A question nobody ever answers is still recorded with no later call
+        to notice it. There is at most one timer, re-armed for an earlier
+        expiry and after each sweep, so the timer count stays at one however
+        many questions wait. A timer whose loop has closed is replaced, and a
+        call through the gate also drains after it finishes, which covers a
+        loop with no timer at all.
         """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        delay = max(0.0, expires_at - time.time()) + _SWEEP_SLACK_SECONDS
-        loop.call_later(delay, self._start_sweep)
+        due = self.tickets.next_expiry()
+        timer = self._timer
+        if timer is not None and (timer.cancelled() or self._timer_loop is not loop):
+            timer.cancel()
+            timer = self._timer = None
+        if due is None:
+            if timer is not None:
+                timer.cancel()
+                self._timer = None
+            return
+        if timer is not None and timer.when() <= loop.time() + (due - time.time()) + 1.0:
+            return
+        if timer is not None:
+            timer.cancel()
+        delay = max(0.0, due - time.time()) + _SWEEP_SLACK_SECONDS
+        self._timer = loop.call_later(delay, self._start_sweep)
+        self._timer_loop = loop
 
     def _start_sweep(self) -> None:
-        task = asyncio.ensure_future(self.record_abandoned())
+        self._timer = None
+        task = asyncio.ensure_future(self._sweep_and_rearm())
         self._sweeps.add(task)
         task.add_done_callback(self._sweeps.discard)
+
+    async def _sweep_and_rearm(self) -> None:
+        await self.record_abandoned()
+        self._schedule_sweep()
 
     async def record_abandoned(self) -> None:
         """Record each question that expired unanswered: once, as a refusal.
 
         A queued preview it covered is dropped, and the record is filed under
-        that preview's ``operation_id`` so it sits beside the preview record.
+        the question's ``operation_id`` (the preview's, for a preview tool).
+        Shielded from cancellation: the batch has already left the ticket
+        store, so a cancel part way through would lose the rest.
         """
-        for ticket in self.tickets.drain_abandoned():
-            if ticket.pending_token is not None:
-                get_pending_actions().pop(ticket.pending_token)
-            await self._record(
-                ticket.tool,
-                f"nobody answered the approval question within {int(self.tickets.ttl_seconds)} "
-                "seconds (closed, abandoned, or never retried by the client)",
-                dict(ticket.arguments),
-                client_id=ticket.client_id,
-                operation_id=ticket.operation_id,
-            )
+        with anyio.CancelScope(shield=True):
+            for ticket in self.tickets.drain_abandoned():
+                if ticket.pending_token is not None:
+                    get_pending_actions().pop(ticket.pending_token)
+                await self._record(
+                    ticket.tool,
+                    "nobody answered the approval question within "
+                    f"{int(self.tickets.ttl_seconds)} seconds (closed, abandoned, or never "
+                    "retried by the client)",
+                    dict(ticket.arguments),
+                    client_id=ticket.client_id,
+                    operation_id=ticket.operation_id,
+                )
 
     # -- preview tools ---------------------------------------------------------
 
@@ -1123,7 +1297,7 @@ class ApprovalMiddleware(Middleware):
             await audit.get_audit_log().emit(
                 controller=controller,
                 tool=tool_name,
-                args=arguments,
+                args=recordable(arguments),
                 result=None,
                 success=False,
                 latency_ms=0.0,
@@ -1152,6 +1326,14 @@ def _prompt_or_refuse(**kwargs: Any) -> str:
             f"the approval prompt cannot show the whole change ({exc}), and a person "
             "is never asked to approve part of one. Make the change in smaller steps, "
             "or ask the operator"
+        ) from exc
+    except (ValueError, TypeError, RecursionError) as exc:
+        # An integer past Python's digit limit, nesting deep enough to exhaust
+        # the stack, or keys JSON cannot order: nothing a person could read.
+        raise _Refused(
+            "the approval prompt cannot show this change (a value is too deeply nested, "
+            "too long a number, or not plain JSON), and a person is never asked to "
+            "approve what they cannot read"
         ) from exc
 
 
@@ -1214,6 +1396,9 @@ __all__ = [
     "MAX_PROMPT_CHUNK_CHARS",
     "MAX_PROMPT_FIELDS",
     "MAX_PROMPT_LABEL_CHARS",
+    "MAX_RECORD_DEPTH",
+    "MAX_TICKET_SNAPSHOT_CHARS",
+    "RECORDED_RETENTION_SECONDS",
     "REQUESTED_SCHEMA",
     "SHOWN_BY_DIGEST",
     "ApprovalMiddleware",
@@ -1222,10 +1407,13 @@ __all__ = [
     "ApprovalTicketsFullError",
     "PromptTooLargeError",
     "approval_digest",
+    "audit_snapshot",
     "build_approval_prompt",
     "client_can_elicit",
     "install_approval_gate",
+    "prompt_redact",
     "quote_value",
     "read_answer",
+    "recordable",
     "schema_error",
 ]

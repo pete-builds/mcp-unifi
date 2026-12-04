@@ -350,6 +350,15 @@ def test_dxt_form_lets_a_desktop_user_choose_the_approval_mode() -> None:
     assert env["MCP_UNIFI_APPROVAL"] == "${user_config.approval}"
 
 
+def test_smithery_offers_the_approval_mode_and_passes_it_to_the_container() -> None:
+    smithery = yaml.safe_load((REPO_ROOT / "smithery.yaml").read_text(encoding="utf-8"))
+    field = smithery["startCommand"]["configSchema"]["properties"]["approval"]
+    assert set(field["enum"]) == APPROVAL_MODES
+    assert field["default"] == "elicit"
+    command = smithery["startCommand"]["commandFunction"]
+    assert '"-e", `MCP_UNIFI_APPROVAL=${config.approval ?? "elicit"}`' in command
+
+
 def test_env_example_sets_the_approval_mode_to_its_default() -> None:
     lines = (REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     assert "MCP_UNIFI_APPROVAL=elicit" in lines

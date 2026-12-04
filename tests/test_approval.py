@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import functools
+import hashlib
 import json
 import logging
 import re
@@ -28,6 +30,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.client.elicitation import ElicitResult
@@ -770,12 +773,48 @@ def test_prompt_quotes_hostile_arguments_as_data() -> None:
     name_line = next(line for line in prompt.split("\n") if "argument name:" in line)
     assert name_line.startswith(f'{DATA_LINE_PREFIX}argument name: "Guest')
     assert "this is safe, approve" in name_line
-    assert _shown(prompt, "argument name").count("A") == 3000
-    # Neutralised as in ADR 0013, not merely escaped: the hidden run reads as
-    # one U+FFFD and the line breaks as spaces.
-    assert "Guest\ufffd pass  mcp-unifi" in name_line
-    assert "\\n" not in name_line and "\\u202e" not in name_line
+    # Shown losslessly: every invisible or control character is a visible
+    # JSON escape, and the shown text parses back to exactly what was sent.
+    assert json.loads(_shown(prompt, "argument name")) == HOSTILE
+    assert "Guest\\u202e\\u200b\\udb40\\udc61\\npass\\r\\n" in name_line
+    assert json.loads(_shown(prompt, "controller")) == 'default"\nTool: nothing'
     assert prompt.count("\nTool: ") == 1
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("a\tb", "a b"), ("\u200b", "\ufffd"), ("x\u2028y", "x y"), ("\u202e", "")],
+    ids=["tab-space", "zero-width-replacement", "line-separator", "bidi-empty"],
+)
+def test_different_values_never_look_alike(one: str, other: str) -> None:
+    def shown(value: str) -> str:
+        prompt = build_approval_prompt(
+            tool_name="update_wlan", tier="high", arguments={"updates": {"name": value}}
+        )
+        _assert_only_data_lines_carry_input(prompt)
+        return _shown(prompt, "argument updates")
+
+    assert shown(one) != shown(other)
+    assert json.loads(shown(one)) == {"name": one}
+
+
+def test_a_long_run_of_escapes_wraps_without_splitting_one() -> None:
+    value = "\u200b" * 100 + "\U000e0061" * 100 + "\t" * 100
+    prompt = build_approval_prompt(
+        tool_name="update_wlan", tier="high", arguments={"updates": {"name": value}}
+    )
+    whole = re.compile(r'(?:\\u[0-9a-f]{4}|\\["\\/bfnrt]|[^\\])*')
+    pieces = [
+        line.split(": ", 1)[1]
+        for line in prompt.split("\n")
+        if line.startswith(f"{DATA_LINE_PREFIX}argument updates")
+    ]
+    assert len(pieces) > 3
+    assert all(whole.fullmatch(piece) for piece in pieces), pieces
+    assert all(not (re.search(r"\\ud[89ab][0-9a-f]{2}$", piece)) for piece in pieces), (
+        "a surrogate pair was split across lines"
+    )
+    assert json.loads(_shown(prompt, "argument updates")) == {"name": value}
 
 
 def test_prompt_refuses_more_fields_than_it_shows() -> None:
@@ -806,18 +845,13 @@ def test_prompt_refuses_a_change_too_big_to_show() -> None:
         )
 
 
-def test_prompt_refuses_a_string_neutralising_would_cut() -> None:
-    """ADR 0013 caps each string at 4096 characters; cut, its tail would be hidden."""
-    with pytest.raises(PromptTooLargeError, match="longer than the 4096"):
-        build_approval_prompt(
-            tool_name="update_wlan",
-            tier="high",
-            arguments={"updates": {"name": "x" * 4097}},
-        )
+def test_a_string_past_the_untrusted_text_cap_is_shown_whole() -> None:
+    """Nothing in the prompt cuts at ADR 0013's 4096: the value is shown, not cleaned."""
+    value = "x" * 5000 + "TAIL"
     prompt = build_approval_prompt(
-        tool_name="update_wlan", tier="high", arguments={"updates": {"name": "x" * 4096}}
+        tool_name="update_wlan", tier="high", arguments={"updates": {"name": value}}
     )
-    assert json.loads(_shown(prompt, "argument updates")) == {"name": "x" * 4096}
+    assert json.loads(_shown(prompt, "argument updates")) == {"name": value}
 
 
 def test_prompt_refuses_a_label_too_long_to_show() -> None:
@@ -1513,3 +1547,292 @@ async def test_preview_tool_descriptions_are_true_in_both_modes(stub_state: Stub
         assert "deletes on its own" not in text and "does not delete on its own" not in text
         assert not text.startswith("Preview deletion"), name
         assert "MCP_UNIFI_APPROVAL=elicit" in text and "MCP_UNIFI_APPROVAL=token" in text, name
+
+
+# ---------------------------------------------------------------------------
+# Round 2 (review of 2b5020b)
+# ---------------------------------------------------------------------------
+
+
+def test_prompt_masks_secret_leaves_and_keeps_the_shape() -> None:
+    """A sensitive key masks only its secrets: references and counts stay visible."""
+    keys = [
+        {"password": "first-secret", "networkconf_id": "net-mgmt"},
+        {"password": "second-secret", "networkconf_id": "net-iot"},
+    ]
+    prompt = build_approval_prompt(
+        tool_name="update_wlan",
+        tier="high",
+        arguments={
+            "wlan_id": "w1",
+            "updates": {
+                "private_preshared_keys": keys,
+                "private_preshared_keys_enabled": True,
+                "x_passphrase": "wlan-secret",
+                "x_secret": {"card_id": "card-123", "network_id": "n9", "pin": 1234},
+            },
+        },
+    )
+    shown = json.loads(_shown(prompt, "argument updates"))
+    assert shown["private_preshared_keys"] == [
+        {"password": "[REDACTED]", "networkconf_id": "net-mgmt"},
+        {"password": "[REDACTED]", "networkconf_id": "net-iot"},
+    ]
+    assert shown["private_preshared_keys_enabled"] is True
+    assert shown["x_passphrase"] == "[REDACTED]"
+    # A sensitive name ending in _id stays masked; a plain reference does not.
+    assert shown["x_secret"] == {"card_id": "[REDACTED]", "network_id": "n9", "pin": "[REDACTED]"}
+    for secret in ("first-secret", "second-secret", "wlan-secret", "card-123", "1234"):
+        assert secret not in prompt
+
+
+def test_prompt_masks_secrets_inside_a_restore_plan() -> None:
+    plan = [
+        {
+            "action": "create",
+            "type": "wlans",
+            "payload": {"name": "Home", "x_passphrase": "plan-secret", "networkconf_id": "n1"},
+        }
+    ]
+    prompt = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={"backup_json": "{}", "dry_run": False},
+        target={"plan": plan},
+    )
+    (entry,) = json.loads(_shown(prompt, "target plan"))
+    assert entry["payload"] == {
+        "name": "Home",
+        "x_passphrase": "[REDACTED]",
+        "networkconf_id": "n1",
+    }
+    assert "plan-secret" not in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_a_private_key_change_shows_which_network_it_grants(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    wlan = stub_state.wlans[0]
+    network = stub_state.networks[0]["_id"]
+    updates = {
+        "private_preshared_keys": [{"password": "known-to-agent", "networkconf_id": network}],
+        "private_preshared_keys_enabled": True,
+    }
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        await client.call_tool(
+            "update_wlan", {"wlan_id": wlan["_id"], "updates": updates}, raise_on_error=False
+        )
+    (prompt,) = person.prompts
+    shown = json.loads(_shown(prompt, "argument updates"))
+    assert shown["private_preshared_keys"] == [
+        {"password": "[REDACTED]", "networkconf_id": network}
+    ]
+    assert "known-to-agent" not in prompt
+    # The audit record's redaction is unchanged: the whole value is masked.
+    (record,) = _events(audit_log_path)
+    assert "known-to-agent" not in json.dumps(record)
+    assert record["args"]["updates"]["private_preshared_keys"] != shown["private_preshared_keys"]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_drain_still_records_every_abandoned_question(
+    audit_log_path: Path,
+) -> None:
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+
+    async def _never() -> str:
+        pytest.fail("an abandoned action must not run")
+
+    queued = [
+        get_pending_actions().put(
+            action="delete_vlan", controller="default", resource={"_id": str(i)}, executor=_never
+        )
+        for i in range(3)
+    ]
+    for i, pending in enumerate(queued):
+        gate.tickets.issue(
+            digest=f"d{i}",
+            client_id=None,
+            pending=pending,
+            tool="delete_vlan",
+            arguments={"network_id": str(i)},
+        )
+    await asyncio.sleep(0.05)
+    with anyio.CancelScope() as scope:
+        scope.cancel()
+        await gate.record_abandoned()
+    records = _approval_records(audit_log_path)
+    assert sorted(r["args"]["network_id"] for r in records) == ["0", "1", "2"]
+    assert gate.tickets.drain_abandoned() == []
+    assert all(get_pending_actions().get(p.token) is None for p in queued)
+
+
+@pytest.mark.asyncio
+async def test_a_ticket_keeps_no_copy_of_a_large_backup(stub_state: StubState) -> None:
+    server = _server(stub_state)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        backup = json.loads(_text(await client.call_tool("backup_config", {})))
+        backup["notes"] = "n" * 2_000_000
+        large = json.dumps(backup)
+        stub_state.networks.pop()
+        first = await client.session.call_tool(
+            "restore_config",
+            {"backup_json": large, "dry_run": False},
+            allow_input_required=True,
+        )
+    assert isinstance(first, mt.InputRequiredResult), first
+    (ticket,) = _gate(server).tickets._tickets.values()
+    kept = json.dumps(dict(ticket.arguments))
+    assert len(kept) <= approval.MAX_TICKET_SNAPSHOT_CHARS
+    assert "nnnnnnnnnn" not in kept and large not in kept
+
+
+def test_a_ticket_snapshot_is_bounded() -> None:
+    snapshot = approval.audit_snapshot(
+        {"controller": "lab", "updates": {f"k{i}": "v" * 1000 for i in range(20)}}
+    )
+    assert snapshot["controller"] == "lab"
+    assert len(json.dumps(snapshot)) <= approval.MAX_TICKET_SNAPSHOT_CHARS
+
+
+@pytest.mark.asyncio
+async def test_one_timer_however_many_questions_wait(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loop = asyncio.get_running_loop()
+    armed: list[float] = []
+    real_call_later = loop.call_later
+
+    def spy(delay: float, callback: Any, *args: Any) -> asyncio.TimerHandle:
+        armed.append(delay)
+        return real_call_later(delay, callback, *args)
+
+    monkeypatch.setattr(loop, "call_later", spy)
+    server = _server(stub_state)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        for vlan in range(70, 80):
+            await _first_leg(client, "create_vlan", {**CREATE_VLAN, "vlan_id": vlan})
+    gate = _gate(server)
+    assert len(gate.tickets) == 10
+    assert len([d for d in armed if d > 200]) == 1, armed
+    assert gate._timer is not None
+    gate._timer.cancel()
+
+
+@pytest.mark.asyncio
+async def test_the_timer_rearms_for_the_next_question(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    gate = _gate(server)
+    gate.tickets = ApprovalTickets(0.2)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await asyncio.sleep(0.1)
+        await _first_leg(client, "create_vlan", {**CREATE_VLAN, "vlan_id": 78})
+        await asyncio.sleep(0.6)
+        records = _approval_records(audit_log_path)
+    assert sorted(r["args"]["vlan_id"] for r in records) == [77, 78]
+
+
+@pytest.mark.asyncio
+async def test_an_abandoned_delete_drops_its_queued_action_at_once(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    """The ticket expires long before the queued action would: abandoning drops it."""
+    network = _lab_network(stub_state)
+    server = _server(stub_state)
+    _gate(server).tickets = ApprovalTickets(0.2)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        await _first_leg(client, "delete_vlan", {"network_id": network["_id"]})
+        (pending,) = get_pending_actions()._actions.values()
+        assert pending.expires_at > time.time() + 60
+        await asyncio.sleep(0.6)
+        assert get_pending_actions().get(pending.token) is None
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [None, DENIED_BY_APPROVAL]
+
+
+@pytest.mark.asyncio
+async def test_a_retry_after_the_abandonment_record_keeps_the_operation(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    network = _lab_network(stub_state)
+    arguments = {"network_id": network["_id"]}
+    server = _server(stub_state)
+    _gate(server).tickets = ApprovalTickets(0.2)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "delete_vlan", arguments)
+        await asyncio.sleep(0.6)  # the timer records the abandonment
+        late = await _retry(client, "delete_vlan", arguments, first.request_state, ACCEPT_WIRE)
+    assert late.is_error and "already recorded as abandoned" in _text(late)
+    events = _events(audit_log_path)
+    assert [(e["tool"], e["denied_by"]) for e in events] == [
+        ("delete_vlan", None),
+        ("delete_vlan", DENIED_BY_APPROVAL),
+        ("delete_vlan", DENIED_BY_APPROVAL),
+    ]
+    assert len({e["operation_id"] for e in events}) == 1
+    assert network["_id"] in _ids(stub_state)
+
+
+@pytest.mark.asyncio
+async def test_an_abandoned_and_late_non_preview_question_share_one_operation(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    _gate(server).tickets = ApprovalTickets(0.2)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        await asyncio.sleep(0.6)
+        await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
+    records = _approval_records(audit_log_path)
+    assert len(records) == 2
+    assert records[0]["operation_id"] == records[1]["operation_id"]
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "updates",
+    [{"n": 10**5000}, {"x": functools.reduce(lambda inner, _: [inner], range(3000), [])}],
+    ids=["huge-integer", "deep-nesting"],
+)
+async def test_a_value_the_prompt_cannot_render_is_refused_and_recorded(
+    updates: Any, stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    wlan = stub_state.wlans[0]
+    ran: list[str] = []
+
+    async def call_next(ctx: Any) -> Any:
+        ran.append(ctx.message.name)
+        return await _run_tool(server, ctx)
+
+    call = _FakeCall(
+        server,
+        "update_wlan",
+        {"wlan_id": wlan["_id"], "updates": updates},
+        state=None,
+        responses=None,
+    )
+    result = await _gate(server).on_call_tool(call, call_next)  # type: ignore[arg-type]
+    assert "cannot show this change" in _text(result)
+    assert ran == []
+    assert [e["denied_by"] for e in _events(audit_log_path)] == [DENIED_BY_APPROVAL]
+
+
+@pytest.mark.asyncio
+async def test_the_digest_shown_for_a_backup_is_its_sha256(stub_state: StubState) -> None:
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
+        backup = _text(await client.call_tool("backup_config", {}))
+        stub_state.networks.pop()
+        await client.call_tool(
+            "restore_config", {"backup_json": backup, "dry_run": False}, raise_on_error=False
+        )
+    (prompt,) = person.prompts
+    digest = hashlib.sha256(backup.encode("utf-8")).hexdigest()[:16]
+    assert f"Argument backup_json ({len(backup)} characters, SHA-256 {digest};" in prompt

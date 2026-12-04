@@ -442,16 +442,26 @@ async def record_schema_refusal(
     which checks the arguments before it asks anyone (ADR 0014) and so
     refuses a call that never reaches the middleware above.
     """
+    attempted = _attempted_args(context)
+    try:
+        # Bounded and cleaned like any controller text: a refusal is often a
+        # value that was too long to accept, and the record must not become
+        # the place it is stored whole. Secret-named arguments are still
+        # scrubbed by emit().
+        args = neutralize_untrusted_text(attempted)
+    except RecursionError:
+        # Nesting deep enough to exhaust the cleaner: record the refusal
+        # with a note rather than lose it to the error.
+        args = {
+            "controller": str(attempted.get("controller", "default")),
+            "_arguments": "not recorded: nested too deeply",
+        }
     await _record_refusal(
         context,
         tool_name=context.message.name,
         denied_by=DENIED_BY_SCHEMA,
         error=schema_refusal_message(cause),
-        # Bounded and cleaned like any controller text: a refusal is often a
-        # value that was too long to accept, and the record must not become
-        # the place it is stored whole. Secret-named arguments are still
-        # scrubbed by emit().
-        args=neutralize_untrusted_text(_attempted_args(context)),
+        args=args,
     )
 
 

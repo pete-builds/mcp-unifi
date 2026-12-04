@@ -98,33 +98,54 @@ key with them, so an approval asked before a restart cannot be used after it.
 **A question nobody answers is recorded.** On 2026-07-28 the first leg ends
 the call, so a client that closes the prompt and never retries would leave
 nothing behind. When a ticket expires unanswered the gate records it once,
-as a `denied_by: "approval"` refusal carrying the arguments asked about and,
-for a preview tool, the preview's `operation_id`, and drops the queued
-action. A timer on the running loop fires at the expiry, and every call
-through the gate also drains expired tickets after it finishes. A retry that
-arrives after the expiry but before that record takes its own ticket back and
-is refused as expired, and that refusal is the question's one record, with
-the `operation_id`. A retry that arrives after the record finds no ticket and
-is refused as a separate call, recorded without the `operation_id`; the
-abandonment record already carries it.
+as a `denied_by: "approval"` refusal and drops the queued action. Every
+question has an `operation_id`: the preview's for a preview tool, a fresh one
+otherwise, and every refusal of that question is filed under it. A ticket
+keeps only a redacted snapshot of the arguments, bounded to 8192 characters
+(so a `backup_json` of several megabytes is never held), and the record is
+written from that; the digest still binds the retry. One timer on the running
+loop, re-armed for the next outstanding expiry, records abandoned questions
+with no later call needed, and every call through the gate also drains
+expired tickets after it finishes. The drain is shielded from cancellation,
+because the batch has left the ticket store by then. A retry that arrives
+after the expiry but before the abandonment record takes its own ticket back
+and is refused as expired: that refusal is the question's one record. A retry
+that arrives after the abandonment record is refused as a separate call, a
+second record, filed under the same `operation_id`: the gate remembers each
+recorded question for 600 seconds (the SDK's own state lifetime), at most 500
+of them.
 
 **The prompt is built server side and treated as an injection target.** The
 person reads it, and it carries text the agent chose (arguments) and text
 anyone who can name a device chose (a resolved SSID or network name). Fixed
 server lines name the tool and its tier. Every caller- or controller-sourced
-value is redacted, neutralised as in ADR 0013, quoted as JSON (so it cannot
-close its own quotes or start a line), escaped where not printable, and put on
-lines beginning `data | `. The prompt says, in server text, that `data |`
-lines are data and cannot approve anything.
+value is quoted as JSON (so it cannot close its own quotes or start a line),
+every character that is not printable is shown as a JSON escape (`\t`,
+`\u200b`, a surrogate pair past U+FFFF), and it is put on lines beginning
+`data | `. It is not neutralised as ADR 0013 neutralises tool output:
+replacing or cutting characters would make different values look alike (a
+tab and a space, a zero-width space and U+FFFD), and the person must see
+exactly what will be written. The shown text parses back to the exact value.
+The prompt says, in server text, that `data |` lines are data and cannot
+approve anything.
+
+Secrets are masked for the prompt by their own walk, not by the response
+redaction, which replaces the whole value under a sensitive key. Under a
+sensitive key every string or number leaf is masked, except a leaf whose own
+key names a reference (`_id`, `*_id`, `*_ids`) and is not itself sensitive;
+lists keep their length and dicts their keys. So a private pre-shared key
+change shows how many keys there are and which network each puts a client
+on, and never the password. The audit and response redaction is unchanged.
 
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).
 A change that cannot be shown whole is refused, never asked about in part:
 more than 32 values in one block (the widest high or critical tool,
 `create_firewall_rule`, has 19 parameters, and a test pins the cap at or above
-the widest), a label over 96 characters, a string longer than ADR 0013's 4096
-character cap (neutralising it would cut its tail), or a prompt over 24,000
-characters. The one exception is `restore_config`'s `backup_json`, a whole
+the widest), a label over 96 characters, or a prompt over 24,000 characters.
+A value the prompt cannot render at all (an integer past Python's 4300 digit
+limit, nesting deep enough to exhaust the stack) is refused the same way and
+recorded with a note in place of the arguments. The one exception is `restore_config`'s `backup_json`, a whole
 backup: the prompt gives its size and a SHA-256 prefix on a server line and
 shows, whole, the plan the preview built from it, which is exactly what runs
 on approval. The controller line names the controller the call resolves to,
@@ -202,14 +223,17 @@ manifest describe one surface. The call refusal is the control.
 `approval` key in `args`). Rejected: replay passes `args` back to the tool,
 and FastMCP refuses an unknown argument, so every approved call would become
 unreplayable. The approval is logged on `mcp_unifi.approval` at INFO instead.
-In `elicit` mode a high or critical record with no `denied_by` is one of three
-things, and only the third is an approved change: a dry run (`dry_run` true in
+In `elicit` mode a high or critical record with no `denied_by` is one of four
+things, and only the last is an approved change: a dry run (`dry_run` true in
 `args`, or left at a default of true), which nobody is asked about; a preview
 record (`preview: true` in `result`, which in this mode carries
 `approval: "elicitation"` in place of `confirm_with`), written before the
-question; or a change that ran after the person approved it, which for a
-preview tool is filed under `confirm_destructive_action` with the preview's
-`operation_id`.
+question; a call whose result carries an error, such as `delete_vlan` on an id
+that does not exist, where the preview body returned the error envelope before
+anything was queued, nobody was asked and nothing changed (the record can
+still read `success: true`); or a change that ran after the person approved
+it, which for a preview tool is filed under `confirm_destructive_action` with
+the preview's `operation_id`.
 
 **Default to `token` and make elicitation opt in.** Rejected: that leaves the
 ceremony as the default, which is the problem ADR 0004 recorded. Clients
@@ -226,10 +250,10 @@ without elicitation break, loudly, with an error that names the setting.
   `accept` on its own approves. This gate keeps the *agent* from approving its
   own change, not a hostile or misconfigured MCP client; a bearer token was
   already full trust in the client, and that is unchanged.
-- **A change too big to show is refused.** A large `restore_config` plan, or
-  an argument string over 4096 characters, cannot be approved by elicitation
-  at all; the operator can restore in smaller steps or, for that run, use
-  `MCP_UNIFI_APPROVAL=token`.
+- **A change too big to show is refused.** A `restore_config` plan over
+  24,000 characters cannot be approved by elicitation at all; the operator
+  can restore in smaller steps or, for that run, use
+  `MCP_UNIFI_APPROVAL=token`. A better way out is a follow-up.
 - **Updates outside the preview set show a raw id.** `update_vlan`,
   `update_wlan`, `update_firewall_rule` and the other non-preview updates
   show the id the agent passed, not the resolved name. Resolving their target
@@ -261,7 +285,12 @@ resolved controller named, an unresolvable controller refused, schema-invalid
 calls refused with the ordinary schema error and no question, an unknown tool
 name given the ordinary unknown tool error, and an abandoned question recorded
 once (by timer, by the next call, or by its own late retry) under the
-preview's `operation_id`. Both eras run end to end.
+preview's `operation_id`, a later retry filed under the same operation, a
+cancelled drain that still records every question, one timer however many
+questions wait, a ticket that holds no copy of a large backup, values shown
+losslessly (a tab and a space, a zero-width space and U+FFFD, all distinct),
+secrets masked while the keys' networks stay visible, and a value too deep or
+too long to render refused with one record. Both eras run end to end.
 
 Not verified by anyone yet: Claude Code with a person present (whether it
 shows the form and returns `accept` with `approve: true`), Claude Desktop, any
