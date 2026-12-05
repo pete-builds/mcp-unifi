@@ -408,3 +408,47 @@ async def test_cancelled_call_is_recorded_and_cancellation_propagates() -> None:
     assert sink.events[0].success is False
     assert sink.events[0].error == _audit.CANCELLED_ERROR
     assert sink.events[0].controller == "office"
+
+
+async def test_an_approved_call_that_raises_is_still_recorded_as_approved() -> None:
+    """The person said yes and the change failed: the record must say both."""
+    sink = _SlowSink()
+    set_audit_log(AuditLog(sink=sink))
+
+    @audited("synthetic_approved_failure", mutates=True, risk="medium")
+    async def synthetic_approved_failure(controller: str = "default") -> str:
+        raise RuntimeError("the controller hung up")
+
+    with pytest.raises(RuntimeError), _audit.approved_through("elicitation"):
+        await synthetic_approved_failure()
+
+    (event,) = sink.events
+    assert event.success is False
+    assert event.approved_by == "elicitation"
+
+
+async def test_an_approved_call_that_is_cancelled_is_still_recorded_as_approved() -> None:
+    """A cancelled approved write may have landed, so the approval stays on its record."""
+    sink = _SlowSink()
+    set_audit_log(AuditLog(sink=sink))
+    started = asyncio.Event()
+
+    @audited("synthetic_approved_cancel", mutates=True, risk="medium")
+    async def synthetic_approved_cancel(controller: str = "default") -> str:
+        started.set()
+        await asyncio.sleep(2)
+        return "{}"
+
+    async def approved_run() -> str:
+        with _audit.approved_through("elicitation"):
+            return await synthetic_approved_cancel()
+
+    task = asyncio.create_task(approved_run())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    (event,) = sink.events
+    assert event.error == _audit.CANCELLED_ERROR
+    assert event.approved_by == "elicitation"

@@ -534,7 +534,7 @@ bytes per record, mean 1,105 bytes**. Per tool, median bytes per record:
 The table was measured on audit schema 1. Schema 2 adds `event_id`,
 `operation_id`, `chain_start`, `prev_hash` and `hash` (ADR 0011): a fixed
 **278 bytes per record** on the stub, so add that to every row. The `approved_by`
-field (ADR 0014) adds about 20 bytes more, 27 on a change a person approved.
+field (ADR 0014) adds 21 bytes more, 30 on a change a person approved.
 
 At roughly 1 KB per call, 10,000 tool calls is about 10 MB. A chatty agent
 polling `list_clients` every minute writes on the order of 1 MB a day.

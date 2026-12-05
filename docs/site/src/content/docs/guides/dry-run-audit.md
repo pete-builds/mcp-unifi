@@ -113,7 +113,7 @@ This is the record the stub wrote for `create_vlan(name="iot", vlan_id=50, subne
   "denied_by": null,
   "error": null,
   "event_id": "86ce43c936484327bb7c0c150a9edff7",
-  "hash": "05c9fddbcaa98ad229a6b6fdba469623b13f4cddbc791f6c08f083f5cc04af44",
+  "hash": "c45e2c2494730835f73eb608b907a9f3f67579c8917df9f024c97e7dddfdcda0",
   "latency_ms": 0.06,
   "operation_id": "86ce43c936484327bb7c0c150a9edff7",
   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -154,7 +154,7 @@ Field notes:
 - **`client_id`**: the authenticated client on the HTTP transport. `null` on stdio or when auth is off.
 - **`denied_by`**: which control refused the call before it reached the tool, or `null` (see below).
 - **`event_id`**: a unique id for this record (32 hex characters).
-- **`approved_by`**: `"elicitation"` when a person approved this high or critical change through the client before it ran, otherwise `null`. Dry runs, reads, previews and everything under `MCP_UNIFI_APPROVAL=token` are `null`. `jq 'select(.approved_by)' audit.jsonl` lists the approved changes.
+- **`approved_by`**: `"elicitation"` when a person approved this high or critical change through the client before it ran, otherwise `null`. Dry runs, reads, previews and everything under `MCP_UNIFI_APPROVAL=token` are `null`. `jq 'select(.approved_by)' audit.jsonl` lists the approved changes, including any that then failed, so read `success` with it.
 - **`operation_id`**: groups the records that make up one change. For an ordinary call it equals the record's own `event_id`. A destructive preview and the `confirm_destructive_action` that executes it share one: the preview's `event_id`. See [Follow one change](#follow-one-change).
 - **`prev_hash`**, **`hash`**: the hash chain. `hash` is SHA-256 over the record without `hash`, and `prev_hash` is the `hash` of the record before it. See [Check the log for tampering](#check-the-log-for-tampering).
 - **`chain_start`**: set only on a record that begins a new chain segment, naming why (`new_log`, `after_unchained`, `after_unreadable`, `process_start`). `null` everywhere else.
