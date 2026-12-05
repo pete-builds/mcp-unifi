@@ -983,3 +983,49 @@ def test_ordinary_entry_labels_are_unchanged_in_the_audit_prefix() -> None:
     for label in ("clients.n8n", "clients.claude-desktop", "clients.a_b.c~d", "default"):
         assert _bracket_label(label) == label
     assert _bracket_label("clients.50%") == "clients.50%25"
+
+
+# ---------------------------------------------------------------------------
+# Entries keyed by a position-assigned client id
+# ---------------------------------------------------------------------------
+
+
+def test_an_entry_keyed_by_a_positional_client_id_refuses_startup(tmp_path: Path) -> None:
+    """A bare token is ``client-<index>``; a policy keyed on that moves with the list."""
+    path = _write(tmp_path, "clients:\n  client-0: {max_risk: low}\n")
+    settings = _http_settings(path, auth_tokens=f"{TOKEN},claude:{OTHER_TOKEN}")
+    with pytest.raises(PolicyFileError) as info:
+        build_server(settings)
+    message = str(info.value)
+    assert "clients entry 'client-0' is keyed by a client id that was assigned by position" in (
+        message
+    )
+    assert "name:token" in message
+    assert TOKEN not in _rendered(info.value)
+
+
+def test_positional_id_control_inserting_a_token_moves_the_id() -> None:
+    """Why it is refused: the same token answers to a different id after an insert."""
+    before = Settings(stub_mode=True, auth_tokens=f"{TOKEN},claude:{OTHER_TOKEN}")
+    after = Settings(stub_mode=True, auth_tokens=f"new:{'c' * 64},{TOKEN},claude:{OTHER_TOKEN}")
+    assert before.auth_token_map[TOKEN]["client_id"] == "client-0"
+    assert after.auth_token_map[TOKEN]["client_id"] == "client-1"
+    assert before.auth_positional_client_ids == {"client-0"}
+    assert after.auth_positional_client_ids == {"client-1"}
+
+
+def test_a_client_the_operator_named_client_0_is_accepted(tmp_path: Path) -> None:
+    """Only the parser's own names are refused; the same text typed as a name is fixed."""
+    path = _write(tmp_path, "clients:\n  client-0: {max_risk: low}\n")
+    settings = _http_settings(path, auth_tokens=f"client-0:{TOKEN},claude:{OTHER_TOKEN}")
+    assert settings.auth_positional_client_ids == set()
+    policy = _policy_mw(build_server(settings))._policy
+    assert policy.clients["client-0"].max_risk == "low"
+
+
+def test_a_positional_client_still_gets_the_default_entry(tmp_path: Path) -> None:
+    """Bare tokens are not refused, only entries keyed on their ids."""
+    path = _write(tmp_path, "default: {max_risk: low}\nclients:\n  claude: {}\n")
+    settings = _http_settings(path, auth_tokens=f"{TOKEN},claude:{OTHER_TOKEN}")
+    policy = _policy_mw(build_server(settings))._policy
+    assert policy.entry_for("client-0") is policy.default

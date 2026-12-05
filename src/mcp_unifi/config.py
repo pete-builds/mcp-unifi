@@ -635,6 +635,18 @@ class Settings(BaseSettings):
             meta["client_id"]: meta["allowed_modules"] for meta in self._auth_entries().values()
         }
 
+    @property
+    def auth_positional_client_ids(self) -> set[str]:
+        """Client ids the parser assigned by position (``client-N``), not the operator.
+
+        A bare token gets ``client-<index>`` from where it sits in the combined
+        token list, so the id moves when a token is added, removed or
+        reordered. Anything keyed on such an id from outside the token list
+        (the policy file, ADR 0015) would then apply to a different client
+        without a word, so :mod:`mcp_unifi.policy` refuses those keys.
+        """
+        return {meta["client_id"] for meta in self._auth_entries().values() if meta["positional"]}
+
     def _auth_file_fragment(self) -> str:
         """Return the CSV fragment ``auth_token_file`` contributes, or ``""``.
 
@@ -692,6 +704,7 @@ class Settings(BaseSettings):
             if not item:
                 continue
             parts = item.split(":", 2)
+            positional = len(parts) == 1
             if len(parts) == 1:
                 client_id, token, scope_str = f"client-{idx}", parts[0].strip(), "*"
             elif len(parts) == 2:
@@ -749,7 +762,11 @@ class Settings(BaseSettings):
                         f"module scope(s) {sorted(unknown)!r}. Known: "
                         f"{sorted(_KNOWN_MODULE_SCOPES)!r} or '*'."
                     )
-            out[token] = {"client_id": client_id, "allowed_modules": allowed}
+            out[token] = {
+                "client_id": client_id,
+                "allowed_modules": allowed,
+                "positional": positional,
+            }
             seen_client_ids.add(client_id)
         return out
 

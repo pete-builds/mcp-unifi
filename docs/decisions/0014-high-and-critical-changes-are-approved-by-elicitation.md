@@ -247,12 +247,22 @@ reversal names carrying both as two confirmations for one action.
 tool list would depend on a setting, and the generated tool reference and
 manifest describe one surface. The call refusal is the control.
 
-**Record the approval on the executed call's audit record** (for example an
-`approval` key in `args`). Rejected: replay passes `args` back to the tool,
-and FastMCP refuses an unknown argument, so every approved call would become
-unreplayable. The approval is logged on `mcp_unifi.approval` at INFO instead.
-In `elicit` mode a high or critical record with no `denied_by` is one of four
-things, and only the last is an approved change: a dry run (`dry_run` true in
+**Record the approval as a key in the executed call's `args`** (for example
+`approval`). Rejected: replay passes `args` back to the tool, and FastMCP
+refuses an unknown argument, so every approved call would become unreplayable.
+
+The approval was at first logged only on `mcp_unifi.approval` at INFO. That
+left the hash-chained audit log unable to show that a person approved a
+change: the application log rotates and nothing chains it. The executed
+call's record now carries `approved_by: "elicitation"`, a field on the record
+itself beside `denied_by`, so replay never passes it back to a tool. It is set
+only on the run the gate was told yes for, by a mark the gate holds around
+that run and `@audited` reads as the call starts. It is `null` on everything
+nobody was asked about, and on every call in `token` mode, where the
+handshake is the agent's own. `jq 'select(.approved_by)'` lists the approved
+changes. Without that field, a high or critical record with no `denied_by`
+in `elicit` mode is one of four things, and only the last is an approved
+change: a dry run (`dry_run` true in
 `args`, or left at a default of true), which nobody is asked about; a preview
 record (`preview: true` in `result`, which in this mode carries
 `approval: "elicitation"` in place of `confirm_with`), written before the
@@ -261,7 +271,7 @@ that does not exist, where the preview body returned the error envelope before
 anything was queued, nobody was asked and nothing changed (the record can
 still read `success: true`); or a change that ran after the person approved
 it, which for a preview tool is filed under `confirm_destructive_action` with
-the preview's `operation_id`.
+the preview's `operation_id`. Only that last kind carries `approved_by`.
 
 **Default to `token` and make elicitation opt in.** Rejected: that leaves the
 ceremony as the default, which is the problem ADR 0004 recorded. Clients

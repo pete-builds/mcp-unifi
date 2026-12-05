@@ -40,6 +40,7 @@ from mcp import types as mt
 from mcp_unifi import approval, audit, audit_chain
 from mcp_unifi.approval import (
     APPROVAL_KEY,
+    APPROVED_BY_ELICITATION,
     DATA_LINE_PREFIX,
     DENIED_BY_APPROVAL,
     MAX_PROMPT_CHARS,
@@ -52,9 +53,10 @@ from mcp_unifi.approval import (
     build_approval_prompt,
     read_answer,
 )
-from mcp_unifi.audit import AuditLog, FileSink, set_audit_log
+from mcp_unifi.audit import AuditLog, FileSink, parse_jsonl, set_audit_log
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.config import ControllerConfig, Settings
+from mcp_unifi.modules import _audit as audit_marks
 from mcp_unifi.modules._audit import risk_of, tool_risks
 from mcp_unifi.modules.network._pending import PREVIEW_TOOLS, get_pending_actions
 from mcp_unifi.scoping import (
@@ -2224,3 +2226,109 @@ async def test_a_schema_refusal_too_deep_to_clean_is_still_recorded(
     (record,) = _events(audit_log_path)
     assert record["denied_by"] == DENIED_BY_SCHEMA
     assert record["args"]["_arguments"] == "not recorded: nested too deeply"
+
+
+# ---------------------------------------------------------------------------
+# The approval is on the audit record
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_change_is_recorded_as_approved(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    async with Client(_server(stub_state), mode=era, elicitation_handler=Person(APPROVE)) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert not result.is_error, _text(result)
+    (event,) = _events(audit_log_path)
+    assert event["tool"] == "create_vlan"
+    assert event["approved_by"] == APPROVED_BY_ELICITATION == "elicitation"
+    # On the envelope, never in args: replay passes args back to the tool.
+    assert "approved_by" not in event["args"] and "approval" not in event["args"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_delete_marks_the_executed_record_not_the_preview(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    network = _lab_network(stub_state)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=Person(APPROVE)) as client:
+        result = await client.call_tool(
+            "delete_vlan", {"network_id": network["_id"]}, raise_on_error=False
+        )
+    assert not result.is_error, _text(result)
+    preview, executed = _events(audit_log_path)
+    assert (preview["tool"], preview["approved_by"]) == ("delete_vlan", None)
+    assert (executed["tool"], executed["approved_by"]) == (
+        "confirm_destructive_action",
+        "elicitation",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_calls_nobody_was_asked_about_are_not_recorded_as_approved(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    """A dry run, a read and a refusal each leave ``approved_by`` empty."""
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        await client.call_tool("create_vlan", {**CREATE_VLAN, "dry_run": True})
+        await client.call_tool("list_networks", {})
+        await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    events = _events(audit_log_path)
+    assert [e["tool"] for e in events] == ["create_vlan", "list_networks", "create_vlan"]
+    assert [e["approved_by"] for e in events] == [None, None, None]
+    assert events[-1]["denied_by"] == DENIED_BY_APPROVAL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_the_approval_mark_does_not_reach_the_next_call(
+    era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    async with Client(_server(stub_state), mode=era, elicitation_handler=Person(APPROVE)) as client:
+        await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+        await client.call_tool("list_networks", {})
+    approved, read = _events(audit_log_path)
+    assert approved["approved_by"] == "elicitation"
+    assert read["approved_by"] is None
+
+
+@pytest.mark.asyncio
+async def test_token_mode_records_no_approval(stub_state: StubState, audit_log_path: Path) -> None:
+    """The handshake the agent completes on its own is not a person's approval."""
+    network = _lab_network(stub_state)
+    async with Client(_server(stub_state, approval_mode="token")) as client:
+        preview = await client.call_tool("delete_vlan", {"network_id": network["_id"]})
+        token = json.loads(_text(preview))["token"]
+        await client.call_tool("confirm_destructive_action", {"token": token})
+        await client.call_tool("create_vlan", CREATE_VLAN)
+    events = _events(audit_log_path)
+    assert len(events) == 3
+    assert [e["approved_by"] for e in events] == [None, None, None]
+
+
+def test_a_record_written_before_the_field_parses_as_not_approved() -> None:
+    old = json.dumps(
+        {"ts": "2026-11-01T00:00:00.000Z", "controller": "default", "tool": "create_vlan"}
+    )
+    new = json.dumps(
+        {
+            "ts": "2026-12-05T00:00:00.000Z",
+            "controller": "default",
+            "tool": "create_vlan",
+            "approved_by": "elicitation",
+        }
+    )
+    assert [e.approved_by for e in parse_jsonl([old, new])] == [None, "elicitation"]
+
+
+def test_the_approval_mark_ends_with_its_block_even_on_an_error() -> None:
+    assert audit_marks._APPROVED_BY.get() is None
+    with pytest.raises(RuntimeError), audit_marks.approved_through("elicitation"):
+        assert audit_marks._APPROVED_BY.get() == "elicitation"
+        raise RuntimeError("the approved run failed")
+    assert audit_marks._APPROVED_BY.get() is None

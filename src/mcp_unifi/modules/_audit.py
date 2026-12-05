@@ -98,7 +98,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from types import MappingProxyType
@@ -199,6 +200,29 @@ _ANNOTATIONS: ContextVar[dict[str, Any] | None] = ContextVar(
 #: ``event_id`` of the audited call in progress, so code inside a tool body can
 #: record which operation it belongs to (see :func:`current_operation_id`).
 _OPERATION: ContextVar[str | None] = ContextVar("mcp_unifi_audit_operation", default=None)
+
+
+#: How the call in progress was approved by a person, set by the approval gate
+#: around the one run it approved (see :func:`approved_through`).
+_APPROVED_BY: ContextVar[str | None] = ContextVar("mcp_unifi_audit_approved_by", default=None)
+
+
+@contextmanager
+def approved_through(how: str) -> Iterator[None]:
+    """Mark every audited call made inside the block as approved by a person.
+
+    The approval gate (:mod:`mcp_unifi.approval`, ADR 0014) wraps the run it
+    was told yes for in this, and nothing else does. ``@audited`` reads the
+    mark when the call starts and writes it to the record's ``approved_by``
+    field, so the hash-chained audit log, not only the application log, shows
+    which high and critical changes a person approved. The mark is reset when
+    the block ends, however it ends, so it never reaches a later call.
+    """
+    reset = _APPROVED_BY.set(how)
+    try:
+        yield
+    finally:
+        _APPROVED_BY.reset(reset)
 
 
 def current_operation_id() -> str | None:
@@ -381,6 +405,8 @@ def audited(
 
             controller = str(kwargs.get("controller", "default"))
             client_id = _current_client_id()
+            # Read once, as the call starts: the gate's mark covers this run.
+            approved_by = _APPROVED_BY.get()
             log = audit.get_audit_log()
             # Allocated before the body runs so a preview can store it on its
             # pending action; the record is written under the same id.
@@ -434,6 +460,7 @@ def audited(
                             client_id=client_id,
                             event_id=event_id,
                             operation_id=operation_id,
+                            approved_by=approved_by,
                         )
                     )
                     raise
@@ -454,6 +481,7 @@ def audited(
                             client_id=client_id,
                             event_id=event_id,
                             operation_id=operation_id,
+                            approved_by=approved_by,
                         )
                     )
                     if cancelled is not None:
@@ -478,6 +506,7 @@ def audited(
                         client_id=client_id,
                         event_id=event_id,
                         operation_id=operation_id,
+                        approved_by=approved_by,
                     )
                 )
                 if cancelled is not None:
@@ -496,6 +525,7 @@ __all__ = [
     "Risk",
     "ToolClassificationConflictError",
     "annotate_audit",
+    "approved_through",
     "audited",
     "classified_tools",
     "continue_operation",
