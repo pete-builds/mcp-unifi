@@ -348,7 +348,7 @@ async def _ready_check(backend: Backend, step: _Step) -> tuple[str, str]:
         await asyncio.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
     version = _text(dev.get("version"))
     if not dev.get("upgradable"):
-        if version != step.from_version:
+        if version != step.from_version and not _older(version, step.from_version):
             step.final_version = version
             return "already", f"no update needed any more (now on {version})"
         return "stop", (
@@ -508,8 +508,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         summary = (
             "Approving this approves the DEVICES, not exact versions: each one gets "
             "whatever firmware the controller offers when its turn comes, which can "
-            "differ from the version shown here; each device's final version is "
-            f"reported. Update {order}. Each device reboots onto its new firmware: an "
+            "differ from the version shown in the plan; each device's final version is "
+            f"reported. Update the {len(steps)} device(s) in the plan, in its order. "
+            "Each device reboots onto its new firmware: an "
             "access point drops its Wi-Fi clients and a switch drops everything "
             "plugged into it, for a few minutes each, one device at a time"
         )

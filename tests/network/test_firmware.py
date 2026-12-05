@@ -381,7 +381,10 @@ async def test_elicit_mode_asks_once_for_the_whole_plan(era: str, stub_state: St
     assert "reboots" in prompt
     # What the yes covers is said in the prompt itself (Codex r5 P1).
     assert "approves the DEVICES" in prompt
-    assert "can differ from the version shown here" in prompt
+    assert "can differ from the version shown in the plan" in prompt
+    # Codex r6: the plan is the one roster; the summary does not list it again,
+    # so a large site still fits under the gate's prompt cap.
+    assert prompt.count("Switch - Office") == 1
     assert status["status"] == "succeeded", status
     assert _upgrade_calls(stub_state) == [AP, SW]
 
@@ -852,3 +855,31 @@ async def test_back_on_an_older_image_is_a_rollback_not_a_success(
 )
 def test_older_compares_dotted_numbers_only(new: str, old: str, older: bool) -> None:
     assert firmware._older(new, old) is older
+
+
+async def test_a_device_downgraded_before_its_turn_is_not_done(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review note: "no update offered any more" only counts as done when
+    the device moved FORWARD; a downgrade before its turn stops the run."""
+    _offer(stub_state, AP, "8.0.1")
+    _offer(stub_state, SW, "7.1.26")
+    real_upgrade = stub_state.upgrade_device
+
+    def upgrade_then_downgrade_switch(mac: str) -> bool:
+        done = real_upgrade(mac)
+        if mac == AP:
+            sw = stub_state.find_device_by_mac(SW)
+            assert sw is not None
+            sw.update({"version": "6.0.0", "upgradable": False})
+        return done
+
+    monkeypatch.setattr(stub_state, "upgrade_device", upgrade_then_downgrade_switch)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert status["steps"][1]["status"] == "failed"
+    assert "nothing was sent" in status["steps"][1]["detail"]
+    assert _upgrade_calls(stub_state) == [AP]
