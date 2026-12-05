@@ -11,7 +11,7 @@ draft: false
 Add or remove custom mDNS service types the gateway forwards between networks.
 
 Use it when a device advertises a service type the gateway's built-in
-list does not include (for example ``_vcrx._tcp``) and clients on
+list does not include (for example ``_home-assistant._tcp``) and clients on
 another network cannot discover it.
 
 Side effects:
@@ -41,7 +41,7 @@ Returns, for a dry run: ``before``, ``after`` (each with ``mode``,
 ## Example
 
 ```python
-set_mdns_services(add=["_vcrx._tcp"], switch_to_custom=True)
+set_mdns_services(add=["_home-assistant._tcp"], switch_to_custom=True)
 ```
 
 ## Parameters

@@ -117,7 +117,7 @@ def _canonical(value: str) -> str:
 
 
 def _default_name(value: str) -> str:
-    """``_vcrx._tcp`` -> ``vcrx``: a readable display name for a new entry."""
+    """``_home-assistant._tcp`` -> ``home-assistant``: a readable display name for a new entry."""
     return service_key(value).split(".", 1)[0].lstrip("_")
 
 
@@ -349,7 +349,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``custom`` mode), ``predefined_services`` (codes such as
         ``apple_airPlay``, ``google_chromecast``, ``printers``),
         ``custom_services`` (``{"name", "address"}`` entries such as
-        ``_vcrx._tcp.local``), and ``networks``: the coverage as the v2
+        ``_home-assistant._tcp.local``), and ``networks``: the coverage as the v2
         global network config (``global_config``, null on controllers
         without it), the setting's own mirror (``setting_mirror``) and each
         LAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with
@@ -389,7 +389,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """Add or remove custom mDNS service types the gateway forwards between networks.
 
         Use it when a device advertises a service type the gateway's built-in
-        list does not include (for example ``_vcrx._tcp``) and clients on
+        list does not include (for example ``_home-assistant._tcp``) and clients on
         another network cannot discover it.
 
         Side effects:
@@ -416,7 +416,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``predefined_services``, ``custom_services``), ``patch`` and
         ``summary``. On apply: ``applied``, ``verified`` and ``current``.
 
-        Example: set_mdns_services(add=["_vcrx._tcp"], switch_to_custom=True)
+        Example: set_mdns_services(add=["_home-assistant._tcp"], switch_to_custom=True)
 
         Args:
             add: Service types to forward, as ``_name._tcp`` or
@@ -440,7 +440,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         if bad:
             return err(
                 f"Not a service type: {bad}. Expected '_name._tcp' or '_name._udp' "
-                "(for example '_vcrx._tcp')."
+                "(for example '_home-assistant._tcp')."
             )
         overlap = {service_key(a) for a in add_list} & {service_key(r) for r in remove_list}
         if overlap:
