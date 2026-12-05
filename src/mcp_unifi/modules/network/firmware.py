@@ -29,8 +29,8 @@ APPROVAL
 The tool is a preview tool (``PREVIEW_TOOLS``): the body queues the plan and
 writes nothing. In token mode (``MCP_UNIFI_APPROVAL=token``, the default) the
 call returns the plan with a token, and one ``confirm_destructive_action``
-starts the whole run. In elicit mode the person is shown the plan in one
-prompt and the run starts on their yes. Either way the executor re-reads
+starts the whole run. In elicit mode (``MCP_UNIFI_APPROVAL=elicit``, opt-in)
+the person is shown the plan in one prompt and the run starts on their yes. Either way the executor re-reads
 every planned device and refuses to start if any of them no longer offers the
 same version, so what runs is what was approved.
 
@@ -241,7 +241,7 @@ def _plan_drift(planned: list[dict[str, str]], devices: list[UniFiRecord]) -> li
     return problems
 
 
-async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
+async def _wait_until_updated(backend: Backend, step: _Step, baseline: str) -> str | None:
     """Poll until the device is connected on its new version. ``None`` = done.
 
     Read errors count as "not back yet": a switch update can cut this server
@@ -265,7 +265,10 @@ async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
                 state = dev.get("state")
                 if version == step.to_version and state == STATE_CONNECTED:
                     return None
-                if state == STATE_CONNECTED and version not in {"", step.from_version}:
+                # ``baseline`` is the version read just before the command: a
+                # device that moved off its previewed version while it waited
+                # its turn is still "not updated yet" on that version.
+                if state == STATE_CONNECTED and version not in {"", step.from_version, baseline}:
                     # The upgrade command names no version: the controller
                     # installs whatever it offers when the command lands.
                     return f"came back on {version}, not the approved {step.to_version}"
@@ -281,7 +284,7 @@ async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
 async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
     """Re-read one device just before its upgrade.
 
-    Returns ``("go", "")``, ``("already", detail)`` when it is already on the
+    Returns ``("go", <version read now>)``, ``("already", detail)`` when it is already on the
     approved version, or ``("stop", reason)``. The plan is approved once but a
     run can last an hour: a newer build published mid-run would otherwise be
     installed on a later device in place of the version the person approved,
@@ -313,7 +316,7 @@ async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
             f"the controller now offers {offered or 'no named version'}, "
             f"not the approved {step.to_version}; nothing was sent to this device"
         )
-    return "go", ""
+    return "go", _text(dev.get("version"))
 
 
 def _stop(job: FirmwareJob, index: int, reason: str) -> None:
@@ -360,7 +363,10 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
             else:
                 if not accepted:
                     step.detail = "the controller does not know this device"
-            problem = (await _wait_until_updated(backend, step)) if accepted else step.detail
+            baseline = reason  # the version read just before the command
+            problem = (
+                (await _wait_until_updated(backend, step, baseline)) if accepted else step.detail
+            )
             if problem is not None:
                 _stop(job, index, problem)
                 return
@@ -424,7 +430,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
           asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this
           returns the plan with a token, and one ``confirm_destructive_action``
           call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``
-          the person is shown the plan in a single prompt instead.
+          (opt-in) the person is shown the plan in a single prompt instead.
         - Only one update job runs at a time on this server.
 
         Example: start_firmware_update(dry_run=True)

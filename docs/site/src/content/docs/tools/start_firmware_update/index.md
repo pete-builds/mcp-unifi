@@ -44,7 +44,7 @@ Side effects:
   asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this
   returns the plan with a token, and one ``confirm_destructive_action``
   call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``
-  the person is shown the plan in a single prompt instead.
+  (opt-in) the person is shown the plan in a single prompt instead.
 - Only one update job runs at a time on this server.
 
 ## Example

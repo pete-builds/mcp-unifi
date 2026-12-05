@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -144,17 +145,29 @@ def _filter_by_camera(events: list[dict[str, Any]], camera_id: str) -> list[dict
     return [e for e in events if e.get("camera") == camera_id]
 
 
+_VERSION = re.compile(r"^(\d+(?:\.\d+)*)(.*)$")
+
+
 def _behind(current: str, latest: str) -> bool:
     """``True`` when ``current`` is older than ``latest``.
 
-    Dotted numeric versions compare as numbers, so a camera on a beta build
-    newer than the published one is not reported as "update waiting". Anything
-    that does not parse falls back to "differs".
+    The leading dotted numbers compare as numbers, so a camera on a beta build
+    newer than the published one (``4.73.1-beta.1`` against ``4.72.38``) is not
+    reported as "update waiting". On equal numbers a suffixed prerelease is
+    older than the plain release. Anything without leading numbers falls back
+    to "differs".
     """
-    try:
-        return tuple(int(p) for p in current.split(".")) < tuple(int(p) for p in latest.split("."))
-    except ValueError:
+    cur, lat = _VERSION.match(current), _VERSION.match(latest)
+    if cur is None or lat is None:
         return current != latest
+    cur_nums = [int(p) for p in cur.group(1).split(".")]
+    lat_nums = [int(p) for p in lat.group(1).split(".")]
+    width = max(len(cur_nums), len(lat_nums))  # "4.72" is "4.72.0"
+    cur_nums += [0] * (width - len(cur_nums))
+    lat_nums += [0] * (width - len(lat_nums))
+    if cur_nums != lat_nums:
+        return cur_nums < lat_nums
+    return bool(cur.group(2)) and not lat.group(2)
 
 
 def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> None:

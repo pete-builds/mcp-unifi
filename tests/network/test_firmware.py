@@ -662,3 +662,82 @@ def test_a_device_offered_its_own_version_is_left_out() -> None:
     )
     assert plan["steps"] == []
     assert plan["not_included"][0]["reason"] == "already on the offered version"
+
+
+async def test_a_device_that_moved_versions_while_waiting_is_not_misread(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex round 3: the success baseline is the version read just before the
+    command, not the previewed one. A device that moved 7.0.92 -> 7.0.95 while
+    waiting, still offered 8.0.1, must not read as "came back on 7.0.95"."""
+    monkeypatch.setattr(firmware, "DEVICE_TIMEOUT_SECONDS", 5.0)
+    _offer(stub_state, AP, "8.0.1")
+    preview = await _call(stub_server, "start_firmware_update")
+    ap = stub_state.find_device_by_mac(AP)
+    assert ap is not None
+    ap["version"] = "7.0.95"  # moved on its own, target unchanged
+    polls = {"n": 0}
+    real_find = stub_state.find_device_by_mac
+
+    def slow_install(mac: str) -> bool:
+        stub_state.audit_log.append({"action": "upgrade_device", "mac": mac})
+        return True
+
+    def find(mac: str) -> dict[str, Any] | None:
+        polls["n"] += 1
+        if polls["n"] == 3:  # pre-check, one poll still on 7.0.95, then installed
+            dev = real_find(mac)
+            assert dev is not None
+            dev.update({"version": "8.0.1", "upgradable": False, "state": 1})
+        return real_find(mac)
+
+    monkeypatch.setattr(stub_state, "upgrade_device", slow_install)
+    monkeypatch.setattr(stub_state, "find_device_by_mac", find)
+    started = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+
+
+def test_a_device_marked_not_adopted_is_left_out() -> None:
+    plan = firmware.build_plan(
+        [
+            {
+                "mac": AP,
+                "type": "uap",
+                "name": "AP",
+                "adopted": False,
+                "upgradable": True,
+                "version": "8.0.0",
+                "upgrade_to_firmware": "8.0.1",
+            }
+        ]
+    )
+    assert plan["steps"] == []
+    assert plan["not_included"][0]["reason"] == "not adopted"
+
+
+async def test_a_connected_device_with_no_version_yet_is_waited_for(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty version while connected is "not known yet", not "another version"."""
+    monkeypatch.setattr(firmware, "DEVICE_TIMEOUT_SECONDS", 5.0)
+    _offer(stub_state, AP, "8.0.1")
+    real_find = stub_state.find_device_by_mac
+    polls = {"n": 0}
+
+    def find(mac: str) -> dict[str, Any] | None:
+        dev = real_find(mac)
+        if dev is not None and _upgrade_calls(stub_state) and polls["n"] == 0:
+            polls["n"] += 1  # the first poll after the command: no version yet
+            return {**dev, "version": "", "state": 1}
+        return dev
+
+    monkeypatch.setattr(stub_state, "find_device_by_mac", find)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+    assert polls["n"] == 1

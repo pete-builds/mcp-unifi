@@ -275,3 +275,20 @@ async def test_list_camera_firmware_beta_ahead_of_latest_is_not_waiting(
     result = await _call(protect_registry, "list_camera_firmware")
     by_name = {c["name"]: c for c in result["cameras"]}
     assert by_name["Front Door"]["update_available"] is False
+
+
+@pytest.mark.parametrize(
+    ("current", "latest", "behind"),
+    [
+        ("4.73.1-beta.1", "4.72.38", False),  # suffixed beta ahead of latest
+        ("4.72.38-beta.2", "4.72.38", True),  # prerelease of the published build
+        ("4.72.38", "4.72.38", False),
+        ("4.69.55", "4.72.38", True),
+        ("abc", "4.72.38", True),  # unparseable: falls back to "differs"
+        ("4.72", "4.72.0", False),  # missing parts are zeros
+    ],
+)
+def test_camera_version_compare(current: str, latest: str, behind: bool) -> None:
+    from mcp_unifi.modules.protect import _behind
+
+    assert _behind(current, latest) is behind
