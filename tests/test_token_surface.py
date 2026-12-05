@@ -365,6 +365,11 @@ async def test_instructions_preview_claim_holds_for_every_named_tool(
             # it is what queues a preview.
             "restore_config": {"backup_json": backup, "dry_run": False},
             "set_guest_portal": {"auth": "hotspot"},
+            "set_mdns_services": {
+                "add": ["_vcrx._tcp"],
+                "switch_to_custom": True,
+                "dry_run": False,
+            },
         }
         before = snapshot()
         for name, args in calls.items():
@@ -383,7 +388,10 @@ async def test_instructions_preview_claim_holds_for_every_named_tool(
         assert snapshot() == before
 
         named = {t.name for t in await client.list_tools() if t.name.startswith("delete_")}
-    assert named | {"restore_config", "set_guest_portal"} == {*calls, "delete_firewall_policy"}
+    assert named | {"restore_config", "set_guest_portal", "set_mdns_services"} == {
+        *calls,
+        "delete_firewall_policy",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -399,12 +407,13 @@ def test_tool_title_spells_acronyms() -> None:
     assert tool_title("create_static_dhcp_lease") == "Create Static DHCP Lease"
     assert tool_title("list_ap_groups") == "List AP Groups"
     assert tool_title("list_clients") == "List Clients"
+    assert tool_title("get_mdns_settings") == "Get mDNS Settings"
 
 
 async def test_every_tool_sets_its_own_title(server: FastMCP) -> None:
     """Set on the tool, not left to FastMCP's ``str.title()`` fallback."""
     tools = await server.list_tools()
-    assert len(tools) == 142
+    assert len(tools) == 144
     missing = sorted(t.name for t in tools if not t.title)
     assert missing == []
     wrong = sorted(t.name for t in tools if t.title != tool_title(t.name))

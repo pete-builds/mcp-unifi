@@ -1474,7 +1474,7 @@ def install_approval_gate(
         logger.warning(
             "approval by elicitation is OFF (MCP_UNIFI_APPROVAL=token): high and "
             "critical risk changes run without asking a person. Deletes, "
-            "restore_config and set_guest_portal keep the preview and "
+            "restore_config, set_guest_portal and set_mdns_services keep the preview and "
             "confirm_destructive_action handshake, which the same agent can "
             "complete on its own: ceremony, not consent (ADR 0004). Use this only "
             "for clients that cannot elicit."

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **mDNS proxy tools.** `get_mdns_settings` (read-only, low) shows the gateway's mDNS reflector: `mode` (`auto`, `all` or `custom`), the predefined and custom service lists, and network coverage from all three places a controller keeps it (the Network 11 v2 `global/config/network` object, the setting's own mirror, and each LAN's `mdns_enabled` flag), with `sources_agree` because on Network 11.0.99 they disagree. `set_mdns_services` (high) adds or removes custom service types such as `_vcrx._tcp`. It recomputes the list from a fresh read at apply time so every existing service is kept, refuses `all` and unknown modes, changes `auto` to `custom` only with `switch_to_custom=True` (keeping every predefined service), defaults to a dry run showing the full before and after state, applies through elicitation or `confirm_destructive_action`, and reads the write back, erroring if the controller answered ok without storing it. It never changes which networks are covered. Setting shape probed read-only on a UCG-Fiber (Network 11.0.99).
+
 ## [0.33.0] - 2026-11-29
 
 > **Cheaper to read, harder to steer.** Every tool now declares a risk tier,

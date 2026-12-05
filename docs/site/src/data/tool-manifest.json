@@ -1,5 +1,5 @@
 {
-  "tool_count": 142,
+  "tool_count": 144,
   "tools": [
     {
       "description": "Return credentials expiring within ``days_ahead`` days.\n\nSide effects: None (read-only).\n\nIterates ``list_credentials`` client-side and filters to those whose\n``expires_at`` (epoch milliseconds) falls inside the window\n``[now, now + days_ahead]``. Each entry includes ``days_until_expiry``\nso the LLM can sort and summarise without re-doing the math.\nCredentials with no ``expires_at`` (typical for mobile credentials)\nare left out and only counted in ``no_expiry_count``. Two more lists\nkeep nothing hidden: ``already_expired`` holds credentials whose\n``expires_at`` is already in the past (with ``days_since_expiry``),\nand ``unparseable_expiry`` holds credentials whose ``expires_at`` is\npresent but is not an epoch-millisecond number (a string, seconds, 0),\nso a bad value is reported rather than skipped.\n\nExample: audit_expiring_credentials(days_ahead=14)",
@@ -1882,6 +1882,22 @@
       "risk": "low"
     },
     {
+      "description": "Show the gateway's mDNS proxy (Multicast DNS reflector) settings.\n\nSide effects: None (read-only).\n\nReturns ``mode`` (``auto``, ``all`` or ``custom``) with\n``mode_meaning``, ``custom_services_in_effect`` (true only in\n``custom`` mode), ``predefined_services`` (codes such as\n``apple_airPlay``, ``google_chromecast``, ``printers``),\n``custom_services`` (``{\"name\", \"address\"}`` entries such as\n``_vcrx._tcp.local``), and ``networks``: the coverage as the v2\nglobal network config (``global_config``, null on controllers\nwithout it), the setting's own mirror (``setting_mirror``) and each\nLAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with\n``sources_agree`` (``null`` when coverage cannot be compared) and a\n``note`` when they disagree.\n\nUse ``set_mdns_services`` to add or remove a custom service type.\n\nExample: get_mdns_settings(controller=\"default\")",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_mdns_settings",
+      "risk": "low"
+    },
+    {
       "description": "Show one network's full record, grouped into readable sections.\n\nSide effects: None (read-only). This is the deep view that complements\n``list_networks`` (the summary). Use it to inspect a network's DHCP\nscope, IPv6 configuration, and VPN fields before editing with\n``update_vlan`` / ``set_lan_ipv6``.\n\nResolve the network by ``network_id`` (preferred, from\n``list_networks``) or by ``name`` (case-insensitive; errors if the name\nis ambiguous). Returns:\n\n- ``network``: identity fields (``_id``, ``name``, ``purpose``,\n  ``vlan``, ``vlan_enabled``, ``ip_subnet``, ``enabled``,\n  ``networkgroup``).\n- ``dhcp``: every ``dhcpd_*`` key (lease window, gateway/DNS toggles,\n  lease time, NTP/WINS) plus the IPv6 DHCP (``dhcpdv6_*``) keys.\n- ``ipv6``: the LAN IPv6 view: ``ipv6_interface_type``,\n  ``ipv6_ra_enabled``, ``ipv6_client_address_assignment``,\n  ``ipv6_pd_start`` / ``ipv6_pd_stop`` (the delegated-prefix window),\n  and the RA tuning keys. Empty section on a network with no IPv6.\n- ``vpn``: VPN-related keys (``vpn_type``, ``*_vpn_*``,\n  ``remote_vpn_*``) when the network is a VPN; empty otherwise.\n- ``raw``: the complete unfiltered record, so nothing is hidden.\n\nExample: get_network_details(name=\"Default\")",
       "input_schema": {
         "additionalProperties": false,
@@ -3523,6 +3539,62 @@
         "type": "object"
       },
       "name": "set_lan_ipv6",
+      "risk": "high"
+    },
+    {
+      "description": "Add or remove custom mDNS service types the gateway forwards between networks.\n\nUse it when a device advertises a service type the gateway's built-in\nlist does not include (for example ``_vcrx._tcp``) and clients on\nanother network cannot discover it.\n\nSide effects:\n- Every existing custom service and every predefined service is\n  kept. The custom list is recomputed from the record as it reads at\n  apply time: (current - remove) + add.\n- Custom services are only used in ``custom`` mode. In ``auto`` mode\n  an ``add`` is refused unless ``switch_to_custom=True``, which sets\n  ``mode=\"custom\"`` and keeps every predefined service listed now.\n  ``all`` mode, or a mode this tool does not know, is refused.\n- Does not change which networks mDNS covers.\n- Defaults to ``dry_run=True``, which returns the full before and\n  after state and writes nothing. With ``dry_run=False``, by default\n  (``MCP_UNIFI_APPROVAL=elicit``) the person is shown the change and\n  asked through the MCP client, and it is written once they approve;\n  with ``MCP_UNIFI_APPROVAL=token`` this returns a confirmation token\n  for ``confirm_destructive_action``.\n- The write is read back; a controller that answers ok without\n  storing the change yields an error with the stored state.\n\nIdempotent: adding a service already listed changes nothing.\n\nReturns, for a dry run: ``before``, ``after`` (each with ``mode``,\n``predefined_services``, ``custom_services``), ``patch`` and\n``summary``. On apply: ``applied``, ``verified`` and ``current``.\n\nExample: set_mdns_services(add=[\"_vcrx._tcp\"], switch_to_custom=True)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Service types to forward, as ``_name._tcp`` or\n``_name._udp`` (``.local`` optional). Stored as\n``_name._tcp.local`` with display name ``name``."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": true,
+            "description": "Preview only (default ``True``).",
+            "type": "boolean"
+          },
+          "remove": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Custom service types to stop forwarding, same form. Each\nmust be in the current custom list. Predefined services are\nnot removed by this tool."
+          },
+          "switch_to_custom": {
+            "default": false,
+            "description": "Allow changing ``mode`` from ``auto`` to\n``custom`` so custom services take effect.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "set_mdns_services",
       "risk": "high"
     },
     {

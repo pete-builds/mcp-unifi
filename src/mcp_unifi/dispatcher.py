@@ -495,6 +495,7 @@ _TITLE_WORDS: dict[str, str] = {
     "dns": "DNS",
     "iot": "IoT",
     "ipv6": "IPv6",
+    "mdns": "mDNS",
     "lan": "LAN",
     "rssi": "RSSI",
     "tx": "TX",

@@ -114,6 +114,11 @@
   answer: get_guest_portal
   trap: list_wlans
 
+- id: mdns_services
+  prompt: "Why can't my TV on the TRUSTED network discover a service advertised on the Default network? Which mDNS services does the gateway forward?"
+  answer: get_mdns_settings
+  trap: get_network_details
+
 - id: ips_state
   prompt: "Is intrusion prevention enabled?"
   answer: get_threat_management
