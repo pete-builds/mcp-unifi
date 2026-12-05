@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -151,12 +152,12 @@ class FirmwareJob:
             where = f", now updating {current.name}" if current else ""
             return f"Running: {done} of {total} devices updated{where}."
         if self.status == "succeeded":
-            newer = [
+            differs = [
                 f"{s.name} on {s.final_version} ({s.to_version} was offered)"
                 for s in self.steps
                 if s.final_version and s.final_version != s.to_version
             ]
-            note = f" Newer than offered at approval: {'; '.join(newer)}." if newer else ""
+            note = f" Not the version offered at approval: {'; '.join(differs)}." if differs else ""
             return f"Finished: all {total} devices updated.{note}"
         failed = next((s for s in self.steps if s.status == "failed"), None)
         at = f" at {failed.name}: {failed.detail}" if failed else f": {self.stopped_because}"
@@ -242,6 +243,23 @@ def build_plan(devices: list[UniFiRecord]) -> dict[str, Any]:
     return {"steps": steps, "not_included": skipped}
 
 
+_DOTTED = re.compile(r"^\d+(?:\.\d+)*$")
+
+
+def _older(new: str, old: str) -> bool:
+    """``True`` only when both are dotted numbers and ``new`` sorts below ``old``.
+
+    UniFi device firmware is dotted numbers (``8.0.1.17079``). Anything else
+    cannot be ordered, and is judged by "it changed" alone.
+    """
+    if not (_DOTTED.match(new) and _DOTTED.match(old)):
+        return False
+    a = [int(p) for p in new.split(".")]
+    b = [int(p) for p in old.split(".")]
+    width = max(len(a), len(b))
+    return a + [0] * (width - len(a)) < b + [0] * (width - len(b))
+
+
 def _plan_drift(planned: list[dict[str, str]], devices: list[UniFiRecord]) -> list[str]:
     """Reasons the approved plan no longer matches the controller, if any."""
     problems: list[str] = []
@@ -280,6 +298,13 @@ async def _wait_until_updated(backend: Backend, step: _Step, baseline: str) -> s
                 version = _text(dev.get("version"))
                 state = dev.get("state")
                 if state == STATE_CONNECTED and version and version != baseline:
+                    if _older(version, baseline):
+                        # A failed flash can boot a backup image: a different
+                        # version is not proof of an update when it is older.
+                        return (
+                            f"came back on {version}, older than the {baseline} it "
+                            "had before the update (a possible rollback)"
+                        )
                     step.final_version = version
                     return None
                 last_seen = f"state {state}, version {version or 'unknown'}"
@@ -309,17 +334,27 @@ async def _ready_check(backend: Backend, step: _Step) -> tuple[str, str]:
         else:
             if dev is None:
                 return "stop", "the device is no longer on the controller"
-            if dev.get("state") == STATE_CONNECTED:
+            if dev.get("state") == STATE_CONNECTED and _text(dev.get("version")):
                 break
-            waiting = f"it was not online (state {dev.get('state')})"
+            if dev.get("state") == STATE_CONNECTED:
+                # Without a version there is no baseline to tell "updated"
+                # from "not yet" afterwards, so nothing is sent until there is.
+                waiting = "it reported no firmware version"
+            else:
+                waiting = f"it was not online (state {dev.get('state')})"
         if time.monotonic() >= deadline:
             minutes = round(READY_TIMEOUT_SECONDS / 60)
             return "stop", f"nothing was sent: after {minutes} minutes {waiting}"
         await asyncio.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
     version = _text(dev.get("version"))
     if not dev.get("upgradable"):
-        step.final_version = version
-        return "already", f"no update needed any more (on {version or 'unknown'})"
+        if version != step.from_version:
+            step.final_version = version
+            return "already", f"no update needed any more (now on {version})"
+        return "stop", (
+            f"the controller no longer offers it an update and it is still on {version}; "
+            "nothing was sent"
+        )
     return "go", version
 
 
@@ -414,8 +449,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
           Wi-Fi clients for a few minutes, a switch drops everything plugged
           into it.
         - One device at a time. The next starts only after the last is back
-          online on the offered version. The first failure, or a device not
-          back within 20 minutes, stops the job and leaves the rest untouched.
+          online on a new, not older, version. The first failure, a device not
+          back within 20 minutes, or one back on an older version (a possible
+          rollback) stops the job and leaves the rest untouched.
         - The approval covers the device list, once: each device is updated
           to whatever firmware the controller offers when its turn comes (the
           controller's upgrade command names no version). The versions in the
@@ -465,12 +501,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         plan = build_plan(devices)
         steps: list[dict[str, str]] = plan["steps"]
         not_included: list[dict[str, str]] = plan["not_included"]
-        names = ", ".join(f"{s['name']} ({s['from_version']} -> {s['to_version']})" for s in steps)
+        names = ", ".join(
+            f"{s['name']} (on {s['from_version']}, offered {s['to_version']})" for s in steps
+        )
         order = f"{len(steps)} device(s) in this order: {names}"
         summary = (
-            f"Update {order}. Each device reboots onto its new firmware: an access "
-            "point drops its Wi-Fi clients and a switch drops everything plugged "
-            "into it, for a few minutes each, one device at a time"
+            "Approving this approves the DEVICES, not exact versions: each one gets "
+            "whatever firmware the controller offers when its turn comes, which can "
+            "differ from the version shown here; each device's final version is "
+            f"reported. Update {order}. Each device reboots onto its new firmware: an "
+            "access point drops its Wi-Fi clients and a switch drops everything "
+            "plugged into it, for a few minutes each, one device at a time"
         )
         if not steps:
             return format_json(

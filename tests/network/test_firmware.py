@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -344,7 +345,7 @@ async def test_a_device_already_on_the_approved_version_is_not_sent_again(
 
     status = await _call(stub_server, "get_firmware_update_status")
     assert status["status"] == "succeeded", status
-    assert status["steps"][1]["detail"] == "no update needed any more (on 7.1.26)"
+    assert status["steps"][1]["detail"] == "no update needed any more (now on 7.1.26)"
     assert status["steps"][1]["final_version"] == "7.1.26"
     assert _upgrade_calls(stub_state) == [AP]
 
@@ -372,11 +373,15 @@ async def test_elicit_mode_asks_once_for_the_whole_plan(era: str, stub_state: St
         status = json.loads(_result_text(await client.call_tool("get_firmware_update_status", {})))
 
     assert len(person.prompts) == 1  # one approval, two devices
-    prompt = person.prompts[0]
+    # The gate splits long values into "continued" lines; read them joined.
+    prompt = re.sub(r"\ndata \| target [a-z_]+, continued: ", "", person.prompts[0])
     # The person sees what they consent to: every device, from and to, and the reboot.
     for text in ("U7 Pro - Living Room", "7.0.92", "8.0.1", "Switch - Office", "7.0.50", "7.1.26"):
         assert text in prompt, (text, prompt)
     assert "reboots" in prompt
+    # What the yes covers is said in the prompt itself (Codex r5 P1).
+    assert "approves the DEVICES" in prompt
+    assert "can differ from the version shown here" in prompt
     assert status["status"] == "succeeded", status
     assert _upgrade_calls(stub_state) == [AP, SW]
 
@@ -673,6 +678,7 @@ async def test_a_connected_device_with_no_version_yet_is_waited_for(
     status = await _call(stub_server, "get_firmware_update_status")
     assert status["status"] == "succeeded", status
     assert polls["n"] == 1
+    assert status["steps"][0]["final_version"] == "8.0.1"  # not the empty reading
 
 
 # ---------------------------------------------------------------------------
@@ -697,7 +703,7 @@ async def test_a_newer_offer_after_approval_still_runs_and_is_flagged(
     step = status["steps"][0]
     assert step["to_version"] == "8.0.1" and step["final_version"] == "8.0.2"
     assert step["detail"] == "online on 8.0.2 (8.0.1 was offered when approved)"
-    assert "Newer than offered at approval" in status["summary"]
+    assert "Not the version offered at approval" in status["summary"]
     assert "8.0.2 (8.0.1 was offered)" in status["summary"]
 
 
@@ -741,3 +747,108 @@ async def test_back_online_on_the_old_version_is_not_done(
     status = await _call(stub_server, "get_firmware_update_status")
     assert status["status"] == "failed"
     assert "did not come back on a new version" in status["steps"][0]["detail"]
+
+
+async def test_a_device_with_no_reported_version_is_never_sent_the_command(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex r5 P1: with no version there is no baseline, so any later version
+    would read as success. Wait for one; send nothing if it never comes."""
+    monkeypatch.setattr(firmware, "READY_TIMEOUT_SECONDS", 0.05)
+    _offer(stub_state, AP, "8.0.1")
+    real_find = stub_state.find_device_by_mac
+
+    def no_version(mac: str) -> dict[str, Any] | None:
+        dev = real_find(mac)
+        return {**dev, "version": ""} if dev is not None else None
+
+    monkeypatch.setattr(stub_state, "find_device_by_mac", no_version)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert "reported no firmware version" in status["steps"][0]["detail"]
+    assert _upgrade_calls(stub_state) == []
+
+
+async def test_a_withdrawn_offer_with_no_version_change_stops_the_run(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex r5 P2: an update that disappears while the device waits its turn,
+    with the firmware unchanged, is not "done"."""
+    _offer(stub_state, AP, "8.0.1")
+    _offer(stub_state, SW, "7.1.26")
+    real_upgrade = stub_state.upgrade_device
+
+    def upgrade_then_withdraw(mac: str) -> bool:
+        done = real_upgrade(mac)
+        if mac == AP:
+            sw = stub_state.find_device_by_mac(SW)
+            assert sw is not None
+            sw.update({"upgradable": False})  # offer pulled, still on 7.0.50
+            sw.pop("upgrade_to_firmware", None)
+        return done
+
+    monkeypatch.setattr(stub_state, "upgrade_device", upgrade_then_withdraw)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert [s["status"] for s in status["steps"]] == ["done", "failed"]
+    assert (
+        "no longer offers it an update and it is still on 7.0.50" in (status["steps"][1]["detail"])
+    )
+    assert _upgrade_calls(stub_state) == [AP]
+
+
+async def test_the_dry_run_plan_says_offered_not_promised(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, AP, "8.0.1")
+    result = await _call(stub_server, "start_firmware_update", {"dry_run": True})
+    assert "U7 Pro - Living Room (on 7.0.92, offered 8.0.1)" in result["summary"]
+
+
+async def test_back_on_an_older_image_is_a_rollback_not_a_success(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of 82a519a: a failed flash can boot a backup on an older version;
+    "different" is not "updated". Stop at once, touch nothing after it."""
+    monkeypatch.setattr(firmware, "DEVICE_TIMEOUT_SECONDS", 60.0)
+    _offer(stub_state, AP, "8.0.1")
+    _offer(stub_state, SW, "7.1.26")
+
+    def boots_backup(mac: str) -> bool:
+        dev = stub_state.find_device_by_mac(mac)
+        assert dev is not None
+        stub_state.audit_log.append({"action": "upgrade_device", "mac": mac})
+        dev.update({"version": "6.9.9", "state": 1})
+        return True
+
+    monkeypatch.setattr(stub_state, "upgrade_device", boots_backup)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert status["steps"][0]["detail"] == (
+        "came back on 6.9.9, older than the 7.0.92 it had before the update (a possible rollback)"
+    )
+    assert status["steps"][1]["status"] == "not_started"
+    assert _upgrade_calls(stub_state) == [AP]
+
+
+@pytest.mark.parametrize(
+    ("new", "old", "older"),
+    [
+        ("6.9.9", "7.0.92", True),
+        ("8.0.1", "7.0.92", False),
+        ("8.0.1.17079", "8.0.1", False),
+        ("8.0", "8.0.0", False),
+        ("8.0.1-rc1", "8.0.2", False),  # not orderable: judged by "changed" alone
+    ],
+)
+def test_older_compares_dotted_numbers_only(new: str, old: str, older: bool) -> None:
+    assert firmware._older(new, old) is older

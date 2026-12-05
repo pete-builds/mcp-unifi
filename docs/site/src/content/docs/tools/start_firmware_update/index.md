@@ -22,8 +22,9 @@ Side effects:
   Wi-Fi clients for a few minutes, a switch drops everything plugged
   into it.
 - One device at a time. The next starts only after the last is back
-  online on the offered version. The first failure, or a device not
-  back within 20 minutes, stops the job and leaves the rest untouched.
+  online on a new, not older, version. The first failure, a device not
+  back within 20 minutes, or one back on an older version (a possible
+  rollback) stops the job and leaves the rest untouched.
 - The approval covers the device list, once: each device is updated
   to whatever firmware the controller offers when its turn comes (the
   controller's upgrade command names no version). The versions in the
