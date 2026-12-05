@@ -333,6 +333,8 @@ async def test_instructions_preview_claim_holds_for_every_named_tool(
     ) in SERVER_INSTRUCTIONS
     network = states[0]
     network.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})
+    # An access point with firmware waiting, so start_firmware_update queues a plan.
+    network.devices[1].update({"upgradable": True, "upgrade_to_firmware": "9.9.9"})
 
     def snapshot() -> str:
         public = {k: v for k, v in vars(network).items() if not k.startswith("_")}
@@ -365,6 +367,7 @@ async def test_instructions_preview_claim_holds_for_every_named_tool(
             # it is what queues a preview.
             "restore_config": {"backup_json": backup, "dry_run": False},
             "set_guest_portal": {"auth": "hotspot"},
+            "start_firmware_update": {},
         }
         before = snapshot()
         for name, args in calls.items():
@@ -383,7 +386,10 @@ async def test_instructions_preview_claim_holds_for_every_named_tool(
         assert snapshot() == before
 
         named = {t.name for t in await client.list_tools() if t.name.startswith("delete_")}
-    assert named | {"restore_config", "set_guest_portal"} == {*calls, "delete_firewall_policy"}
+    assert named | {"restore_config", "set_guest_portal", "start_firmware_update"} == {
+        *calls,
+        "delete_firewall_policy",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +410,7 @@ def test_tool_title_spells_acronyms() -> None:
 async def test_every_tool_sets_its_own_title(server: FastMCP) -> None:
     """Set on the tool, not left to FastMCP's ``str.title()`` fallback."""
     tools = await server.list_tools()
-    assert len(tools) == 142
+    assert len(tools) == 145
     missing = sorted(t.name for t in tools if not t.title)
     assert missing == []
     wrong = sorted(t.name for t in tools if t.title != tool_title(t.name))

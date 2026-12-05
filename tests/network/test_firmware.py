@@ -1,0 +1,305 @@
+"""Tests for ``mcp_unifi.modules.network.firmware`` (rolling firmware update)."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+import respx
+from fastmcp import FastMCP
+
+from mcp_unifi.clients.stubs import StubState
+from mcp_unifi.clients.unifi import UniFiError
+from mcp_unifi.modules.network import firmware
+from tests.network.conftest import BASE, _call
+
+GW = "f4:e2:c6:00:00:01"
+AP = "f4:e2:c6:00:00:02"
+SW = "f4:e2:c6:00:00:03"
+AP2 = "f4:e2:c6:00:00:09"
+
+
+@pytest.fixture(autouse=True)
+def _fast_jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(firmware, "POLL_SECONDS", 0.0)
+    monkeypatch.setattr(firmware, "DEVICE_TIMEOUT_SECONDS", 0.05)
+    firmware.reset_firmware_jobs()
+    yield
+    firmware.reset_firmware_jobs()
+
+
+def _offer(state: StubState, mac: str, to_version: str) -> dict[str, Any]:
+    dev = state.find_device_by_mac(mac)
+    assert dev is not None
+    dev.update({"upgradable": True, "upgrade_to_firmware": to_version, "state": 1})
+    return dev
+
+
+def _add_second_ap(state: StubState) -> dict[str, Any]:
+    ap = copy.deepcopy(state.find_device_by_mac(AP))
+    assert ap is not None
+    ap.update({"_id": "ap-2", "mac": AP2, "name": "A Bedroom AP"})
+    state.devices.append(ap)
+    return ap
+
+
+def _upgrade_calls(state: StubState) -> list[str]:
+    return [e["mac"] for e in state.audit_log if e.get("action") == "upgrade_device"]
+
+
+async def _start(server: FastMCP) -> dict[str, Any]:
+    preview = await _call(server, "start_firmware_update")
+    assert preview["preview"] is True, preview
+    started: dict[str, Any] = await _call(
+        server, "confirm_destructive_action", {"token": preview["token"]}
+    )
+    return started
+
+
+async def _finish(job_id: str) -> None:
+    job = firmware._JOBS[job_id]
+    assert job.task is not None
+    await asyncio.wait_for(job.task, timeout=5)
+
+
+async def test_dry_run_orders_aps_before_switches_and_skips_the_gateway(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, SW, "7.1.26")
+    _offer(stub_state, AP, "8.0.1")
+    _add_second_ap(stub_state)
+    _offer(stub_state, AP2, "8.0.1")
+    _offer(stub_state, GW, "5.0.0")
+
+    result = await _call(stub_server, "start_firmware_update", {"dry_run": True})
+
+    assert result["dry_run"] is True
+    assert [s["mac"] for s in result["plan"]] == [AP2, AP, SW]
+    assert result["plan"][2]["to_version"] == "7.1.26"
+    assert [s["mac"] for s in result["not_included"]] == [GW]
+    assert "gateway" in result["not_included"][0]["reason"]
+    assert _upgrade_calls(stub_state) == []
+
+
+async def test_nothing_waiting_asks_nothing(stub_server: FastMCP) -> None:
+    result = await _call(stub_server, "start_firmware_update")
+    assert result["nothing_to_update"] is True
+    assert "token" not in result
+
+
+async def test_one_confirm_updates_every_device_in_order(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, SW, "7.1.26")
+    _offer(stub_state, AP, "8.0.1")
+
+    started = await _start(stub_server)
+    assert started["started"] is True
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+    assert [s["status"] for s in status["steps"]] == ["done", "done"]
+    assert _upgrade_calls(stub_state) == [AP, SW]
+    sw = stub_state.find_device_by_mac(SW)
+    assert sw is not None and sw["version"] == "7.1.26"
+    assert "all 2 devices updated" in status["summary"]
+
+
+async def test_a_failed_command_stops_the_job_and_leaves_the_rest(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, SW, "7.1.26")
+    _offer(stub_state, AP, "8.0.1")
+    stub_state.fail_next("upgrade_device", UniFiError("controller said no"))
+
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status", {"job_id": started["job_id"]})
+    assert status["status"] == "failed"
+    assert [s["status"] for s in status["steps"]] == ["failed", "not_started"]
+    assert "controller said no" in status["steps"][0]["detail"]
+    assert _upgrade_calls(stub_state) == []  # the failed call never landed
+    sw = stub_state.find_device_by_mac(SW)
+    assert sw is not None and sw["version"] != "7.1.26"
+
+
+async def test_a_device_that_never_comes_back_times_out_and_stops(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, SW, "7.1.26")
+    _offer(stub_state, AP, "8.0.1")
+    stub_state.stuck_upgrades = {AP}
+
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert "did not come back on 8.0.1" in status["steps"][0]["detail"]
+    assert status["steps"][1]["status"] == "not_started"
+    assert _upgrade_calls(stub_state) == [AP]
+
+
+async def test_controller_outage_while_polling_is_ridden_out(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(firmware, "DEVICE_TIMEOUT_SECONDS", 5.0)
+    _offer(stub_state, AP, "8.0.1")
+    real_find = stub_state.find_device_by_mac
+    outages = {"left": 3}
+
+    def flaky(mac: str) -> dict[str, Any] | None:
+        # The outage starts once the upgrade command has gone out.
+        if _upgrade_calls(stub_state) and outages["left"]:
+            outages["left"] -= 1
+            raise httpx.ConnectError("network is down")
+        return real_find(mac)
+
+    monkeypatch.setattr(stub_state, "find_device_by_mac", flaky)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+    assert outages["left"] == 0
+
+
+async def test_plan_that_changed_after_preview_starts_nothing(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _offer(stub_state, AP, "8.0.1")
+    preview = await _call(stub_server, "start_firmware_update")
+    _offer(stub_state, AP, "8.0.2")  # a newer build lands before the yes
+
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+
+    assert "error" in result
+    assert "now offers 8.0.2, not 8.0.1" in result["error"]
+    assert firmware.latest_job() is None
+    assert _upgrade_calls(stub_state) == []
+
+
+async def test_only_one_job_runs_at_a_time(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(firmware, "POLL_SECONDS", 30.0)  # job parks in its first wait
+    _offer(stub_state, AP, "8.0.1")
+    started = await _start(stub_server)
+    await asyncio.sleep(0)
+
+    again = await _call(stub_server, "start_firmware_update", {"dry_run": True})
+
+    assert "already running" in again["error"]
+    assert started["job_id"] in again["error"]
+
+
+async def test_status_with_no_job(stub_server: FastMCP) -> None:
+    result = await _call(stub_server, "get_firmware_update_status")
+    assert result["job"] is None
+    unknown = await _call(stub_server, "get_firmware_update_status", {"job_id": "nope"})
+    assert "error" in unknown
+
+
+async def test_descriptions_carry_the_return_shape(stub_server: FastMCP) -> None:
+    """FastMCP drops everything from ``Args:`` on: the shape must sit above it."""
+    tools = {t.name: t for t in await stub_server.list_tools()}
+    start = tools["start_firmware_update"].description or ""
+    assert "get_firmware_update_status" in start
+    assert '"job_id"' in start
+    assert "not_included" in start
+    status = tools["get_firmware_update_status"].description or ""
+    assert "not_started" in status
+
+
+def test_build_plan_needs_a_named_target_version() -> None:
+    plan = firmware.build_plan(
+        [{"mac": AP, "type": "uap", "name": "AP", "upgradable": True, "version": "1"}]
+    )
+    assert plan["steps"] == []
+    assert plan["not_included"][0]["reason"] == "controller names no target version"
+
+
+@respx.mock
+async def test_real_upgrade_sends_the_devmgr_upgrade_command(real_server: FastMCP) -> None:
+    captured: dict[str, Any] = {}
+    record = {
+        "_id": "ap-1",
+        "mac": AP,
+        "type": "uap",
+        "name": "AP",
+        "upgradable": True,
+        "version": "8.0.0",
+        "upgrade_to_firmware": "8.0.1",
+        "state": 1,
+    }
+    after = {**record, "version": "8.0.1", "upgradable": False}
+    reads = {"n": 0}
+
+    def stat(_request: httpx.Request) -> httpx.Response:
+        reads["n"] += 1
+        # preview read, confirm re-read, then the job sees the new version
+        return httpx.Response(200, json={"data": [record if reads["n"] <= 2 else after]})
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"data": []})
+
+    respx.get(f"{BASE}/stat/device").mock(side_effect=stat)
+    respx.post(f"{BASE}/cmd/devmgr").mock(side_effect=capture)
+
+    started = await _start(real_server)
+    await _finish(started["job_id"])
+
+    assert captured["body"] == {"cmd": "upgrade", "mac": AP}
+    status = await _call(real_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+
+
+async def test_an_unwrapped_transport_error_on_the_command_is_named(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """REGRESSION: a non-UniFiError from the command crashed the job blank.
+
+    The job ended "failed" with an empty step detail and a summary reading
+    "at <device>: ." because only UniFiError was caught around the command.
+    """
+    _offer(stub_state, AP, "8.0.1")
+    stub_state.fail_next("upgrade_device", httpx.ConnectError("network is down"))
+
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert status["steps"][0]["detail"] == "the upgrade command failed (ConnectError)"
+
+
+async def test_status_only_shows_jobs_on_the_named_controller(
+    multi_site_server: FastMCP, two_controller_states: dict[str, StubState]
+) -> None:
+    """The policy file scopes clients by controller; status must not leak across."""
+    _offer(two_controller_states["home"], AP, "8.0.1")
+    preview = await _call(multi_site_server, "start_firmware_update", {"controller": "home"})
+    started = await _call(
+        multi_site_server, "confirm_destructive_action", {"token": preview["token"]}
+    )
+    await _finish(started["job_id"])
+
+    home = await _call(multi_site_server, "get_firmware_update_status", {"controller": "home"})
+    office = await _call(multi_site_server, "get_firmware_update_status", {"controller": "office"})
+    by_id = await _call(
+        multi_site_server,
+        "get_firmware_update_status",
+        {"controller": "office", "job_id": started["job_id"]},
+    )
+
+    assert home["status"] == "succeeded"
+    assert office["job"] is None
+    assert "error" in by_id

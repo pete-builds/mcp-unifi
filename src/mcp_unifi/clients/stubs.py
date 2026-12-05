@@ -1032,6 +1032,27 @@ class StubState:
         self.audit_log.append({"action": "restart_device", "mac": mac, "ts": _ts()})
         return True
 
+    #: MACs whose stub upgrade never completes (the device stays on its old
+    #: version), so tests can drive the rolling-update job into a timeout.
+    stuck_upgrades: set[str]
+
+    def upgrade_device(self, mac: str) -> bool:
+        """Install the offered firmware at once: the stub has no reboot window."""
+        self._check_failure("upgrade_device")
+        dev = self.find_device_by_mac(mac)
+        if dev is None:
+            return False
+        self.audit_log.append({"action": "upgrade_device", "mac": mac, "ts": _ts()})
+        if str(dev.get("mac", "")).lower() in getattr(self, "stuck_upgrades", set()):
+            return True
+        target = dev.get("upgrade_to_firmware")
+        if target:
+            dev["version"] = target
+        dev["upgradable"] = False
+        dev.pop("upgrade_to_firmware", None)
+        dev["state"] = 1
+        return True
+
     def locate_device(self, mac: str, on: bool) -> bool:
         self._check_failure("locate_device")
         dev = self.find_device_by_mac(mac)

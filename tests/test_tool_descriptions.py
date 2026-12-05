@@ -109,6 +109,8 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "create_honeypot",
         "delete_honeypot",
         "set_teleport_enabled",
+        # Rolling firmware update (one approval for the whole plan)
+        "start_firmware_update",
     }
 )
 

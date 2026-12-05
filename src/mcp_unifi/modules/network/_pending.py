@@ -119,6 +119,7 @@ PREVIEW_TOOLS: frozenset[str] = frozenset(
         "delete_wlan",
         "restore_config",
         "set_guest_portal",
+        "start_firmware_update",
     }
 )
 

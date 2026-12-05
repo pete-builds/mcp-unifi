@@ -200,6 +200,92 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(str(exc))
 
     @mcp.tool(annotations=READ_ONLY)
+    @audited("list_camera_firmware", mutates=False, risk="low")
+    async def list_camera_firmware(controller: str = "default") -> str:
+        """Report each camera's firmware and whether an update is waiting.
+
+        Side effects: None (read-only). This server cannot start a camera
+        update: Protect installs camera firmware itself, and no Protect API
+        (internal or the official Integration API) has an update call, so
+        this is a report. Needs the protect module enabled
+        (``MCP_UNIFI_MODULES_ENABLED`` including ``protect``).
+
+        Returns ``{"cameras": [...], "summary", "note", "firmware_data"}``.
+        Each camera has ``id``, ``name``, ``model``, ``mac``, ``state``,
+        ``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,
+        ``isUpdating`` and ``update_available``: ``true`` when the two
+        versions differ, ``false`` when they match, ``null`` when the
+        controller did not send both. The firmware fields come from the
+        internal Protect API (``protect_api="internal"``, the default); the
+        Integration API carries none, so with ``protect_api="integration"``
+        ``firmware_data`` is ``"unavailable"`` and every ``update_available``
+        is ``null``, which means unknown, not "no update".
+
+        Example: list_camera_firmware(controller="default")
+
+        Args:
+            controller: Name of the UniFi controller to target.
+        """
+        try:
+            backend = resolve_backend(registry, controller, "protect")
+            cameras = await backend.list_cameras()
+        except UniFiError as exc:
+            logger.exception("list_camera_firmware failed")
+            return err(str(exc))
+        # The official Integration API (v1) has no firmware fields at all, so
+        # on that surface an absent version means "cannot see", never "none".
+        client = getattr(backend, "client", None)
+        on_integration = getattr(client, "api_mode", "internal") == "integration"
+        rows: list[dict[str, Any]] = []
+        for cam in cameras:
+            current = cam.get("firmwareVersion")
+            latest = cam.get("latestFirmwareVersion")
+            available = (
+                current != latest
+                if isinstance(current, str) and isinstance(latest, str) and current and latest
+                else None
+            )
+            rows.append(
+                {
+                    "id": cam.get("id") or cam.get("_id"),
+                    "name": cam.get("name"),
+                    "model": cam.get("model") or cam.get("type"),
+                    "mac": cam.get("mac"),
+                    "state": cam.get("state"),
+                    "isConnected": cam.get("isConnected"),
+                    "firmwareVersion": current,
+                    "latestFirmwareVersion": latest,
+                    "isUpdating": cam.get("isUpdating"),
+                    "update_available": available,
+                }
+            )
+        waiting = sum(1 for r in rows if r["update_available"] is True)
+        updating = sum(1 for r in rows if r["isUpdating"] is True)
+        unknown = sum(1 for r in rows if r["update_available"] is None)
+        summary = (
+            f"{len(rows)} camera(s): {waiting} with an update waiting, {updating} updating now"
+        )
+        if on_integration:
+            summary = (
+                f"{len(rows)} camera(s). Firmware state is not available on the "
+                "Protect Integration API (protect_api='integration'); with "
+                "protect_api='internal' this report can show it"
+            )
+        elif unknown:
+            summary += f", {unknown} without version data"
+        return format_json(
+            {
+                "cameras": rows,
+                "summary": summary + ".",
+                "firmware_data": "unavailable" if on_integration else "internal_api",
+                "note": (
+                    "Protect installs camera firmware itself; this server cannot "
+                    "start a camera update."
+                ),
+            }
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
     @audited("list_motion_events", mutates=False, risk="low")
     async def list_motion_events(
         camera_id: str = "",
