@@ -90,11 +90,13 @@ MAX_SERVICES_PER_CALL = 20
 #: One lock per controller around the confirm step's read, write and read-back.
 #: Two confirmations in this process would otherwise read the same list and the
 #: second write would drop the first one's edit (Codex review, PR #295).
-_WRITE_LOCKS: dict[str, asyncio.Lock] = {}
+#: Keyed by the backend object, not the controller name, so "default" and the
+#: controller's own name share one lock (Codex review round 2).
+_WRITE_LOCKS: dict[int, asyncio.Lock] = {}
 
 
-def _write_lock(controller: str) -> asyncio.Lock:
-    return _WRITE_LOCKS.setdefault(controller, asyncio.Lock())
+def _write_lock(backend: object) -> asyncio.Lock:
+    return _WRITE_LOCKS.setdefault(id(backend), asyncio.Lock())
 
 
 def service_key(value: str) -> str:
@@ -231,6 +233,41 @@ def _verify(stored: UniFiRecord, intended: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _covered_ids(source: dict[str, Any], flags: list[dict[str, Any]]) -> list[str] | None:
+    """Network ids a source says mDNS covers, or None when it reports nothing usable."""
+    enabled_for = source.get("enabled_for")
+    if enabled_for == "all":
+        return sorted(str(f["_id"]) for f in flags)
+    if enabled_for == "some":
+        return sorted(str(i) for i in source.get("enabled_for_network_ids") or [])
+    if enabled_for == "none":
+        return []
+    return None
+
+
+def _coverage_agreement(
+    v2: dict[str, Any] | None, mirror: dict[str, Any], flags: list[dict[str, Any]]
+) -> bool | None:
+    """Compare every pair of coverage sources that both report something.
+
+    ``None`` only when no pair can be compared. A missing source never makes
+    the others agree or disagree (Codex review, PR #295, two rounds).
+    """
+    reports: list[list[str]] = []
+    if v2 is not None and "read_error" not in v2:
+        v2_ids = _covered_ids(v2, flags)
+        if v2_ids is not None:
+            reports.append(v2_ids)
+    mirror_ids = _covered_ids(mirror, flags)
+    if mirror_ids is not None:
+        reports.append(mirror_ids)
+    if any(isinstance(f["mdns_enabled"], bool) for f in flags):
+        reports.append(sorted(str(f["_id"]) for f in flags if f["mdns_enabled"] is True))
+    if len(reports) < 2:
+        return None
+    return all(r == reports[0] for r in reports[1:])
+
+
 async def _network_view(backend: Backend, record: UniFiRecord) -> dict[str, Any]:
     """The three places a controller keeps mDNS network coverage, side by side."""
     try:
@@ -257,23 +294,7 @@ async def _network_view(backend: Backend, record: UniFiRecord) -> dict[str, Any]
     else:
         v2 = None
 
-    flagged_on = sorted(str(f["_id"]) for f in flags if f["mdns_enabled"])
-    reference = v2 if v2 and "read_error" not in v2 else mirror
-    ref_for = reference.get("enabled_for")
-    if ref_for == "all":
-        ref_ids = sorted(str(f["_id"]) for f in flags)
-    elif ref_for == "some":
-        ref_ids = sorted(reference.get("enabled_for_network_ids") or [])
-    else:
-        ref_ids = []
-    comparable = isinstance(ref_for, str) and any(
-        isinstance(f["mdns_enabled"], bool) for f in flags
-    )
-    agree: bool | None = (
-        ref_ids == flagged_on and (v2 is None or "read_error" in v2 or v2 == mirror)
-        if comparable
-        else None
-    )
+    agree = _coverage_agreement(v2, mirror, flags)
     view: dict[str, Any] = {
         "global_config": v2,
         "setting_mirror": mirror,
@@ -282,8 +303,8 @@ async def _network_view(backend: Backend, record: UniFiRecord) -> dict[str, Any]
     }
     if agree is None:
         view["note"] = (
-            "Coverage cannot be compared: no source reported which networks mDNS "
-            "covers. Check from a client (for example `dns-sd -B _smb._tcp local.`)."
+            "Coverage cannot be compared: fewer than two sources reported which "
+            "networks mDNS covers. Check from a client (for example `dns-sd -B _smb._tcp local.`)."
         )
     elif not agree:
         view["note"] = (
@@ -438,7 +459,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             )
 
         async def _execute() -> str:
-            async with _write_lock(controller):
+            async with _write_lock(backend):
                 return await _apply()
 
         async def _apply() -> str:

@@ -385,3 +385,69 @@ async def test_agreement_is_unknown_without_coverage_data(
     result = await _call(stub_server, "get_mdns_settings")
     assert result["networks"]["sources_agree"] is None
     assert "cannot be compared" in result["networks"]["note"]
+
+
+async def test_overlapping_confirms_through_an_alias_share_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex round 2: "default" and the controller's own name took different
+    locks, so a confirm through each could still drop the other's edit."""
+    import asyncio
+
+    from mcp_unifi.backends import StubBackend
+    from mcp_unifi.config import ControllerConfig, Settings
+    from mcp_unifi.server import build_server
+
+    server = build_server(
+        Settings(
+            stub_mode=True,
+            log_format="text",
+            auth_required=False,
+            controllers=[ControllerConfig(name="lab", host="stub", api_key="k")],
+        )
+    )
+    seed = await _call(
+        server,
+        "set_mdns_services",
+        {"add": ["_seed._tcp"], "switch_to_custom": True, "dry_run": False, "controller": "lab"},
+    )
+    await _call(server, "confirm_destructive_action", {"token": seed["token"]})
+
+    first = await _call(server, "set_mdns_services", {"add": ["_a._tcp"], "dry_run": False})
+    second = await _call(
+        server, "set_mdns_services", {"add": ["_b._tcp"], "dry_run": False, "controller": "lab"}
+    )
+    original = StubBackend.get_setting
+
+    async def slow_get(self: StubBackend, key: str) -> dict:
+        await asyncio.sleep(0.01)
+        return await original(self, key)
+
+    monkeypatch.setattr(StubBackend, "get_setting", slow_get)
+    results = await asyncio.gather(
+        _call(server, "confirm_destructive_action", {"token": first["token"]}),
+        _call(server, "confirm_destructive_action", {"token": second["token"]}),
+    )
+    # Unserialized, one confirm reads the list before the other's write lands
+    # and its read-back fails; both must verify.
+    assert all(r.get("verified") for r in results), results
+    final = await _call(server, "get_mdns_settings", {"controller": "lab"})
+    assert sorted(c["address"] for c in final["custom_services"]) == [
+        "_a._tcp.local",
+        "_b._tcp.local",
+        "_seed._tcp.local",
+    ]
+
+
+async def test_v2_and_mirror_disagreeing_is_reported_without_lan_flags(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """Codex round 2: missing LAN flags hid a v2-vs-mirror conflict as 'unknown'."""
+    for net in stub_state.networks:
+        net.pop("mdns_enabled", None)
+    stub_state.global_network_config = {
+        "mdns_enabled_for": "all",
+        "mdns_enabled_for_network_ids": [],
+    }
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["networks"]["sources_agree"] is False
