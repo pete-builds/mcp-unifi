@@ -46,6 +46,7 @@ FAILURE MODES THIS MODULE IS BUILT AGAINST
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import re
@@ -85,6 +86,15 @@ _MODE_MEANING = {
 _SERVICE_RE = re.compile(r"^_[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\._(tcp|udp)(\.local\.?)?$")
 
 MAX_SERVICES_PER_CALL = 20
+
+#: One lock per controller around the confirm step's read, write and read-back.
+#: Two confirmations in this process would otherwise read the same list and the
+#: second write would drop the first one's edit (Codex review, PR #295).
+_WRITE_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _write_lock(controller: str) -> asyncio.Lock:
+    return _WRITE_LOCKS.setdefault(controller, asyncio.Lock())
 
 
 def service_key(value: str) -> str:
@@ -256,14 +266,26 @@ async def _network_view(backend: Backend, record: UniFiRecord) -> dict[str, Any]
         ref_ids = sorted(reference.get("enabled_for_network_ids") or [])
     else:
         ref_ids = []
-    agree = ref_ids == flagged_on and (v2 is None or "read_error" in v2 or v2 == mirror)
+    comparable = isinstance(ref_for, str) and any(
+        isinstance(f["mdns_enabled"], bool) for f in flags
+    )
+    agree: bool | None = (
+        ref_ids == flagged_on and (v2 is None or "read_error" in v2 or v2 == mirror)
+        if comparable
+        else None
+    )
     view: dict[str, Any] = {
         "global_config": v2,
         "setting_mirror": mirror,
         "per_network_flags": flags,
         "sources_agree": agree,
     }
-    if not agree:
+    if agree is None:
+        view["note"] = (
+            "Coverage cannot be compared: no source reported which networks mDNS "
+            "covers. Check from a client (for example `dns-sd -B _smb._tcp local.`)."
+        )
+    elif not agree:
         view["note"] = (
             "The controller's mDNS network sources disagree. Which networks are "
             "really covered is best checked from a client (for example "
@@ -291,7 +313,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         global network config (``global_config``, null on controllers
         without it), the setting's own mirror (``setting_mirror``) and each
         LAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with
-        ``sources_agree`` and a ``note`` when they disagree.
+        ``sources_agree`` (``null`` when coverage cannot be compared) and a
+        ``note`` when they disagree.
 
         Use ``set_mdns_services`` to add or remove a custom service type.
 
@@ -415,6 +438,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             )
 
         async def _execute() -> str:
+            async with _write_lock(controller):
+                return await _apply()
+
+        async def _apply() -> str:
             # Recompute from a fresh read (failure mode 2): the preview's
             # list may be five minutes old.
             try:
@@ -431,6 +458,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             )
             if fresh_problem is not None or fresh_patch is None:
                 return err(fresh_problem or "Nothing to write.")
+            if fresh_patch.get("mode") != patch.get("mode"):
+                # The mode change the person approved (or its absence) no
+                # longer matches what would be written: someone changed the
+                # mode since the preview. Never apply an unshown mode change.
+                return err(
+                    "The gateway's mDNS mode changed since the preview (now "
+                    f"{fresh.get('mode')!r}), so this change no longer matches what "
+                    "was approved. Nothing was written; preview it again."
+                )
             if not fresh_patch:
                 return format_json(
                     {"applied": {}, "summary": "Already in place.", "current": _service_view(fresh)}

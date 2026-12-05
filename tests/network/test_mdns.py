@@ -326,3 +326,62 @@ async def test_real_get_reports_a_failed_v2_read_without_failing(real_server: Fa
     assert "error" not in result
     assert "read_error" in result["networks"]["global_config"]
     assert result["mode"] == "auto"
+
+
+# --- Codex review fixes (PR #295) ---------------------------------------------
+
+
+async def test_confirm_refuses_a_mode_change_the_preview_did_not_show(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """Previewed in custom mode (no switch shown); flipped to auto before confirm."""
+    _seed_custom(stub_state)
+    preview = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"add": ["_vcrx._tcp"], "switch_to_custom": True, "dry_run": False},
+    )
+    assert "mode" not in preview["resource"]["patch"]
+    stub_state.set_setting(KEY, {"mode": "auto"})
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert "mode changed since the preview" in result["error"]
+    assert stub_state.get_setting(KEY)["mode"] == "auto"
+    assert _stored_addresses(stub_state) == [EXISTING["address"]]
+
+
+async def test_overlapping_confirms_keep_both_edits(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the per-controller lock, both read [] and the last write wins."""
+    import asyncio
+
+    from mcp_unifi.backends import StubBackend
+
+    stub_state.set_setting(KEY, {"mode": "custom"})
+    original = StubBackend.get_setting
+
+    async def slow_get(self: StubBackend, key: str) -> dict:
+        await asyncio.sleep(0.01)
+        return await original(self, key)
+
+    first = await _call(stub_server, "set_mdns_services", {"add": ["_a._tcp"], "dry_run": False})
+    second = await _call(stub_server, "set_mdns_services", {"add": ["_b._tcp"], "dry_run": False})
+    monkeypatch.setattr(StubBackend, "get_setting", slow_get)
+    results = await asyncio.gather(
+        _call(stub_server, "confirm_destructive_action", {"token": first["token"]}),
+        _call(stub_server, "confirm_destructive_action", {"token": second["token"]}),
+    )
+    assert all(r.get("verified") for r in results), results
+    assert sorted(_stored_addresses(stub_state)) == ["_a._tcp.local", "_b._tcp.local"]
+
+
+async def test_agreement_is_unknown_without_coverage_data(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    for net in stub_state.networks:
+        net.pop("mdns_enabled", None)
+    stub_state.global_network_config = {}
+    stub_state.settings[KEY].pop("enabled_for", None)
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["networks"]["sources_agree"] is None
+    assert "cannot be compared" in result["networks"]["note"]

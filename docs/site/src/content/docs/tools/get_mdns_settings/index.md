@@ -21,7 +21,8 @@ Returns ``mode`` (``auto``, ``all`` or ``custom``) with
 global network config (``global_config``, null on controllers
 without it), the setting's own mirror (``setting_mirror``) and each
 LAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with
-``sources_agree`` and a ``note`` when they disagree.
+``sources_agree`` (``null`` when coverage cannot be compared) and a
+``note`` when they disagree.
 
 Use ``set_mdns_services`` to add or remove a custom service type.
 
