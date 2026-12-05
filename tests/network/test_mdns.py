@@ -451,3 +451,31 @@ async def test_v2_and_mirror_disagreeing_is_reported_without_lan_flags(
     }
     result = await _call(stub_server, "get_mdns_settings")
     assert result["networks"]["sources_agree"] is False
+
+
+async def test_some_without_network_ids_is_not_a_report_of_none(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """Codex round 3: a missing id list was read as 'no networks' and agreed with 'none'."""
+    for net in stub_state.networks:
+        net.pop("mdns_enabled", None)
+    stub_state.global_network_config = {"mdns_enabled_for": "some"}
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["networks"]["sources_agree"] is None
+
+
+def test_write_lock_is_released_with_its_backend() -> None:
+    """Codex round 3: locks keyed by id() outlived their backend."""
+    import gc
+
+    from mcp_unifi.modules.network import mdns
+
+    class FakeBackend:
+        pass
+
+    backend = FakeBackend()
+    lock = mdns._write_lock(backend)
+    assert mdns._write_lock(backend) is lock
+    del backend
+    gc.collect()
+    assert all(not isinstance(k, FakeBackend) for k in mdns._WRITE_LOCKS)

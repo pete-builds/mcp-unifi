@@ -50,6 +50,7 @@ import asyncio
 import copy
 import logging
 import re
+import weakref
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import READ_ONLY, WRITE_IDEMPOTENT
@@ -92,11 +93,16 @@ MAX_SERVICES_PER_CALL = 20
 #: second write would drop the first one's edit (Codex review, PR #295).
 #: Keyed by the backend object, not the controller name, so "default" and the
 #: controller's own name share one lock (Codex review round 2).
-_WRITE_LOCKS: dict[int, asyncio.Lock] = {}
+#: Weak keys: a lock lives exactly as long as its backend, so a rebuilt server
+#: never inherits a lock bound to an old event loop (Codex review round 3).
+_WRITE_LOCKS: weakref.WeakKeyDictionary[object, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
 def _write_lock(backend: object) -> asyncio.Lock:
-    return _WRITE_LOCKS.setdefault(id(backend), asyncio.Lock())
+    lock = _WRITE_LOCKS.get(backend)
+    if lock is None:
+        lock = _WRITE_LOCKS[backend] = asyncio.Lock()
+    return lock
 
 
 def service_key(value: str) -> str:
@@ -239,7 +245,10 @@ def _covered_ids(source: dict[str, Any], flags: list[dict[str, Any]]) -> list[st
     if enabled_for == "all":
         return sorted(str(f["_id"]) for f in flags)
     if enabled_for == "some":
-        return sorted(str(i) for i in source.get("enabled_for_network_ids") or [])
+        ids = source.get("enabled_for_network_ids")
+        if not isinstance(ids, list):
+            return None  # "some" without the list reports nothing comparable
+        return sorted(str(i) for i in ids)
     if enabled_for == "none":
         return []
     return None
@@ -282,14 +291,14 @@ async def _network_view(backend: Backend, record: UniFiRecord) -> dict[str, Any]
     ]
     mirror = {
         "enabled_for": record.get("enabled_for"),
-        "enabled_for_network_ids": list(record.get("enabled_for_network_ids") or []),
+        "enabled_for_network_ids": record.get("enabled_for_network_ids"),
     }
     if "_error" in global_cfg:
         v2: dict[str, Any] | None = {"read_error": global_cfg["_error"]}
     elif "mdns_enabled_for" in global_cfg:
         v2 = {
             "enabled_for": global_cfg.get("mdns_enabled_for"),
-            "enabled_for_network_ids": list(global_cfg.get("mdns_enabled_for_network_ids") or []),
+            "enabled_for_network_ids": global_cfg.get("mdns_enabled_for_network_ids"),
         }
     else:
         v2 = None
