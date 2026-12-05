@@ -240,6 +240,10 @@ EXPECTED_CRITICAL = frozenset(
         # readdressing the WAN is "changes the WAN". Can drop to high once
         # update_vlan refuses purpose == "wan".
         "update_vlan",
+        # Reboots every AP and switch that has firmware waiting, in one run on
+        # one approval. ADR 0012, "Placements": a client capped at high must
+        # not be able to take the whole network through a firmware cycle.
+        "start_firmware_update",
     }
 )
 

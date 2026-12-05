@@ -78,6 +78,11 @@ def _seed_cameras() -> list[UniFiRecord]:
             "state": "CONNECTED",
             "isConnected": True,
             "isDoorbell": True,
+            # Firmware fields as the internal Protect API sends them (shape
+            # from uiprotect's sample camera); this one has an update waiting.
+            "firmwareVersion": "4.69.55",
+            "latestFirmwareVersion": "4.72.38",
+            "isUpdating": False,
             "recordingSettings": {
                 "mode": "motion",
                 "prePaddingSecs": 4,
@@ -100,6 +105,9 @@ def _seed_cameras() -> list[UniFiRecord]:
             "state": "CONNECTED",
             "isConnected": True,
             "isDoorbell": False,
+            "firmwareVersion": "4.72.38",
+            "latestFirmwareVersion": "4.72.38",
+            "isUpdating": False,
             "recordingSettings": {
                 "mode": "always",
                 "prePaddingSecs": 4,

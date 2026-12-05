@@ -1222,7 +1222,7 @@ async def test_question_survives_the_simulated_data_notice(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("era", ERAS)
 async def test_every_preview_tool_asks_before_it_writes(era: str) -> None:
-    """Runs all fourteen preview tools with the person declining.
+    """Runs all fifteen preview tools with the person declining.
 
     Putting a tool in ``PREVIEW_TOOLS`` lets its body run before approval, so
     this is the check that each body really writes nothing: the stub
@@ -1233,6 +1233,8 @@ async def test_every_preview_tool_asks_before_it_writes(era: str) -> None:
 
     network = make_stub_state()
     network.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})
+    # An access point with firmware waiting, so start_firmware_update queues a plan.
+    network.devices[1].update({"upgradable": True, "upgrade_to_firmware": "9.9.9"})
 
     def snapshot() -> str:
         public = {
@@ -1269,6 +1271,7 @@ async def test_every_preview_tool_asks_before_it_writes(era: str) -> None:
             "delete_honeypot": {"id": honeypots["honeypots"][0]["id"]},
             "restore_config": {"backup_json": backup, "dry_run": False},
             "set_guest_portal": {"auth": "hotspot"},
+            "start_firmware_update": {},
         }
         person.answer = DECLINE
         person.prompts.clear()

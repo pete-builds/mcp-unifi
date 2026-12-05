@@ -54,6 +54,7 @@ class Backend(Protocol):
     async def get_device_by_mac(self, mac: str) -> UniFiRecord | None: ...
     async def update_device(self, device_id: str, patch: dict[str, Any]) -> UniFiRecord | None: ...
     async def restart_device(self, mac: str) -> bool: ...
+    async def upgrade_device(self, mac: str) -> bool: ...
     async def locate_device(self, mac: str, on: bool) -> bool: ...
     async def set_port_state(
         self,
@@ -227,6 +228,9 @@ class StubBackend:
 
     async def restart_device(self, mac: str) -> bool:
         return self.state.restart_device(mac)
+
+    async def upgrade_device(self, mac: str) -> bool:
+        return self.state.upgrade_device(mac)
 
     async def locate_device(self, mac: str, on: bool) -> bool:
         return self.state.locate_device(mac, on)
@@ -605,6 +609,10 @@ class RealBackend:
 
     async def restart_device(self, mac: str) -> bool:
         await self.client.restart_device(mac)
+        return True
+
+    async def upgrade_device(self, mac: str) -> bool:
+        await self.client.upgrade_device(mac)
         return True
 
     async def locate_device(self, mac: str, on: bool) -> bool:

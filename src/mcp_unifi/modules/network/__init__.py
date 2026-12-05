@@ -29,6 +29,7 @@ from mcp_unifi.modules.network import (
     dynamic_dns,
     firewall,
     firewall_policies,
+    firmware,
     guest_portal,
     honeypot,
     ipv6,
@@ -78,6 +79,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     dynamic_dns.register(mcp, settings, registry)
     port_profiles.register(mcp, settings, registry)
     devices.register(mcp, settings, registry)
+    firmware.register(mcp, settings, registry)
     clients.register(mcp, settings, registry)
     dhcp.register(mcp, settings, registry)
     port_forwards.register(mcp, settings, registry)
