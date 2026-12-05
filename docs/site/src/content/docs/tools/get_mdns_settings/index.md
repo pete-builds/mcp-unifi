@@ -17,7 +17,7 @@ Returns ``mode`` (``auto``, ``all`` or ``custom``) with
 ``custom`` mode), ``predefined_services`` (codes such as
 ``apple_airPlay``, ``google_chromecast``, ``printers``),
 ``custom_services`` (``{"name", "address"}`` entries such as
-``_vcrx._tcp.local``), and ``networks``: the coverage as the v2
+``_home-assistant._tcp.local``), and ``networks``: the coverage as the v2
 global network config (``global_config``, null on controllers
 without it), the setting's own mirror (``setting_mirror``) and each
 LAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with
