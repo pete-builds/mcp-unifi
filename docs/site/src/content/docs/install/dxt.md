@@ -29,7 +29,7 @@ Click the extension's gear icon in **Settings → Extensions** to open the confi
 |---|---|---|
 | **Stub Mode (sample data)** | `STUB_MODE`. While on, every answer is made-up sample data, even with a host and key filled in. **Turn it off to see your own network.** | On |
 | **Read-only** (from 0.29.0) | `MCP_UNIFI_READONLY`. While on, Claude can look but not change anything: every tool that would make a change is hidden and refused. | On |
-| **Approval of risky changes** (after 0.33.0) | `MCP_UNIFI_APPROVAL`. `elicit` asks you to approve each high or critical risk change (a delete, an opened port) before it runs. If your Claude Desktop cannot show that question, every such change is refused; `token` turns the question off and Claude makes those changes without asking. Claude Desktop's support for the question is not yet verified. | `elicit` |
+| **Approval of risky changes** (after 0.33.0) | `MCP_UNIFI_APPROVAL`. `token` (the default) lets Claude make high and critical risk changes without asking you. `elicit` asks you to approve each one (a delete, an opened port) before it runs; if your Claude Desktop cannot show that question, every such change is refused. Claude Desktop's support for the question is not yet verified. | `token` |
 | **UniFi Host** | `UNIFI_HOST`. IP or hostname (e.g. `192.168.1.1`). Required when Stub Mode is off. | (empty) |
 | **UniFi API Key** | `UNIFI_API_KEY`. Local API key from the gateway. The bundle manifest marks this field sensitive. | (empty) |
 | **Modules Enabled** | `MCP_UNIFI_MODULES_ENABLED`. Comma-separated. Use `network,protect,access` to enable all three. | `network` |

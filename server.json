@@ -44,9 +44,9 @@
         },
         {
           "name": "MCP_UNIFI_APPROVAL",
-          "description": "How a high or critical risk change is approved. 'elicit' (default) asks the person through the MCP client and refuses on decline, cancel, timeout, or a client that cannot ask. 'token' asks nobody: deletes return a preview token for confirm_destructive_action and other high or critical changes run unasked; use it only for clients without MCP elicitation.",
+          "description": "How a high or critical risk change is approved. 'token' (default) asks nobody: deletes return a preview token for confirm_destructive_action and other high or critical changes run unasked. 'elicit' (opt-in) asks the person through the MCP client and refuses on decline, cancel, timeout, or a client that cannot ask.",
           "isRequired": false,
-          "default": "elicit",
+          "default": "token",
           "format": "string",
           "choices": ["elicit", "token"]
         },

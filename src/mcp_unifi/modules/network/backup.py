@@ -891,12 +891,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Restore controller state from a ``backup_config`` envelope.
 
-        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=elicit``) the
-        server shows the person the plan, asks them through the MCP client,
-        and applies it in this same call once they approve; any other answer
-        returns an error and writes nothing. With ``MCP_UNIFI_APPROVAL=token``
-        it returns a preview with a one-time ``token`` instead, and nothing is
-        written until ``confirm_destructive_action(token)`` runs it.
+        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=token``) it
+        returns a preview with a one-time ``token``, and nothing is written
+        until ``confirm_destructive_action(token)`` runs it. With
+        ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person the
+        plan, asks them through the MCP client, and applies it in this same
+        call once they approve; any other answer returns an error and writes
+        nothing.
 
         Side effects:
         - Diffs the envelope against current controller state and applies
@@ -985,8 +986,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             backup_json: The envelope JSON string from ``backup_config``.
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` (default) returns the plan and writes nothing.
-                ``False`` applies the plan once the person approves (a
-                preview with a confirm token in token mode).
+                ``False`` returns a preview with a confirm token (the
+                default), or applies the plan once the person approves in
+                elicit mode.
         """
         # Parse envelope
         try:

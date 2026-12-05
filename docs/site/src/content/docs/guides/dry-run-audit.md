@@ -192,7 +192,7 @@ Don't key off `success` alone: it is also `false` when a tool raised, and when t
 
 ### Follow one change
 
-A destructive tool (`delete_vlan`, `restore_config` and the rest) first previews: it resolves the target and queues the change. With approval by elicitation (the default) the server then asks the person, showing that resolved target, and runs the queued change in the same call once they approve. With `MCP_UNIFI_APPROVAL=token` the change happens later, when the caller passes the token to `confirm_destructive_action`. Either way both halves are recorded, the executed change under `confirm_destructive_action`, and both carry the same `operation_id`, so one filter returns the whole story of a change, in order (a refusal by the person is filed under it too):
+A destructive tool (`delete_vlan`, `restore_config` and the rest) first previews: it resolves the target and queues the change. With approval by elicitation (`MCP_UNIFI_APPROVAL=elicit`, opt-in) the server then asks the person, showing that resolved target, and runs the queued change in the same call once they approve. By default (`MCP_UNIFI_APPROVAL=token`) the change happens later, when the caller passes the token to `confirm_destructive_action`. Either way both halves are recorded, the executed change under `confirm_destructive_action`, and both carry the same `operation_id`, so one filter returns the whole story of a change, in order (a refusal by the person is filed under it too):
 
 ```bash
 # Every record that belongs to the change that preview started

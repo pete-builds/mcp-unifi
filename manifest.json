@@ -67,8 +67,8 @@
     "approval": {
       "type": "string",
       "title": "Approval of risky changes",
-      "description": "elicit (the default): before a high or critical risk change, such as deleting a network or opening a port, Claude Desktop asks you to approve it, and nothing changes unless you do. If your Claude Desktop cannot show that question, every such change is refused; set this to token to turn the question off, and Claude then makes those changes without asking you.",
-      "default": "elicit",
+      "description": "token (the default): Claude makes high and critical risk changes, such as deleting a network or opening a port, without asking you first. elicit: before such a change, Claude Desktop asks you to approve it, and nothing changes unless you do; if your Claude Desktop cannot show that question, every such change is refused.",
+      "default": "token",
       "required": false
     },
     "unifi_host": {

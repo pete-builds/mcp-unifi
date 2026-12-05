@@ -25,10 +25,10 @@ Side effects:
 - Does not change which networks mDNS covers.
 - Defaults to ``dry_run=True``, which returns the full before and
   after state and writes nothing. With ``dry_run=False``, by default
-  (``MCP_UNIFI_APPROVAL=elicit``) the person is shown the change and
-  asked through the MCP client, and it is written once they approve;
-  with ``MCP_UNIFI_APPROVAL=token`` this returns a confirmation token
-  for ``confirm_destructive_action``.
+  (``MCP_UNIFI_APPROVAL=token``) this returns a confirmation token for
+  ``confirm_destructive_action``; with ``MCP_UNIFI_APPROVAL=elicit``
+  (opt-in) the person is shown the change and asked through the MCP
+  client, and it is written once they approve.
 - The write is read back; a controller that answers ok without
   storing the change yields an error with the stored state.
 

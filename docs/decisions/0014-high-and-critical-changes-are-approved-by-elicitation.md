@@ -3,6 +3,14 @@
 **Status:** Accepted. Supersedes 0004. The interactive client half is not yet
 verified; see "What was and was not verified".
 
+**Amended 2026-12-05 (release 0.34.0): elicitation is opt-in.** The owner
+chose to ship approval by elicitation behind `MCP_UNIFI_APPROVAL=elicit` and
+keep `token` as the default, so an upgrade from 0.33.0 changes nothing for
+existing clients. Everything below describes the `elicit` mode as built. The
+startup WARNING that `token` is ceremony, not consent, is now one INFO line
+that says so and names the opt-in: packagers pass `token` explicitly, so a
+warning would fire on every stock install.
+
 ## Context
 
 ADR 0004 recorded that the preview-then-confirm handshake is ceremony, not
@@ -41,7 +49,8 @@ Both halves were checked on 2026-12-02 against the pins in `requirements.in`
 ## Decision
 
 `MCP_UNIFI_APPROVAL` (`approval` in `Settings`) selects how a high or
-critical change is approved. `elicit` is the default.
+critical change is approved. `elicit` was the default as first written; since
+the 2026-12-05 amendment `token` is the default and `elicit` is opt-in.
 
 **What is gated.** A call is gated when `risk_of(tool)` is `high` or
 `critical` (ADR 0012). Nothing else is consulted: never the tool's name (ADR
@@ -276,6 +285,8 @@ the preview's `operation_id`. Only that last kind carries `approved_by`.
 **Default to `token` and make elicitation opt in.** Rejected: that leaves the
 ceremony as the default, which is the problem ADR 0004 recorded. Clients
 without elicitation break, loudly, with an error that names the setting.
+**Adopted anyway by the 2026-12-05 amendment** (see Status): the owner chose
+not to change behaviour for existing clients in 0.34.0.
 
 ## Consequences and accepted costs
 

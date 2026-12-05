@@ -267,17 +267,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a static route, after the person approves or a token is confirmed.
 
-        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
         the resolved target, asks them through the MCP client, and deletes in
         this same call once they approve; any other answer returns an error and
-        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
         and returns a preview envelope with a ``token``; call
         ``confirm_destructive_action(token)`` to commit (tokens expire after 5
         minutes).
 
         Side effects:
-        - Nothing changes until the person approves, or (token mode) until
-          ``confirm_destructive_action`` runs the token.
+        - Nothing changes until ``confirm_destructive_action`` runs the
+          token (the default), or until the person approves (elicit mode).
         - When run: removes the route. Traffic to the destination prefix
           falls back to the default route (or another matching route).
         - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
@@ -290,8 +290,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                deletes once the person approves (a preview token to
-                confirm in token mode).
+                returns a preview token to confirm (the default), or
+                deletes once the person approves in elicit mode.
         """
         try:
             backend = resolve_backend(registry, controller)

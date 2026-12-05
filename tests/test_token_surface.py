@@ -324,12 +324,11 @@ async def test_instructions_claims_hold(server: FastMCP, states: Any) -> None:
 async def test_instructions_preview_claim_holds_for_every_named_tool(
     server: FastMCP, states: Any
 ) -> None:
-    """ "A preview token (MCP_UNIFI_APPROVAL=token) changes nothing until
-    confirm_destructive_action(token)". This suite runs in token mode (see
-    conftest); the elicit-mode side is in tests/test_approval.py."""
+    """ "A preview token changes nothing until confirm_destructive_action(token)".
+    This suite runs in token mode, the default (see conftest); the elicit-mode
+    side is in tests/test_approval.py."""
     assert (
-        "A preview token (MCP_UNIFI_APPROVAL=token) changes nothing until "
-        "confirm_destructive_action(token)"
+        "A preview token changes nothing until confirm_destructive_action(token)"
     ) in SERVER_INSTRUCTIONS
     network = states[0]
     network.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})
