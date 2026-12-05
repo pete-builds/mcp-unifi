@@ -7,9 +7,9 @@ verified; see "What was and was not verified".
 chose to ship approval by elicitation behind `MCP_UNIFI_APPROVAL=elicit` and
 keep `token` as the default, so an upgrade from 0.33.0 changes nothing for
 existing clients. Everything below describes the `elicit` mode as built. The
-startup WARNING that `token` is ceremony, not consent, now fires only when an
-operator sets `token` explicitly; a default start logs one INFO line saying
-approval prompts are off and how to turn them on.
+startup WARNING that `token` is ceremony, not consent, is now one INFO line
+that says so and names the opt-in: packagers pass `token` explicitly, so a
+warning would fire on every stock install.
 
 ## Context
 

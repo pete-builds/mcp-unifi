@@ -1471,21 +1471,16 @@ def install_approval_gate(
     prompt a person.
     """
     if settings.approval == "token":
-        if "approval" not in settings.model_fields_set:
-            # The default since 0.34.0: no warning on an ordinary start.
-            logger.info(
-                "approval prompts are off (the default, MCP_UNIFI_APPROVAL=token); "
-                "set MCP_UNIFI_APPROVAL=elicit to have high and critical risk "
-                "changes ask a person through the client first"
-            )
-            return None
-        logger.warning(
-            "approval by elicitation is OFF (MCP_UNIFI_APPROVAL=token): high and "
-            "critical risk changes run without asking a person. Deletes, "
-            "restore_config, set_guest_portal and set_mdns_services keep the preview and "
-            "confirm_destructive_action handshake, which the same agent can "
-            "complete on its own: ceremony, not consent (ADR 0004). Use this only "
-            "for clients that cannot elicit."
+        # The default since 0.34.0, so INFO, not WARNING: packagers (Helm,
+        # Smithery, the Desktop bundle) pass "token" explicitly, and a stock
+        # install must not warn on every start (Codex review of #298).
+        logger.info(
+            "approval prompts are off (MCP_UNIFI_APPROVAL=token, the default): "
+            "high and critical risk changes run without asking a person, and "
+            "deletes, restore_config, set_guest_portal and set_mdns_services use "
+            "the preview and confirm_destructive_action handshake, which the "
+            "same agent can complete on its own: ceremony, not consent (ADR "
+            "0004). Set MCP_UNIFI_APPROVAL=elicit to ask a person first."
         )
         return None
     gate = ApprovalMiddleware(stub_mode=settings.stub_mode, registry=registry)

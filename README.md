@@ -39,7 +39,7 @@ Paste this into Claude Desktop's config file, put in your gateway's address and 
 - **Where the file is.** macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`. Windows: `%APPDATA%\Claude\claude_desktop_config.json`. If the file already has an `mcpServers` block, add the `unifi` entry inside it.
 - **Where the API key comes from.** On the gateway: **Settings → Control Plane → Integrations → Create API Key**. The config file is plain text on disk, so keep it as private as the key.
 - **`STUB_MODE` is `false` on purpose.** The server's default is a simulator that answers with made-up devices. To try it with no gateway, set `STUB_MODE` to `true` and leave out the host and key. From 0.29.0, a gateway configured while stub mode is on gets a startup warning and a line on every answer saying the data is simulated; v0.28.0 and earlier say nothing.
-- **`MCP_UNIFI_READONLY` is `true` on purpose.** Every tool that would change your network is hidden and refused. Remove that line when you want Claude to make changes; destructive tools still offer a `dry_run` preview, and every high or critical risk change asks you to approve it through your client first (MCP elicitation). A client that cannot ask is refused; see `MCP_UNIFI_APPROVAL` below.
+- **`MCP_UNIFI_READONLY` is `true` on purpose.** Every tool that would change your network is hidden and refused. Remove that line when you want Claude to make changes; destructive tools still offer a `dry_run` preview and need `confirm_destructive_action`, but by default nothing asks you first. If you want every high or critical risk change to ask you through your client (MCP elicitation), also set `MCP_UNIFI_APPROVAL` to `elicit`; a client that cannot ask is then refused. See `MCP_UNIFI_APPROVAL` below.
 
 The same thing for Claude Code:
 
@@ -189,7 +189,7 @@ All config is read from environment variables (and `.env` when present). The mos
 | `UNIFI_HOST` | (empty) | Gateway IP or hostname. Required in real mode. |
 | `UNIFI_API_KEY` | (empty) | Local API key. Required in real mode. |
 | `MCP_UNIFI_READONLY` | `false` | When `true`, mutating tools are hidden and refused. See the [Security guide](https://pete-builds.github.io/mcp-unifi/guides/security/#read-only-mode). |
-| `MCP_UNIFI_APPROVAL` | `token` | `token` keeps the preview and confirm handshake (ceremony, not consent; setting it explicitly logs a WARNING). `elicit` (opt-in) asks the person before any high or critical risk change and refuses if they do not approve or the client cannot ask. See the [Security guide](https://pete-builds.github.io/mcp-unifi/guides/security/#approval-by-the-person). |
+| `MCP_UNIFI_APPROVAL` | `token` | `token` keeps the preview and confirm handshake (ceremony, not consent). `elicit` (opt-in) asks the person before any high or critical risk change and refuses if they do not approve or the client cannot ask. See the [Security guide](https://pete-builds.github.io/mcp-unifi/guides/security/#approval-by-the-person). |
 | `MCP_UNIFI_MODULES_ENABLED` | `network` | Set to `network,protect,access` to enable all three modules. |
 | `MCP_UNIFI_CONTROLLERS_FILE` | (unset) | YAML file with named controllers for multi-site. |
 | `MCP_UNIFI_OTEL_ENABLED` | `false` | Optional OpenTelemetry tracing, one span per tool call. Off by default and the SDK is not a dependency. See [Operations](docs/operations.md). |

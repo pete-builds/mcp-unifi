@@ -62,7 +62,7 @@ Approval by the person is opt-in. With `MCP_UNIFI_APPROVAL=elicit`, a `high` or 
 
 What it does not protect against: a client that answers yes by itself. Elicitation keeps the agent from approving its own change; it trusts the client to ask a real person, the same way a bearer token already trusts the client.
 
-`MCP_UNIFI_APPROVAL=token` is the default. Deletes return a preview token for `confirm_destructive_action` and every other high or critical change runs unasked. Setting `token` explicitly logs a WARNING at startup; a default start logs one INFO line instead. The token handshake can be completed by the agent alone: it is ceremony, not consent. Reasoning and trade-offs: [ADR 0014](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md).
+`MCP_UNIFI_APPROVAL=token` is the default. Deletes return a preview token for `confirm_destructive_action` and every other high or critical change runs unasked. The server logs one INFO line at startup saying approval prompts are off and how to turn them on. The token handshake can be completed by the agent alone: it is ceremony, not consent. Reasoning and trade-offs: [ADR 0014](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md).
 
 ## Risk tiers
 

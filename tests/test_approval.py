@@ -181,7 +181,6 @@ def test_default_mode_is_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)
     settings = Settings(stub_mode=True, auth_required=False)
     assert settings.approval == "token"
-    assert "approval" not in settings.model_fields_set
 
 
 def test_env_var_selects_elicit_mode(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,14 +256,17 @@ async def test_a_policy_refusal_never_reaches_a_person(
 
 
 @pytest.mark.asyncio
-async def test_token_mode_keeps_the_handshake_and_warns(
+async def test_token_mode_keeps_the_handshake_and_says_so_without_warning(
     stub_state: StubState, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.WARNING, logger="mcp_unifi.approval")
+    """Set explicitly, as Helm, Smithery and the Desktop bundle do: INFO, not WARNING."""
+    caplog.set_level(logging.INFO, logger="mcp_unifi.approval")
     server = _server(stub_state, approval_mode="token")
     assert not [m for m in server.middleware if isinstance(m, ApprovalMiddleware)]
-    assert any("MCP_UNIFI_APPROVAL=token" in r.getMessage() for r in caplog.records)
-    assert any("ceremony, not consent" in r.getMessage() for r in caplog.records)
+    records = [r for r in caplog.records if r.name == "mcp_unifi.approval"]
+    assert any("MCP_UNIFI_APPROVAL=token" in r.getMessage() for r in records)
+    assert any("ceremony, not consent" in r.getMessage() for r in records)
+    assert not [r for r in records if r.levelno >= logging.WARNING]
 
     target = _lab_network(stub_state)["_id"]
     async with Client(server) as client:
