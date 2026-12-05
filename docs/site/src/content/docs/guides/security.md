@@ -49,7 +49,7 @@ Judgment calls, recorded so they are not re-litigated:
 
 ## Approval by the person
 
-With `MCP_UNIFI_APPROVAL=elicit` (the default), a `high` or `critical` risk change runs only after the person approves it through the MCP client. The server asks with MCP elicitation: on older protocol versions it pushes the question while the call waits; on MCP 2026-07-28 it answers the call with the question, and the client re-sends the call with the person's answer. Both work over stdio and HTTP.
+Approval by the person is opt-in. With `MCP_UNIFI_APPROVAL=elicit`, a `high` or `critical` risk change runs only after the person approves it through the MCP client. The server asks with MCP elicitation: on older protocol versions it pushes the question while the call waits; on MCP 2026-07-28 it answers the call with the question, and the client re-sends the call with the person's answer. Both work over stdio and HTTP.
 
 - **Only an explicit yes runs the change.** Decline, cancel, closing the prompt, no answer within 5 minutes, a malformed answer, or a client that did not declare elicitation all refuse. The agent gets the normal error envelope telling it not to retry unasked, and the audit log records `denied_by: "approval"`. A headless client (for example `claude -p`) has nobody to ask and answers cancel, so it is refused. On MCP 2026-07-28, a question the client never comes back to is recorded the same way once it expires.
 - **Nobody is asked about a call that could not run.** Arguments the tool's input schema refuses get the usual schema refusal (`denied_by: "schema"`), and a tool name the server does not have gets the usual unknown tool error, before any question.
@@ -62,7 +62,7 @@ With `MCP_UNIFI_APPROVAL=elicit` (the default), a `high` or `critical` risk chan
 
 What it does not protect against: a client that answers yes by itself. Elicitation keeps the agent from approving its own change; it trusts the client to ask a real person, the same way a bearer token already trusts the client.
 
-`MCP_UNIFI_APPROVAL=token` turns this off for clients that cannot elicit. Deletes go back to returning a preview token for `confirm_destructive_action`, every other high or critical change runs unasked, and the server logs a WARNING at startup. The token handshake can be completed by the agent alone: it is ceremony, not consent. Reasoning and trade-offs: [ADR 0014](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md).
+`MCP_UNIFI_APPROVAL=token` is the default. Deletes return a preview token for `confirm_destructive_action` and every other high or critical change runs unasked. Setting `token` explicitly logs a WARNING at startup; a default start logs one INFO line instead. The token handshake can be completed by the agent alone: it is ceremony, not consent. Reasoning and trade-offs: [ADR 0014](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md).
 
 ## Risk tiers
 

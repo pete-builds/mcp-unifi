@@ -176,9 +176,33 @@ CREATE_VLAN = {"name": "Lab", "vlan_id": 77, "subnet": "10.77.0.1/24"}
 # ---------------------------------------------------------------------------
 
 
-def test_default_mode_is_elicit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_mode_is_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.34.0 ships elicitation opt-in (ADR 0014 amendment): token is the default."""
     monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)
+    settings = Settings(stub_mode=True, auth_required=False)
+    assert settings.approval == "token"
+    assert "approval" not in settings.model_fields_set
+
+
+def test_env_var_selects_elicit_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MCP_UNIFI_APPROVAL", "elicit")
     assert Settings(stub_mode=True, auth_required=False).approval == "elicit"
+
+
+@pytest.mark.asyncio
+async def test_default_start_installs_no_gate_and_logs_no_warning(
+    monkeypatch: pytest.MonkeyPatch, stub_state: StubState, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A default install must not log the 'ceremony, not consent' WARNING."""
+    monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)
+    caplog.set_level(logging.INFO, logger="mcp_unifi.approval")
+    server = build_server(
+        Settings(stub_mode=True, log_format="text", auth_required=False), stub=stub_state
+    )
+    assert not [m for m in server.middleware if isinstance(m, ApprovalMiddleware)]
+    approval_records = [r for r in caplog.records if r.name == "mcp_unifi.approval"]
+    assert not [r for r in approval_records if r.levelno >= logging.WARNING]
+    assert any("MCP_UNIFI_APPROVAL=elicit" in r.getMessage() for r in approval_records)
 
 
 def test_env_var_selects_token_mode(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1200,7 +1224,7 @@ async def test_question_survives_the_simulated_data_notice(
     from mcp_unifi.responses import SimulatedDataNoticeMiddleware
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("MCP_UNIFI_APPROVAL", raising=False)  # the default, elicit
+    monkeypatch.setenv("MCP_UNIFI_APPROVAL", "elicit")  # opt-in since 0.34.0
     monkeypatch.setenv("UNIFI_HOST", "192.0.2.1")
     monkeypatch.setenv("UNIFI_API_KEY", "test-key-not-real")
     settings = Settings(mcp_transport="stdio", log_format="text", auth_required=False)

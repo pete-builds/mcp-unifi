@@ -1471,6 +1471,14 @@ def install_approval_gate(
     prompt a person.
     """
     if settings.approval == "token":
+        if "approval" not in settings.model_fields_set:
+            # The default since 0.34.0: no warning on an ordinary start.
+            logger.info(
+                "approval prompts are off (the default, MCP_UNIFI_APPROVAL=token); "
+                "set MCP_UNIFI_APPROVAL=elicit to have high and critical risk "
+                "changes ask a person through the client first"
+            )
+            return None
         logger.warning(
             "approval by elicitation is OFF (MCP_UNIFI_APPROVAL=token): high and "
             "critical risk changes run without asking a person. Deletes, "

@@ -30,9 +30,9 @@ startCommand:
       approval:
         type: string
         title: Approval of risky changes
-        description: "elicit (default) asks you, through your MCP client, before any high or critical risk change and refuses if you do not approve or the client cannot ask. token asks nobody: use it only for a client without MCP elicitation."
+        description: "token (default) asks nobody before a high or critical risk change. elicit asks you, through your MCP client, before any such change and refuses if you do not approve or the client cannot ask."
         enum: ["elicit", "token"]
-        default: "elicit"
+        default: "token"
   commandFunction: |-
     (config) => ({
       command: "docker",
@@ -42,7 +42,7 @@ startCommand:
         "-e", `UNIFI_API_KEY=${config.unifiApiKey}`,
         "-e", `STUB_MODE=${config.stubMode ?? false}`,
         "-e", `MCP_UNIFI_MODULES_ENABLED=${config.modulesEnabled ?? "network"}`,
-        "-e", `MCP_UNIFI_APPROVAL=${config.approval ?? "elicit"}`,
+        "-e", `MCP_UNIFI_APPROVAL=${config.approval ?? "token"}`,
         "-e", "MCP_TRANSPORT=stdio",
         "--", "ghcr.io/pete-builds/mcp-unifi:latest",
       ]

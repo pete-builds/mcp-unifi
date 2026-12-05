@@ -333,15 +333,15 @@ class Settings(BaseSettings):
     )
     # Approval for high and critical risk tools (ADR 0014).
     approval: Literal["elicit", "token"] = Field(
-        default="elicit",
+        default="token",
         validation_alias=AliasChoices("MCP_UNIFI_APPROVAL", "approval"),
         description=(
-            "How a high or critical risk change gets approved. 'elicit' (default) "
-            "asks the person through the MCP client before the change runs and "
-            "refuses on decline, cancel, timeout, or a client that cannot ask. "
-            "'token' keeps the old preview and confirm_destructive_action "
-            "handshake for clients without elicitation; it is ceremony, not "
-            "consent (ADR 0004), and logs a WARNING at startup. "
+            "How a high or critical risk change gets approved. 'token' (default) "
+            "keeps the preview and confirm_destructive_action handshake; the "
+            "same agent can complete it, so it is ceremony, not consent "
+            "(ADR 0004). 'elicit' (opt-in) asks the person through the MCP "
+            "client before the change runs and refuses on decline, cancel, "
+            "timeout, or a client that cannot ask. "
             "Env var: MCP_UNIFI_APPROVAL."
         ),
     )

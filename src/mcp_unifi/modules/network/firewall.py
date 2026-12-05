@@ -384,10 +384,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         On Zone-Based Firewall sites (every site on UniFi Network 11) this tool
         refuses; use delete_firewall_policy.
 
-        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
         the resolved target, asks them through the MCP client, and deletes in
         this same call once they approve; any other answer returns an error and
-        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
         and returns a preview envelope with a ``token``; call
         ``confirm_destructive_action(token)`` to commit (tokens expire after 5
         minutes).
@@ -683,10 +683,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a firewall group, after the person approves or a token is confirmed.
 
-        By default (``MCP_UNIFI_APPROVAL=elicit``) the server shows the person
+        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
         the resolved target, asks them through the MCP client, and deletes in
         this same call once they approve; any other answer returns an error and
-        deletes nothing. With ``MCP_UNIFI_APPROVAL=token`` it deletes nothing
+        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
         and returns a preview envelope with a ``token``; call
         ``confirm_destructive_action(token)`` to commit (tokens expire after 5
         minutes).

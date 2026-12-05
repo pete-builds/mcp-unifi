@@ -330,21 +330,26 @@ def test_chart_env_names_are_variables_the_server_reads() -> None:
 APPROVAL_MODES = set(Settings.model_fields["approval"].annotation.__args__)  # type: ignore[union-attr]
 
 
+#: The default every surface must offer, read from the model, not retyped, so
+#: a surface cannot drift from the server's own default again (0.34.0 flip).
+APPROVAL_DEFAULT = Settings.model_fields["approval"].default
+
+
 def test_approval_modes_are_read_from_settings() -> None:
     assert {"elicit", "token"} == APPROVAL_MODES
 
 
-def test_server_json_offers_both_approval_modes_and_defaults_to_asking() -> None:
+def test_server_json_offers_both_approval_modes_and_the_server_default() -> None:
     entry = _server_json_env()["MCP_UNIFI_APPROVAL"]
     assert set(entry["choices"]) == APPROVAL_MODES
-    assert entry["default"] == "elicit"
+    assert entry["default"] == APPROVAL_DEFAULT
 
 
 def test_dxt_form_lets_a_desktop_user_choose_the_approval_mode() -> None:
     """Desktop's elicitation support is unverified, so the bundle must be able to opt out."""
     manifest = _dxt_manifest()
     field = manifest["user_config"]["approval"]
-    assert field["default"] == "elicit"
+    assert field["default"] == APPROVAL_DEFAULT
     assert all(mode in field["description"] for mode in APPROVAL_MODES)
     env = manifest["server"]["mcp_config"]["env"]
     assert env["MCP_UNIFI_APPROVAL"] == "${user_config.approval}"
@@ -354,18 +359,18 @@ def test_smithery_offers_the_approval_mode_and_passes_it_to_the_container() -> N
     smithery = yaml.safe_load((REPO_ROOT / "smithery.yaml").read_text(encoding="utf-8"))
     field = smithery["startCommand"]["configSchema"]["properties"]["approval"]
     assert set(field["enum"]) == APPROVAL_MODES
-    assert field["default"] == "elicit"
+    assert field["default"] == APPROVAL_DEFAULT
     command = smithery["startCommand"]["commandFunction"]
-    assert '"-e", `MCP_UNIFI_APPROVAL=${config.approval ?? "elicit"}`' in command
+    assert f'"-e", `MCP_UNIFI_APPROVAL=${{config.approval ?? "{APPROVAL_DEFAULT}"}}`' in command
 
 
 def test_env_example_sets_the_approval_mode_to_its_default() -> None:
     lines = (REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
-    assert "MCP_UNIFI_APPROVAL=elicit" in lines
+    assert f"MCP_UNIFI_APPROVAL={APPROVAL_DEFAULT}" in lines
 
 
 def test_chart_sets_the_approval_mode_from_its_values() -> None:
-    assert _values()["approval"] == "elicit"
+    assert _values()["approval"] == APPROVAL_DEFAULT
     deployment = (CHART / "templates" / "deployment.yaml").read_text(encoding="utf-8")
     assert re.search(
         r"- name: MCP_UNIFI_APPROVAL\n\s+value: \{\{ \.Values\.approval \| quote \}\}",

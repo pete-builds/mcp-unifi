@@ -891,12 +891,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Restore controller state from a ``backup_config`` envelope.
 
-        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=elicit``) the
-        server shows the person the plan, asks them through the MCP client,
-        and applies it in this same call once they approve; any other answer
-        returns an error and writes nothing. With ``MCP_UNIFI_APPROVAL=token``
-        it returns a preview with a one-time ``token`` instead, and nothing is
-        written until ``confirm_destructive_action(token)`` runs it.
+        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=token``) it
+        returns a preview with a one-time ``token``, and nothing is written
+        until ``confirm_destructive_action(token)`` runs it. With
+        ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person the
+        plan, asks them through the MCP client, and applies it in this same
+        call once they approve; any other answer returns an error and writes
+        nothing.
 
         Side effects:
         - Diffs the envelope against current controller state and applies
