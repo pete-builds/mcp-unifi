@@ -202,6 +202,7 @@ class Backend(Protocol):
     # ----- Site settings (Threat Mgmt, Honeypot, Teleport) ---------------
     async def get_setting(self, key: str) -> UniFiRecord: ...
     async def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord: ...
+    async def get_global_network_config(self) -> UniFiRecord: ...
 
 
 class StubBackend:
@@ -564,6 +565,9 @@ class StubBackend:
 
     async def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord:
         return self.state.set_setting(key, patch)
+
+    async def get_global_network_config(self) -> UniFiRecord:
+        return self.state.get_global_network_config()
 
 
 class RealBackend:
@@ -946,6 +950,9 @@ class RealBackend:
 
     async def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord:
         return await self.client.set_setting(key, patch)
+
+    async def get_global_network_config(self) -> UniFiRecord:
+        return await self.client.get_global_network_config()
 
 
 @runtime_checkable

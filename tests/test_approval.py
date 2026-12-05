@@ -1269,6 +1269,11 @@ async def test_every_preview_tool_asks_before_it_writes(era: str) -> None:
             "delete_honeypot": {"id": honeypots["honeypots"][0]["id"]},
             "restore_config": {"backup_json": backup, "dry_run": False},
             "set_guest_portal": {"auth": "hotspot"},
+            "set_mdns_services": {
+                "add": ["_vcrx._tcp"],
+                "switch_to_custom": True,
+                "dry_run": False,
+            },
         }
         person.answer = DECLINE
         person.prompts.clear()

@@ -1,0 +1,328 @@
+"""Tests for ``mcp_unifi.modules.network.mdns``.
+
+The stub's ``mdns`` record copies the live UCG-Fiber shape (Network 11.0.99,
+probed 2026-12-05): mode ``auto``, 24 predefined codes, no custom services.
+The stub's ``set_setting`` merges top-level keys exactly as the controller
+does, so a ``custom_services`` list in the body replaces the stored one. That
+is what makes the merge tests below meaningful.
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+import respx
+from fastmcp import FastMCP
+
+from mcp_unifi.clients.stubs import STUB_MDNS_PREDEFINED_CODES, StubState
+from mcp_unifi.modules.network.mdns import plan_services, service_key
+from tests.network.conftest import BASE, _call
+
+KEY = "mdns"
+V2 = "https://gateway.test:443/proxy/network/v2/api/site/default"
+EXISTING = {"name": "homeassistant", "address": "_home-assistant._tcp.local"}
+
+
+def _seed_custom(stub_state: StubState) -> None:
+    stub_state.set_setting(KEY, {"mode": "custom", "custom_services": [dict(EXISTING)]})
+
+
+def _stored_addresses(stub_state: StubState) -> list[str]:
+    return [c["address"] for c in stub_state.get_setting(KEY)["custom_services"]]
+
+
+# --- get_mdns_settings -------------------------------------------------------
+
+
+async def test_get_reports_mode_services_and_networks(stub_server: FastMCP) -> None:
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["mode"] == "auto"
+    assert result["custom_services_in_effect"] is False
+    assert result["predefined_services"] == list(STUB_MDNS_PREDEFINED_CODES)
+    assert result["custom_services"] == []
+    nets = result["networks"]
+    assert nets["global_config"] == {"enabled_for": "none", "enabled_for_network_ids": []}
+    assert nets["setting_mirror"]["enabled_for"] == "none"
+    assert nets["per_network_flags"], "LANs must be listed"
+
+
+async def test_get_flags_disagreeing_sources(stub_server: FastMCP, stub_state: StubState) -> None:
+    """Network 11.0.99 says 'none' in v2 while a LAN's flag is on: say so."""
+    stub_state.networks[0]["mdns_enabled"] = True
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["networks"]["sources_agree"] is False
+    assert "dns-sd" in result["networks"]["note"]
+
+
+async def test_get_sources_agree_when_all_off(stub_server: FastMCP, stub_state: StubState) -> None:
+    for net in stub_state.networks:
+        net["mdns_enabled"] = False
+    result = await _call(stub_server, "get_mdns_settings")
+    assert result["networks"]["sources_agree"] is True
+    assert "note" not in result["networks"]
+
+
+# --- set_mdns_services: the merge (failure mode 1) ----------------------------
+
+
+async def test_add_keeps_every_existing_custom_and_predefined_service(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """The guard against replace-instead-of-merge.
+
+    The controller replaces the whole ``custom_services`` list with what the
+    body carries. A write that sends only the new entry would drop Home
+    Assistant here, and AirPlay, Chromecast and the printers on a real site.
+    """
+    _seed_custom(stub_state)
+    preview = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "dry_run": False}
+    )
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert result["verified"] is True
+    assert _stored_addresses(stub_state) == [EXISTING["address"], "_vcrx._tcp.local"]
+    stored_codes = [p["code"] for p in stub_state.get_setting(KEY)["predefined_services"]]
+    assert stored_codes == list(STUB_MDNS_PREDEFINED_CODES)
+
+
+def test_plan_carries_existing_entries_into_the_body() -> None:
+    current = {"mode": "custom", "custom_services": [dict(EXISTING)], "predefined_services": []}
+    patch, problem = plan_services(current, ["_vcrx._tcp"], [], False)
+    assert problem is None
+    assert patch == {"custom_services": [EXISTING, {"name": "vcrx", "address": "_vcrx._tcp.local"}]}
+
+
+async def test_remove_keeps_the_others(stub_server: FastMCP, stub_state: StubState) -> None:
+    stub_state.set_setting(
+        KEY,
+        {
+            "mode": "custom",
+            "custom_services": [dict(EXISTING), {"name": "vcrx", "address": "_vcrx._tcp.local"}],
+        },
+    )
+    preview = await _call(
+        stub_server, "set_mdns_services", {"remove": ["_vcrx._tcp"], "dry_run": False}
+    )
+    await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert _stored_addresses(stub_state) == [EXISTING["address"]]
+
+
+async def test_remove_of_an_unlisted_service_is_refused(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _seed_custom(stub_state)
+    result = await _call(stub_server, "set_mdns_services", {"remove": ["_nope._tcp"]})
+    assert "Not in the custom service list" in result["error"]
+    assert _stored_addresses(stub_state) == [EXISTING["address"]]
+
+
+async def test_adding_a_listed_service_changes_nothing(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _seed_custom(stub_state)
+    result = await _call(stub_server, "set_mdns_services", {"add": ["_home-assistant._tcp.local"]})
+    assert result["patch"] == {}
+    assert result["summary"].startswith("No change")
+
+
+# --- the stale confirm (failure mode 2) ---------------------------------------
+
+
+async def test_confirm_keeps_a_service_added_after_the_preview(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    _seed_custom(stub_state)
+    preview = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "dry_run": False}
+    )
+    # Someone adds a service while the token is outstanding.
+    stub_state.set_setting(
+        KEY,
+        {"custom_services": [dict(EXISTING), {"name": "x", "address": "_x._udp.local"}]},
+    )
+    await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert _stored_addresses(stub_state) == [
+        EXISTING["address"],
+        "_x._udp.local",
+        "_vcrx._tcp.local",
+    ]
+
+
+# --- modes (failure mode 3) ---------------------------------------------------
+
+
+async def test_auto_mode_add_needs_an_explicit_switch(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    result = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "dry_run": False}
+    )
+    assert "switch_to_custom=True" in result["error"]
+    assert stub_state.get_setting(KEY)["mode"] == "auto"
+
+
+async def test_switch_to_custom_keeps_all_predefined_services(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    dry = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "switch_to_custom": True}
+    )
+    assert dry["dry_run"] is True
+    assert dry["before"]["mode"] == "auto"
+    assert dry["after"]["mode"] == "custom"
+    assert dry["after"]["predefined_services"] == list(STUB_MDNS_PREDEFINED_CODES)
+    assert dry["after"]["custom_services"] == [{"name": "vcrx", "address": "_vcrx._tcp.local"}]
+    assert stub_state.get_setting(KEY)["mode"] == "auto", "dry run must not write"
+
+    preview = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"add": ["_vcrx._tcp"], "switch_to_custom": True, "dry_run": False},
+    )
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    stored = stub_state.get_setting(KEY)
+    assert result["verified"] is True
+    assert stored["mode"] == "custom"
+    assert [p["code"] for p in stored["predefined_services"]] == list(STUB_MDNS_PREDEFINED_CODES)
+
+
+@pytest.mark.parametrize("mode", ["all", "bridge", ""])
+async def test_all_and_unknown_modes_are_refused(
+    stub_server: FastMCP, stub_state: StubState, mode: str
+) -> None:
+    stub_state.set_setting(KEY, {"mode": mode})
+    result = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"add": ["_vcrx._tcp"], "switch_to_custom": True, "dry_run": False},
+    )
+    assert "Nothing was written" in result["error"]
+    assert stub_state.get_setting(KEY)["mode"] == mode
+
+
+async def test_dry_run_is_the_default(stub_server: FastMCP, stub_state: StubState) -> None:
+    result = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "switch_to_custom": True}
+    )
+    assert result["dry_run"] is True
+    assert "token" not in result
+    assert stub_state.get_setting(KEY)["custom_services"] == []
+
+
+# --- "ok" and ignored (failure mode 4) ----------------------------------------
+
+
+async def test_a_write_the_controller_ignores_is_an_error(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_custom(stub_state)
+    preview = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "dry_run": False}
+    )
+    monkeypatch.setattr(stub_state, "set_setting", lambda key, patch: stub_state.get_setting(key))
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert "does not match" in result["error"]
+
+
+# --- input validation ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad", ["vcrx", "_vcrx", "_vcrx._sctp", "_vcrx._tcp.example.com", "_._tcp"]
+)
+async def test_rejects_a_malformed_service_type(stub_server: FastMCP, bad: str) -> None:
+    result = await _call(stub_server, "set_mdns_services", {"add": [bad]})
+    assert "Not a service type" in result["error"]
+
+
+async def test_rejects_an_empty_request(stub_server: FastMCP) -> None:
+    result = await _call(stub_server, "set_mdns_services", {})
+    assert "No changes requested" in result["error"]
+
+
+async def test_rejects_add_and_remove_of_the_same_service(stub_server: FastMCP) -> None:
+    result = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "remove": ["_vcrx._tcp.local"]}
+    )
+    assert "both add and remove" in result["error"]
+
+
+def test_service_key_ignores_case_and_local_suffix() -> None:
+    assert service_key("_VCRX._tcp.local.") == service_key("_vcrx._tcp") == "_vcrx._tcp"
+
+
+# --- descriptions (FastMCP drops everything after Args:) -----------------------
+
+
+async def test_descriptions_carry_the_return_shape(stub_server: FastMCP) -> None:
+    tools = {t.name: t for t in await stub_server.list_tools()}
+    assert "custom_services_in_effect" in (tools["get_mdns_settings"].description or "")
+    set_desc = tools["set_mdns_services"].description or ""
+    assert "switch_to_custom" in set_desc and "verified" in set_desc
+
+
+# --- real client ------------------------------------------------------------------
+
+
+@respx.mock
+async def test_real_get_reads_the_setting_and_the_v2_config(real_server: FastMCP) -> None:
+    respx.get(f"{BASE}/rest/setting/mdns").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "key": "mdns",
+                        "mode": "custom",
+                        "enabled_for": "some",
+                        "enabled_for_network_ids": ["n1"],
+                        "predefined_services": [{"code": "printers"}],
+                        "custom_services": [{"name": "vcrx", "address": "_vcrx._tcp.local"}],
+                    }
+                ]
+            },
+        )
+    )
+    respx.get(f"{V2}/global/config/network").mock(
+        return_value=httpx.Response(
+            200, json={"mdns_enabled_for": "some", "mdns_enabled_for_network_ids": ["n1"]}
+        )
+    )
+    respx.get(f"{BASE}/rest/networkconf").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [{"_id": "n1", "name": "LAN", "purpose": "corporate", "mdns_enabled": True}]
+            },
+        )
+    )
+    result = await _call(real_server, "get_mdns_settings")
+    assert result["custom_services_in_effect"] is True
+    assert result["custom_services"] == [{"name": "vcrx", "address": "_vcrx._tcp.local"}]
+    assert result["networks"]["sources_agree"] is True
+
+
+@respx.mock
+async def test_real_get_survives_a_controller_without_the_v2_config(real_server: FastMCP) -> None:
+    respx.get(f"{BASE}/rest/setting/mdns").mock(
+        return_value=httpx.Response(200, json={"data": [{"key": "mdns", "mode": "auto"}]})
+    )
+    respx.get(f"{V2}/global/config/network").mock(return_value=httpx.Response(404))
+    respx.get(f"{BASE}/rest/networkconf").mock(return_value=httpx.Response(200, json={"data": []}))
+    result = await _call(real_server, "get_mdns_settings")
+    assert result["networks"]["global_config"] is None
+
+
+@respx.mock
+async def test_real_get_reports_a_failed_v2_read_without_failing(real_server: FastMCP) -> None:
+    respx.get(f"{BASE}/rest/setting/mdns").mock(
+        return_value=httpx.Response(
+            200, json={"data": [{"key": "mdns", "mode": "auto", "enabled_for": "none"}]}
+        )
+    )
+    respx.get(f"{V2}/global/config/network").mock(return_value=httpx.Response(500))
+    respx.get(f"{BASE}/rest/networkconf").mock(return_value=httpx.Response(200, json={"data": []}))
+    result = await _call(real_server, "get_mdns_settings")
+    assert "error" not in result
+    assert "read_error" in result["networks"]["global_config"]
+    assert result["mode"] == "auto"

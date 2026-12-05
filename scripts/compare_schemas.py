@@ -136,6 +136,7 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "provision_camera",
         # Phase 4 destructive (UCG-Fiber security/VPN settings)
         "set_guest_portal",
+        "set_mdns_services",
         "set_threat_management",
         "create_honeypot",
         "delete_honeypot",

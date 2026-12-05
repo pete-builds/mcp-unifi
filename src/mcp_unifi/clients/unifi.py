@@ -1210,5 +1210,24 @@ class UniFiClient:
             return record
         return {}
 
+    async def get_global_network_config(self) -> UniFiRecord:
+        """Return the v2 site-wide network settings object, read-only.
+
+        ``GET /v2/api/site/<site>/global/config/network`` (Settings > Networks
+        in the UI). On Network 11 it carries ``mdns_enabled_for`` and
+        ``mdns_enabled_for_network_ids`` beside the IGMP keys. Probed on
+        Pete's UCG-Fiber (Network 11.0.99, 2026-12-05): a bare JSON object,
+        and a bogus sibling path answers 404. Returns ``{}`` when the
+        controller has no such endpoint (404), which is what earlier Network
+        versions do; every other error propagates.
+        """
+        try:
+            body = await self._v2_request("GET", "/global/config/network")
+        except UniFiError as exc:
+            if getattr(exc, "status", None) == 404:
+                return {}
+            raise
+        return body if isinstance(body, dict) else {}
+
 
 __all__ = ["UniFiClient", "UniFiError", "UniFiUnsupportedError"]

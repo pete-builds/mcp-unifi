@@ -769,6 +769,35 @@ def _seed_health() -> list[UniFiRecord]:
     ]
 
 
+#: Predefined mDNS service codes as listed on a live UCG-Fiber (Network 11.0.99).
+STUB_MDNS_PREDEFINED_CODES: tuple[str, ...] = (
+    "amazon_devices",
+    "android_tv_remote",
+    "apple_airDrop",
+    "apple_airPlay",
+    "apple_file_sharing",
+    "apple_iChat",
+    "apple_iTunes",
+    "aqara",
+    "bose",
+    "dns_service_discovery",
+    "ftp_servers",
+    "google_chromecast",
+    "homeKit",
+    "matter_network",
+    "philips_hue",
+    "printers",
+    "roku",
+    "scanners",
+    "sonos",
+    "spotify_connect",
+    "ssh_servers",
+    "time_capsule",
+    "web_servers",
+    "windows_file_sharing_samba",
+)
+
+
 def _seed_settings(default_network_id: str) -> dict[str, UniFiRecord]:
     """Seed per-key controller settings.
 
@@ -809,6 +838,20 @@ def _seed_settings(default_network_id: str) -> dict[str, UniFiRecord]:
             "dns_filtering": False,
             "memory_optimized": True,
             "advanced_filtering_preference": "manual",
+        },
+        "mdns": {
+            # Shape probed read-only on a UCG-Fiber, Network 11.0.99
+            # (2026-12-05): GET /rest/setting/mdns. Mode "auto" with every
+            # predefined service listed and no custom services. On Network 11
+            # enabled_for here only mirrors the v2 global network config.
+            "_id": _uid(),
+            "key": "mdns",
+            "site_id": SITE_ID,
+            "mode": "auto",
+            "enabled_for": "none",
+            "enabled_for_network_ids": [],
+            "predefined_services": [{"code": c} for c in STUB_MDNS_PREDEFINED_CODES],
+            "custom_services": [],
         },
         "teleport": {
             "_id": _uid(),
@@ -968,6 +1011,13 @@ class StubState:
         self.anomalies: list[UniFiRecord] = _seed_anomalies()
         self.sessions: list[UniFiRecord] = _seed_sessions()
         self.settings: dict[str, UniFiRecord] = _seed_settings(default_net_id)
+        # v2 ``global/config/network`` (Network 11). Shape from the live probe.
+        self.global_network_config: UniFiRecord = {
+            "mdns_enabled_for": "none",
+            "mdns_enabled_for_network_ids": [],
+            "igmp_snooping_for": "none",
+            "igmp_snooping_for_network_ids": [],
+        }
         self.audit_log: list[UniFiRecord] = []  # records of block/unblock/reconnect/etc.
         # Failure-injection queue: maps method name to a FIFO deque of
         # exceptions to raise on subsequent calls. Used by property tests
@@ -1586,6 +1636,10 @@ class StubState:
             return {}
         # Return a defensive copy so callers can't mutate seed state directly.
         return dict(record)
+
+    def get_global_network_config(self) -> UniFiRecord:
+        """Return a copy of the v2 global network config (read-only here)."""
+        return dict(self.global_network_config)
 
     def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord:
         """Merge ``patch`` onto the per-key setting record.
