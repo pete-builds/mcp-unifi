@@ -241,7 +241,8 @@ async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
     deadline = time.monotonic() + DEVICE_TIMEOUT_SECONDS
     last_seen = "no answer from the controller yet"
     while True:
-        await asyncio.sleep(POLL_SECONDS)
+        # Never sleep past the deadline: the last read lands on it, not after.
+        await asyncio.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
         try:
             dev = await backend.get_device_by_mac(step.mac)
         except Exception as exc:  # any transport failure during the outage
@@ -264,11 +265,55 @@ async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
             )
 
 
+async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
+    """Re-read one device just before its upgrade.
+
+    Returns ``("go", "")``, ``("already", detail)`` when it is already on the
+    approved version, or ``("stop", reason)``. The plan is approved once but a
+    run can last an hour: a newer build published mid-run would otherwise be
+    installed on a later device in place of the version the person approved,
+    and an install cannot be taken back.
+    """
+    try:
+        dev = await backend.get_device_by_mac(step.mac)
+    except Exception as exc:  # no answer means no proof of what would install
+        return "stop", f"could not confirm the offered version first ({type(exc).__name__})"
+    if dev is None:
+        return "stop", "the device is no longer on the controller"
+    if _text(dev.get("version")) == step.to_version and dev.get("state") == STATE_CONNECTED:
+        return "already", f"already on {step.to_version}"
+    if not dev.get("upgradable"):
+        return "stop", "the device no longer offers an update"
+    offered = _text(dev.get("upgrade_to_firmware"))
+    if offered != step.to_version:
+        return "stop", (
+            f"the controller now offers {offered or 'no named version'}, "
+            f"not the approved {step.to_version}; nothing was sent to this device"
+        )
+    return "go", ""
+
+
+def _stop(job: FirmwareJob, index: int, reason: str) -> None:
+    step = job.steps[index]
+    step.status, step.detail, step.finished_at = "failed", reason, _now_iso()
+    for later in job.steps[index + 1 :]:
+        later.status = "not_started"
+    job.status = "failed"
+    logger.warning("firmware update: stopped", extra={"job_id": job.job_id, "mac": step.mac})
+
+
 async def _run_job(job: FirmwareJob, backend: Backend) -> None:
     try:
         for index, step in enumerate(job.steps):
             step.status = "updating"
             step.started_at = _now_iso()
+            verdict, reason = await _offer_check(backend, step)
+            if verdict == "stop":
+                _stop(job, index, reason)
+                return
+            if verdict == "already":
+                step.status, step.detail, step.finished_at = "done", reason, _now_iso()
+                continue
             logger.info(
                 "firmware update: starting device",
                 extra={"job_id": job.job_id, "mac": step.mac, "to": step.to_version},
@@ -284,17 +329,11 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
                 if not accepted:
                     step.detail = "the controller does not know this device"
             problem = (await _wait_until_updated(backend, step)) if accepted else step.detail
-            step.finished_at = _now_iso()
             if problem is not None:
-                step.status, step.detail = "failed", problem
-                for later in job.steps[index + 1 :]:
-                    later.status = "not_started"
-                job.status = "failed"
-                logger.warning(
-                    "firmware update: stopped", extra={"job_id": job.job_id, "mac": step.mac}
-                )
+                _stop(job, index, problem)
                 return
             step.status, step.detail = "done", f"online on {step.to_version}"
+            step.finished_at = _now_iso()
         job.status = "succeeded"
     except asyncio.CancelledError:
         job.status = "failed"
@@ -336,7 +375,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
           back within 20 minutes, stops the job and leaves the rest untouched.
         - The approval covers the whole plan, once. Before starting, the plan
           is checked again against the controller; if any device no longer
-          offers the same version, nothing starts.
+          offers the same version, nothing starts. Each device is checked
+          again just before its own update: if the controller now offers a
+          different version, the run stops there and nothing is sent to it.
         - The update runs in the background on this server and survives the
           caller losing its connection. This call returns as soon as the job
           starts: ``{"started": true, "job_id", "plan", "check_with"}``. Read
@@ -412,6 +453,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                     "The update plan changed since it was approved, so nothing was "
                     "started: " + "; ".join(drift) + ". Preview it again."
                 )
+            # Checked again after the await above, with no await from here to
+            # _remember: two confirmations racing must not start two jobs.
+            if running_job() is not None:
+                return err("A firmware update is already running on this server.")
             job = FirmwareJob(
                 job_id=str(uuid.uuid4()),
                 controller=site,

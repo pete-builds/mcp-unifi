@@ -26,7 +26,9 @@ Side effects:
   back within 20 minutes, stops the job and leaves the rest untouched.
 - The approval covers the whole plan, once. Before starting, the plan
   is checked again against the controller; if any device no longer
-  offers the same version, nothing starts.
+  offers the same version, nothing starts. Each device is checked
+  again just before its own update: if the controller now offers a
+  different version, the run stops there and nothing is sent to it.
 - The update runs in the background on this server and survives the
   caller losing its connection. This call returns as soon as the job
   starts: ``{"started": true, "job_id", "plan", "check_with"}``. Read

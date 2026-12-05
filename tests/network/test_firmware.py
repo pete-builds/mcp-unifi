@@ -244,8 +244,9 @@ async def test_real_upgrade_sends_the_devmgr_upgrade_command(real_server: FastMC
 
     def stat(_request: httpx.Request) -> httpx.Response:
         reads["n"] += 1
-        # preview read, confirm re-read, then the job sees the new version
-        return httpx.Response(200, json={"data": [record if reads["n"] <= 2 else after]})
+        # preview read, confirm re-read, the job's pre-upgrade check, then the
+        # job's polling sees the new version
+        return httpx.Response(200, json={"data": [record if reads["n"] <= 3 else after]})
 
     def capture(request: httpx.Request) -> httpx.Response:
         captured["body"] = json.loads(request.content)
@@ -303,3 +304,81 @@ async def test_status_only_shows_jobs_on_the_named_controller(
     assert home["status"] == "succeeded"
     assert office["job"] is None
     assert "error" in by_id
+
+
+async def test_two_racing_confirms_start_one_job(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REGRESSION (Codex P1): both confirms passed running_job() before either
+    finished its re-read, so two jobs could reboot devices side by side."""
+    from mcp_unifi.backends import StubBackend
+
+    monkeypatch.setattr(firmware, "POLL_SECONDS", 30.0)  # the first job stays running
+    _offer(stub_state, AP, "8.0.1")
+    first = await _call(stub_server, "start_firmware_update")
+    second = await _call(stub_server, "start_firmware_update")
+
+    async def yielding_list(self: StubBackend) -> list[dict[str, Any]]:
+        await asyncio.sleep(0)  # a real controller read suspends here
+        return self.state.list_devices()
+
+    monkeypatch.setattr(StubBackend, "list_devices", yielding_list)
+    results = await asyncio.gather(
+        _call(stub_server, "confirm_destructive_action", {"token": first["token"]}),
+        _call(stub_server, "confirm_destructive_action", {"token": second["token"]}),
+    )
+
+    assert sum(1 for r in results if r.get("started")) == 1, results
+    assert sum(1 for r in results if "already running" in r.get("error", "")) == 1
+    assert len(firmware._JOBS) == 1
+
+
+async def test_a_new_offer_mid_run_stops_before_that_device(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REGRESSION (Codex P1): the plan was checked once at the start, so a build
+    published mid-run was installed on a later device instead of the approved one."""
+    _offer(stub_state, AP, "8.0.1")
+    _offer(stub_state, SW, "7.1.26")
+    real_upgrade = stub_state.upgrade_device
+
+    def upgrade_then_publish(mac: str) -> bool:
+        done = real_upgrade(mac)
+        if mac == AP:  # a newer switch build lands while the AP reboots
+            _offer(stub_state, SW, "7.1.27")
+        return done
+
+    monkeypatch.setattr(stub_state, "upgrade_device", upgrade_then_publish)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "failed"
+    assert [s["status"] for s in status["steps"]] == ["done", "failed"]
+    assert "now offers 7.1.27, not the approved 7.1.26" in status["steps"][1]["detail"]
+    assert _upgrade_calls(stub_state) == [AP]
+
+
+async def test_a_device_already_on_the_approved_version_is_not_sent_again(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offer(stub_state, AP, "8.0.1")
+    _offer(stub_state, SW, "7.1.26")
+    real_upgrade = stub_state.upgrade_device
+
+    def upgrade_and_switch_updates_itself(mac: str) -> bool:
+        done = real_upgrade(mac)
+        if mac == AP:
+            sw = stub_state.find_device_by_mac(SW)
+            assert sw is not None
+            sw.update({"version": "7.1.26", "upgradable": False, "state": 1})
+        return done
+
+    monkeypatch.setattr(stub_state, "upgrade_device", upgrade_and_switch_updates_itself)
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status")
+    assert status["status"] == "succeeded", status
+    assert status["steps"][1]["detail"] == "already on 7.1.26"
+    assert _upgrade_calls(stub_state) == [AP]
