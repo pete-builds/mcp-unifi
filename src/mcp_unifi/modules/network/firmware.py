@@ -27,9 +27,12 @@ reports them.
 APPROVAL
 --------
 The tool is a preview tool (``PREVIEW_TOOLS``): the body queues the plan and
-the approval gate shows it to the person once. On approval the executor
-re-reads every planned device and refuses to start if any of them no longer
-offers the same version, so what runs is what was approved.
+writes nothing. In token mode (``MCP_UNIFI_APPROVAL=token``, the default) the
+call returns the plan with a token, and one ``confirm_destructive_action``
+starts the whole run. In elicit mode the person is shown the plan in one
+prompt and the run starts on their yes. Either way the executor re-reads
+every planned device and refuses to start if any of them no longer offers the
+same version, so what runs is what was approved.
 
 A job lives in this process only. A server restart loses the job record (not
 the devices already updating, which finish on their own); the status tool then
@@ -78,6 +81,10 @@ POLL_SECONDS: float = 15.0
 
 #: How long one device may take to come back on its new version.
 DEVICE_TIMEOUT_SECONDS: float = 20 * 60
+
+#: How long a device may take to be online and readable before its turn
+#: (the devices behind a switch that just rebooted are still reconnecting).
+READY_TIMEOUT_SECONDS: float = 5 * 60
 
 #: Finished jobs kept for the status tool (the running one is always kept).
 _MAX_JOBS_KEPT = 10
@@ -211,6 +218,8 @@ def build_plan(devices: list[UniFiRecord]) -> dict[str, Any]:
             skipped.append({**entry, "reason": "device type not covered by the rolling update"})
         elif not entry["to_version"]:
             skipped.append({**entry, "reason": "controller names no target version"})
+        elif entry["to_version"] == entry["from_version"]:
+            skipped.append({**entry, "reason": "already on the offered version"})
         else:
             steps.append(entry)
     steps.sort(key=lambda s: (UPDATE_ORDER.index(s["type"]), s["name"].lower(), s["mac"]))
@@ -256,6 +265,10 @@ async def _wait_until_updated(backend: Backend, step: _Step) -> str | None:
                 state = dev.get("state")
                 if version == step.to_version and state == STATE_CONNECTED:
                     return None
+                if state == STATE_CONNECTED and version not in {"", step.from_version}:
+                    # The upgrade command names no version: the controller
+                    # installs whatever it offers when the command lands.
+                    return f"came back on {version}, not the approved {step.to_version}"
                 last_seen = f"state {state}, version {version or 'unknown'}"
         if time.monotonic() >= deadline:
             minutes = round(DEVICE_TIMEOUT_SECONDS / 60)
@@ -274,13 +287,23 @@ async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
     installed on a later device in place of the version the person approved,
     and an install cannot be taken back.
     """
-    try:
-        dev = await backend.get_device_by_mac(step.mac)
-    except Exception as exc:  # no answer means no proof of what would install
-        return "stop", f"could not confirm the offered version first ({type(exc).__name__})"
-    if dev is None:
-        return "stop", "the device is no longer on the controller"
-    if _text(dev.get("version")) == step.to_version and dev.get("state") == STATE_CONNECTED:
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while True:
+        try:
+            dev = await backend.get_device_by_mac(step.mac)
+        except Exception as exc:  # no answer means no proof of what would install
+            waiting = f"could not read it ({type(exc).__name__})"
+        else:
+            if dev is None:
+                return "stop", "the device is no longer on the controller"
+            if dev.get("state") == STATE_CONNECTED:
+                break
+            waiting = f"it was not online (state {dev.get('state')})"
+        if time.monotonic() >= deadline:
+            minutes = round(READY_TIMEOUT_SECONDS / 60)
+            return "stop", f"nothing was sent: after {minutes} minutes {waiting}"
+        await asyncio.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
+    if _text(dev.get("version")) == step.to_version:
         return "already", f"already on {step.to_version}"
     if not dev.get("upgradable"):
         return "stop", "the device no longer offers an update"
@@ -300,6 +323,15 @@ def _stop(job: FirmwareJob, index: int, reason: str) -> None:
         later.status = "not_started"
     job.status = "failed"
     logger.warning("firmware update: stopped", extra={"job_id": job.job_id, "mac": step.mac})
+
+
+def _close_open_steps(job: FirmwareJob, detail: str) -> None:
+    """Never leave a step reading "updating" or "waiting" on a finished job."""
+    for step in job.steps:
+        if step.status == "updating":
+            step.status, step.detail, step.finished_at = "failed", detail, _now_iso()
+        elif step.status == "waiting":
+            step.status = "not_started"
 
 
 async def _run_job(job: FirmwareJob, backend: Backend) -> None:
@@ -338,14 +370,13 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
     except asyncio.CancelledError:
         job.status = "failed"
         job.stopped_because = "the job was cancelled (server shutting down)"
+        _close_open_steps(job, "interrupted; the device may still be installing")
         raise
     except Exception as exc:  # never leave a job stuck in "running"
         logger.exception("firmware update job crashed", extra={"job_id": job.job_id})
         job.status = "failed"
         job.stopped_because = f"unexpected error: {type(exc).__name__}"
-        for step in job.steps:
-            if step.status in {"waiting", "updating"}:
-                step.status = "not_started" if step.status == "waiting" else "failed"
+        _close_open_steps(job, f"stopped by an unexpected error ({type(exc).__name__})")
     finally:
         job.finished_at = _now_iso()
 
@@ -376,18 +407,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         - The approval covers the whole plan, once. Before starting, the plan
           is checked again against the controller; if any device no longer
           offers the same version, nothing starts. Each device is checked
-          again just before its own update: if the controller now offers a
-          different version, the run stops there and nothing is sent to it.
-        - The update runs in the background on this server and survives the
-          caller losing its connection. This call returns as soon as the job
+          again just before its own update, and a changed offer stops the run
+          before anything is sent to it. This is best effort: the controller's
+          upgrade command names no version, so an offer that changes in the
+          instant between that check and the command would still install, and
+          the run then stops as soon as the device comes back on it.
+        - The update runs in the background on this server. Over HTTP it
+          survives the caller losing its connection; over stdio, closing the
+          client ends the server and the job with it (devices already
+          updating finish on their own). This call returns as soon as the job
           starts: ``{"started": true, "job_id", "plan", "check_with"}``. Read
           progress and the final summary with ``get_firmware_update_status``.
         - ``dry_run=True`` returns ``{"dry_run": true, "plan", "not_included",
           "summary"}`` and changes nothing. With nothing to update, the answer
           is ``{"nothing_to_update": true, "not_included"}`` and nothing is
-          asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=elicit``) the
-          person is shown the plan and asked; with ``MCP_UNIFI_APPROVAL=token``
-          this returns a confirmation token for ``confirm_destructive_action``.
+          asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this
+          returns the plan with a token, and one ``confirm_destructive_action``
+          call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``
+          the person is shown the plan in a single prompt instead.
         - Only one update job runs at a time on this server.
 
         Example: start_firmware_update(dry_run=True)
@@ -418,7 +455,11 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         not_included: list[dict[str, str]] = plan["not_included"]
         names = ", ".join(f"{s['name']} ({s['from_version']} -> {s['to_version']})" for s in steps)
         order = f"{len(steps)} device(s) in this order: {names}"
-        summary = f"Update {order}"
+        summary = (
+            f"Update {order}. Each device reboots onto its new firmware: an access "
+            "point drops its Wi-Fi clients and a switch drops everything plugged "
+            "into it, for a few minutes each, one device at a time"
+        )
         if not steps:
             return format_json(
                 {

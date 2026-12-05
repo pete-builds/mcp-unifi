@@ -144,6 +144,19 @@ def _filter_by_camera(events: list[dict[str, Any]], camera_id: str) -> list[dict
     return [e for e in events if e.get("camera") == camera_id]
 
 
+def _behind(current: str, latest: str) -> bool:
+    """``True`` when ``current`` is older than ``latest``.
+
+    Dotted numeric versions compare as numbers, so a camera on a beta build
+    newer than the published one is not reported as "update waiting". Anything
+    that does not parse falls back to "differs".
+    """
+    try:
+        return tuple(int(p) for p in current.split(".")) < tuple(int(p) for p in latest.split("."))
+    except ValueError:
+        return current != latest
+
+
 def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> None:
     """Register every Protect tool on ``mcp``."""
     err = make_err(settings)
@@ -213,8 +226,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Returns ``{"cameras": [...], "summary", "note", "firmware_data"}``.
         Each camera has ``id``, ``name``, ``model``, ``mac``, ``state``,
         ``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,
-        ``isUpdating`` and ``update_available``: ``true`` when the two
-        versions differ, ``false`` when they match, ``null`` when the
+        ``isUpdating`` and ``update_available``: ``true`` when the latest
+        version is newer, ``false`` when it is not (a beta build ahead of it
+        included), ``null`` when the
         controller did not send both. The firmware fields come from the
         internal Protect API (``protect_api="internal"``, the default); the
         Integration API carries none, so with ``protect_api="integration"``
@@ -241,7 +255,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             current = cam.get("firmwareVersion")
             latest = cam.get("latestFirmwareVersion")
             available = (
-                current != latest
+                _behind(current, latest)
                 if isinstance(current, str) and isinstance(latest, str) and current and latest
                 else None
             )

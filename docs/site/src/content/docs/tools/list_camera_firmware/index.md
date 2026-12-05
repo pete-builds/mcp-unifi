@@ -19,8 +19,9 @@ this is a report. Needs the protect module enabled
 Returns ``{"cameras": [...], "summary", "note", "firmware_data"}``.
 Each camera has ``id``, ``name``, ``model``, ``mac``, ``state``,
 ``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,
-``isUpdating`` and ``update_available``: ``true`` when the two
-versions differ, ``false`` when they match, ``null`` when the
+``isUpdating`` and ``update_available``: ``true`` when the latest
+version is newer, ``false`` when it is not (a beta build ahead of it
+included), ``null`` when the
 controller did not send both. The firmware fields come from the
 internal Protect API (``protect_api="internal"``, the default); the
 Integration API carries none, so with ``protect_api="integration"``

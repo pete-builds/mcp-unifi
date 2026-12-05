@@ -27,18 +27,24 @@ Side effects:
 - The approval covers the whole plan, once. Before starting, the plan
   is checked again against the controller; if any device no longer
   offers the same version, nothing starts. Each device is checked
-  again just before its own update: if the controller now offers a
-  different version, the run stops there and nothing is sent to it.
-- The update runs in the background on this server and survives the
-  caller losing its connection. This call returns as soon as the job
+  again just before its own update, and a changed offer stops the run
+  before anything is sent to it. This is best effort: the controller's
+  upgrade command names no version, so an offer that changes in the
+  instant between that check and the command would still install, and
+  the run then stops as soon as the device comes back on it.
+- The update runs in the background on this server. Over HTTP it
+  survives the caller losing its connection; over stdio, closing the
+  client ends the server and the job with it (devices already
+  updating finish on their own). This call returns as soon as the job
   starts: ``{"started": true, "job_id", "plan", "check_with"}``. Read
   progress and the final summary with ``get_firmware_update_status``.
 - ``dry_run=True`` returns ``{"dry_run": true, "plan", "not_included",
   "summary"}`` and changes nothing. With nothing to update, the answer
   is ``{"nothing_to_update": true, "not_included"}`` and nothing is
-  asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=elicit``) the
-  person is shown the plan and asked; with ``MCP_UNIFI_APPROVAL=token``
-  this returns a confirmation token for ``confirm_destructive_action``.
+  asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this
+  returns the plan with a token, and one ``confirm_destructive_action``
+  call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``
+  the person is shown the plan in a single prompt instead.
 - Only one update job runs at a time on this server.
 
 ## Example

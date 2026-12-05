@@ -265,3 +265,13 @@ async def test_list_camera_firmware_without_version_data_says_unknown(
     result = await _call(protect_registry, "list_camera_firmware")
     assert all(c["update_available"] is None for c in result["cameras"])
     assert "2 without version data" in result["summary"]
+
+
+async def test_list_camera_firmware_beta_ahead_of_latest_is_not_waiting(
+    protect_registry: FastMCP, stub_protect_state: ProtectStubState
+) -> None:
+    cam = stub_protect_state.cameras[0]
+    cam.update({"firmwareVersion": "4.73.1", "latestFirmwareVersion": "4.72.38"})
+    result = await _call(protect_registry, "list_camera_firmware")
+    by_name = {c["name"]: c for c in result["cameras"]}
+    assert by_name["Front Door"]["update_available"] is False
