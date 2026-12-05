@@ -16,8 +16,8 @@ WHAT IT COVERS
 Adopted access points (``uap``) and switches (``usw``) whose record says
 ``upgradable``, access points first, then switches, each group by name. One
 device at a time: the next starts only after the last is back online
-(``state == 1``) on the version it was offered. The first device that fails
-or misses its deadline stops the job; the rest are left alone.
+(``state == 1``) on a new version. The first device that fails or misses its
+deadline stops the job; the rest are left alone.
 
 Gateways are listed but never touched: on a UniFi OS console the gateway's
 firmware is the console's own, and that update is not driven from here.
@@ -30,9 +30,17 @@ The tool is a preview tool (``PREVIEW_TOOLS``): the body queues the plan and
 writes nothing. In token mode (``MCP_UNIFI_APPROVAL=token``, the default) the
 call returns the plan with a token, and one ``confirm_destructive_action``
 starts the whole run. In elicit mode (``MCP_UNIFI_APPROVAL=elicit``, opt-in)
-the person is shown the plan in one prompt and the run starts on their yes. Either way the executor re-reads
-every planned device and refuses to start if any of them no longer offers the
-same version, so what runs is what was approved.
+the person is shown the plan in one prompt and the run starts on their yes.
+
+What is approved is the DEVICE LIST, updated to whatever firmware the
+controller offers, as UniFi's own "update all" does. The controller's upgrade
+command names no version, so "exactly this version" cannot be guaranteed: an
+earlier design tried, and each check it added opened a new edge case (four
+review rounds, PR #296). The versions in the plan are what the controller
+offered when it was built. Before starting, the executor checks once that every
+planned device is still there and still has an update, and refuses otherwise;
+a device that became upgradable later is not added. Each device's final
+version is reported, flagged when it differs from what was offered.
 
 A job lives in this process only. A server restart loses the job record (not
 the devices already updating, which finish on their own); the status tool then
@@ -103,6 +111,7 @@ class _Step:
     to_version: str
     status: str = "waiting"  # waiting | updating | done | failed | not_started
     detail: str = ""
+    final_version: str = ""
     started_at: str | None = None
     finished_at: str | None = None
 
@@ -113,6 +122,7 @@ class _Step:
             "type": self.type,
             "from_version": self.from_version,
             "to_version": self.to_version,
+            "final_version": self.final_version,
             "status": self.status,
             "detail": self.detail,
             "started_at": self.started_at,
@@ -141,7 +151,13 @@ class FirmwareJob:
             where = f", now updating {current.name}" if current else ""
             return f"Running: {done} of {total} devices updated{where}."
         if self.status == "succeeded":
-            return f"Finished: all {total} devices updated."
+            newer = [
+                f"{s.name} on {s.final_version} ({s.to_version} was offered)"
+                for s in self.steps
+                if s.final_version and s.final_version != s.to_version
+            ]
+            note = f" Newer than offered at approval: {'; '.join(newer)}." if newer else ""
+            return f"Finished: all {total} devices updated.{note}"
         failed = next((s for s in self.steps if s.status == "failed"), None)
         at = f" at {failed.name}: {failed.detail}" if failed else f": {self.stopped_because}"
         return f"Stopped after {done} of {total} devices{at}. The rest were not touched."
@@ -235,17 +251,17 @@ def _plan_drift(planned: list[dict[str, str]], devices: list[UniFiRecord]) -> li
             problems.append(f"{step['name']} is no longer adopted")
         elif not dev.get("upgradable"):
             problems.append(f"{step['name']} no longer offers an update")
-        elif _text(dev.get("upgrade_to_firmware")) != step["to_version"]:
-            offered = _text(dev.get("upgrade_to_firmware")) or "nothing named"
-            problems.append(f"{step['name']} now offers {offered}, not {step['to_version']}")
     return problems
 
 
 async def _wait_until_updated(backend: Backend, step: _Step, baseline: str) -> str | None:
-    """Poll until the device is connected on its new version. ``None`` = done.
+    """Poll until the device is connected on a new version. ``None`` = done.
 
-    Read errors count as "not back yet": a switch update can cut this server
-    off from the controller for a minute or two. Only the deadline fails it.
+    ``baseline`` is the version read just before the command. Done means
+    connected (``state == 1``) on any other non-empty version; that version is
+    recorded on the step. Read errors count as "not back yet": a switch update
+    can cut this server off from the controller for a minute or two. Only the
+    deadline fails it.
     """
     deadline = time.monotonic() + DEVICE_TIMEOUT_SECONDS
     last_seen = "no answer from the controller yet"
@@ -263,38 +279,32 @@ async def _wait_until_updated(backend: Backend, step: _Step, baseline: str) -> s
             else:
                 version = _text(dev.get("version"))
                 state = dev.get("state")
-                if version == step.to_version and state == STATE_CONNECTED:
+                if state == STATE_CONNECTED and version and version != baseline:
+                    step.final_version = version
                     return None
-                # ``baseline`` is the version read just before the command: a
-                # device that moved off its previewed version while it waited
-                # its turn is still "not updated yet" on that version.
-                if state == STATE_CONNECTED and version not in {"", step.from_version, baseline}:
-                    # The upgrade command names no version: the controller
-                    # installs whatever it offers when the command lands.
-                    return f"came back on {version}, not the approved {step.to_version}"
                 last_seen = f"state {state}, version {version or 'unknown'}"
         if time.monotonic() >= deadline:
             minutes = round(DEVICE_TIMEOUT_SECONDS / 60)
             return (
-                f"did not come back on {step.to_version} within {minutes} minutes "
+                f"did not come back on a new version within {minutes} minutes "
                 f"(last seen: {last_seen})"
             )
 
 
-async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
-    """Re-read one device just before its upgrade.
+async def _ready_check(backend: Backend, step: _Step) -> tuple[str, str]:
+    """Wait (bounded) for one device to be readable and online before its turn.
 
-    Returns ``("go", <version read now>)``, ``("already", detail)`` when it is already on the
-    approved version, or ``("stop", reason)``. The plan is approved once but a
-    run can last an hour: a newer build published mid-run would otherwise be
-    installed on a later device in place of the version the person approved,
-    and an install cannot be taken back.
+    Returns ``("go", <version read now>)``, ``("already", detail)`` when it no
+    longer has an update (it updated itself meanwhile), or ``("stop", reason)``
+    when it never came online or left the controller. The devices behind a
+    switch that just rebooted are still reconnecting, so one failed read is
+    not a reason to stop the run.
     """
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         try:
             dev = await backend.get_device_by_mac(step.mac)
-        except Exception as exc:  # no answer means no proof of what would install
+        except Exception as exc:  # unreadable: keep waiting until the deadline
             waiting = f"could not read it ({type(exc).__name__})"
         else:
             if dev is None:
@@ -306,17 +316,11 @@ async def _offer_check(backend: Backend, step: _Step) -> tuple[str, str]:
             minutes = round(READY_TIMEOUT_SECONDS / 60)
             return "stop", f"nothing was sent: after {minutes} minutes {waiting}"
         await asyncio.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
-    if _text(dev.get("version")) == step.to_version:
-        return "already", f"already on {step.to_version}"
+    version = _text(dev.get("version"))
     if not dev.get("upgradable"):
-        return "stop", "the device no longer offers an update"
-    offered = _text(dev.get("upgrade_to_firmware"))
-    if offered != step.to_version:
-        return "stop", (
-            f"the controller now offers {offered or 'no named version'}, "
-            f"not the approved {step.to_version}; nothing was sent to this device"
-        )
-    return "go", _text(dev.get("version"))
+        step.final_version = version
+        return "already", f"no update needed any more (on {version or 'unknown'})"
+    return "go", version
 
 
 def _stop(job: FirmwareJob, index: int, reason: str) -> None:
@@ -342,7 +346,7 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
         for index, step in enumerate(job.steps):
             step.status = "updating"
             step.started_at = _now_iso()
-            verdict, reason = await _offer_check(backend, step)
+            verdict, reason = await _ready_check(backend, step)
             if verdict == "stop":
                 _stop(job, index, reason)
                 return
@@ -370,7 +374,9 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
             if problem is not None:
                 _stop(job, index, problem)
                 return
-            step.status, step.detail = "done", f"online on {step.to_version}"
+            step.status, step.detail = "done", f"online on {step.final_version}"
+            if step.final_version != step.to_version:
+                step.detail += f" ({step.to_version} was offered when approved)"
             step.finished_at = _now_iso()
         job.status = "succeeded"
     except asyncio.CancelledError:
@@ -410,14 +416,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         - One device at a time. The next starts only after the last is back
           online on the offered version. The first failure, or a device not
           back within 20 minutes, stops the job and leaves the rest untouched.
-        - The approval covers the whole plan, once. Before starting, the plan
-          is checked again against the controller; if any device no longer
-          offers the same version, nothing starts. Each device is checked
-          again just before its own update, and a changed offer stops the run
-          before anything is sent to it. This is best effort: the controller's
-          upgrade command names no version, so an offer that changes in the
-          instant between that check and the command would still install, and
-          the run then stops as soon as the device comes back on it.
+        - The approval covers the device list, once: each device is updated
+          to whatever firmware the controller offers when its turn comes (the
+          controller's upgrade command names no version). The versions in the
+          plan are what it offers now. Before starting, the plan is checked
+          once: if a planned device is gone or no longer has an update,
+          nothing starts. A device that gains an update later is not added.
+          Each device's ``final_version`` is reported, flagged when it is not
+          the version offered at approval.
         - The update runs in the background on this server. Over HTTP it
           survives the caller losing its connection; over stdio, closing the
           client ends the server and the job with it (devices already
@@ -541,7 +547,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Returns ``{"job_id", "controller", "status", "summary", "started_at",
         "finished_at", "stopped_because", "steps"}``. ``status`` is ``running``,
         ``succeeded`` or ``failed``; ``summary`` is one plain sentence; each
-        step names the device, its from and to versions and its own status
+        step names the device, its ``from_version``, the ``to_version`` offered
+        at approval, the ``final_version`` it ended on, and its own status
         (``waiting``, ``updating``, ``done``, ``failed``, ``not_started``).
         With no job known (none started, or the server restarted since) the
         answer is ``{"job": null, "summary"}``.

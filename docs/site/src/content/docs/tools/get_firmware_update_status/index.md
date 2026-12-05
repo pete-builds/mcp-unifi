@@ -16,7 +16,8 @@ controller.
 Returns ``{"job_id", "controller", "status", "summary", "started_at",
 "finished_at", "stopped_because", "steps"}``. ``status`` is ``running``,
 ``succeeded`` or ``failed``; ``summary`` is one plain sentence; each
-step names the device, its from and to versions and its own status
+step names the device, its ``from_version``, the ``to_version`` offered
+at approval, the ``final_version`` it ended on, and its own status
 (``waiting``, ``updating``, ``done``, ``failed``, ``not_started``).
 With no job known (none started, or the server restarted since) the
 answer is ``{"job": null, "summary"}``.

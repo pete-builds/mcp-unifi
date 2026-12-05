@@ -24,14 +24,14 @@ Side effects:
 - One device at a time. The next starts only after the last is back
   online on the offered version. The first failure, or a device not
   back within 20 minutes, stops the job and leaves the rest untouched.
-- The approval covers the whole plan, once. Before starting, the plan
-  is checked again against the controller; if any device no longer
-  offers the same version, nothing starts. Each device is checked
-  again just before its own update, and a changed offer stops the run
-  before anything is sent to it. This is best effort: the controller's
-  upgrade command names no version, so an offer that changes in the
-  instant between that check and the command would still install, and
-  the run then stops as soon as the device comes back on it.
+- The approval covers the device list, once: each device is updated
+  to whatever firmware the controller offers when its turn comes (the
+  controller's upgrade command names no version). The versions in the
+  plan are what it offers now. Before starting, the plan is checked
+  once: if a planned device is gone or no longer has an update,
+  nothing starts. A device that gains an update later is not added.
+  Each device's ``final_version`` is reported, flagged when it is not
+  the version offered at approval.
 - The update runs in the background on this server. Over HTTP it
   survives the caller losing its connection; over stdio, closing the
   client ends the server and the job with it (devices already
