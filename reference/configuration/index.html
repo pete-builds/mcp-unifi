@@ -411,9 +411,9 @@ startup; it does not probe/fallback between APIs automatically.</p>
 <tr>
 <td><code dir="auto">MCP_UNIFI_APPROVAL</code></td>
 <td><code dir="auto">elicit</code> or <code dir="auto">token</code></td>
-<td><code dir="auto">elicit</code></td>
+<td><code dir="auto">token</code></td>
 <td>no</td>
-<td>How a high or critical risk change is approved. <code dir="auto">elicit</code> asks the person through the MCP client (elicitation) before the change runs, and refuses on decline, cancel, timeout, or a client that cannot ask. <code dir="auto">token</code> keeps the older preview and <code dir="auto">confirm_destructive_action</code> handshake for clients without elicitation; the same agent can complete it alone, so it is ceremony, not consent, and the server logs a WARNING at startup. See the <a href="/mcp-unifi/guides/security/#approval-by-the-person">Security guide</a>.</td>
+<td>How a high or critical risk change is approved. <code dir="auto">token</code> keeps the preview and <code dir="auto">confirm_destructive_action</code> handshake; the same agent can complete it alone, so it is ceremony, not consent; the server says so in one INFO line at startup. <code dir="auto">elicit</code> (opt-in) asks the person through the MCP client (elicitation) before the change runs, and refuses on decline, cancel, timeout, or a client that cannot ask. See the <a href="/mcp-unifi/guides/security/#approval-by-the-person">Security guide</a>.</td>
 </tr>
 </tbody>
 </table>

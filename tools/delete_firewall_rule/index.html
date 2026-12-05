@@ -61,17 +61,17 @@
 <p>Delete a firewall rule, after the person approves or a token is confirmed.</p>
 <p>On Zone-Based Firewall sites (every site on UniFi Network 11) this tool
 refuses; use delete_firewall_policy.</p>
-<p>By default (<code dir="auto">MCP_UNIFI_APPROVAL=elicit</code>) the server shows the person
+<p>With <code dir="auto">MCP_UNIFI_APPROVAL=elicit</code> (opt-in) the server shows the person
 the resolved target, asks them through the MCP client, and deletes in
 this same call once they approve; any other answer returns an error and
-deletes nothing. With <code dir="auto">MCP_UNIFI_APPROVAL=token</code> it deletes nothing
+deletes nothing. By default (<code dir="auto">MCP_UNIFI_APPROVAL=token</code>) it deletes nothing
 and returns a preview envelope with a <code dir="auto">token</code>; call
 <code dir="auto">confirm_destructive_action(token)</code> to commit (tokens expire after 5
 minutes).</p>
 <p>Side effects:</p>
 <ul>
-<li>Nothing changes until the person approves, or (token mode) until
-<code dir="auto">confirm_destructive_action</code> runs the token.</li>
+<li>Nothing changes until <code dir="auto">confirm_destructive_action</code> runs the
+token (the default), or until the person approves (elicit mode).</li>
 <li>When run: removes the rule. Traffic that previously matched it
 falls through to the next rule (or the implicit default).</li>
 <li><code dir="auto">dry_run=True</code> returns the legacy <code dir="auto">would_delete</code> envelope with
@@ -110,7 +110,7 @@ no token — purely informational, no commit step possible.</li>
 <td><code dir="auto">boolean</code></td>
 <td>no</td>
 <td>false</td>
-<td><code dir="auto">True</code> skips token generation and returns the legacy <code dir="auto">{"dry_run": true, ...}</code> envelope. <code dir="auto">False</code> (default) deletes once the person approves (a preview token to confirm in token mode).</td>
+<td><code dir="auto">True</code> skips token generation and returns the legacy <code dir="auto">{"dry_run": true, ...}</code> envelope. <code dir="auto">False</code> (default) returns a preview token to confirm (the default), or deletes once the person approves in elicit mode.</td>
 </tr>
 </tbody>
 </table>

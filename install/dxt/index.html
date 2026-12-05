@@ -89,8 +89,8 @@
 </tr>
 <tr>
 <td><strong>Approval of risky changes</strong> (after 0.33.0)</td>
-<td><code dir="auto">MCP_UNIFI_APPROVAL</code>. <code dir="auto">elicit</code> asks you to approve each high or critical risk change (a delete, an opened port) before it runs. If your Claude Desktop cannot show that question, every such change is refused; <code dir="auto">token</code> turns the question off and Claude makes those changes without asking. Claude Desktop’s support for the question is not yet verified.</td>
-<td><code dir="auto">elicit</code></td>
+<td><code dir="auto">MCP_UNIFI_APPROVAL</code>. <code dir="auto">token</code> (the default) lets Claude make high and critical risk changes without asking you. <code dir="auto">elicit</code> asks you to approve each one (a delete, an opened port) before it runs; if your Claude Desktop cannot show that question, every such change is refused. Claude Desktop’s support for the question is not yet verified.</td>
+<td><code dir="auto">token</code></td>
 </tr>
 <tr>
 <td><strong>UniFi Host</strong></td>
