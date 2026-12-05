@@ -122,11 +122,13 @@ def _default_name(value: str) -> str:
 
 
 def _codes(record: UniFiRecord) -> list[str]:
-    return [
-        str(item.get("code"))
-        for item in record.get("predefined_services") or []
-        if isinstance(item, dict) and item.get("code")
-    ]
+    codes = []
+    for item in record.get("predefined_services") or []:
+        if isinstance(item, dict) and item.get("code"):
+            codes.append(str(item["code"]))
+        elif isinstance(item, str) and item:
+            codes.append(item)
+    return codes
 
 
 def _customs(record: UniFiRecord) -> list[dict[str, Any]]:
@@ -211,7 +213,14 @@ def plan_services(
     patch: dict[str, Any] = {}
     if kept != existing:
         patch["custom_services"] = kept
-    if mode == "auto" and switch_to_custom and (patch or add):
+    if mode == "auto" and switch_to_custom and add:
+        if not _codes(current):
+            return None, (
+                "mDNS mode is 'auto' but the controller lists no predefined "
+                "services. Switching to 'custom' would forward only the custom "
+                "services and stop every built-in one (AirPlay, Chromecast, "
+                "printers). Nothing was written."
+            )
         patch["mode"] = "custom"
         # Sent explicitly so the switch forwards exactly what is listed now.
         patch["predefined_services"] = copy.deepcopy(list(current.get("predefined_services") or []))
@@ -228,12 +237,13 @@ def _verify(stored: UniFiRecord, intended: dict[str, Any]) -> list[str]:
     problems = []
     if stored.get("mode") != intended.get("mode"):
         problems.append(f"mode is {stored.get('mode')!r}, intended {intended.get('mode')!r}")
-    if sorted(_custom_keys(stored)) != sorted(_custom_keys(intended)):
+    # Sets: a controller that de-duplicates or reorders has still stored it.
+    if set(_custom_keys(stored)) != set(_custom_keys(intended)):
         problems.append(
-            f"custom services are {sorted(_custom_keys(stored))}, "
-            f"intended {sorted(_custom_keys(intended))}"
+            f"custom services are {sorted(set(_custom_keys(stored)))}, "
+            f"intended {sorted(set(_custom_keys(intended)))}"
         )
-    if sorted(_codes(stored)) != sorted(_codes(intended)):
+    if set(_codes(stored)) != set(_codes(intended)):
         lost = sorted(set(_codes(intended)) - set(_codes(stored)))
         problems.append(f"predefined services differ; missing {lost}")
     return problems
@@ -449,7 +459,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         if problem is not None or patch is None:
             return err(problem or "Nothing to write.")
 
-        summary = _summary(add_list, remove_list, patch)
+        summary = _summary(add_list, remove_list, patch, str(current.get("mode", "")))
         if dry_run:
             return format_json(
                 {
@@ -533,7 +543,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         return format_preview_envelope(pending)
 
 
-def _summary(add: list[str], remove: list[str], patch: dict[str, Any]) -> str:
+def _summary(add: list[str], remove: list[str], patch: dict[str, Any], mode: str = "") -> str:
     if not patch:
         return "No change: every service to add is already listed."
     parts = []
@@ -543,7 +553,10 @@ def _summary(add: list[str], remove: list[str], patch: dict[str, Any]) -> str:
         parts.append(f"forward {sorted(_canonical(a) for a in add)}")
     if remove:
         parts.append(f"stop forwarding {sorted(_canonical(r) for r in remove)}")
-    return "Would " + ", ".join(parts)
+    text = "Would " + ", ".join(parts)
+    if mode == "auto" and patch.get("mode") != "custom":
+        text += " (no effect on forwarding while the mode is 'auto')"
+    return text
 
 
 __all__ = ["plan_services", "register", "service_key"]

@@ -479,3 +479,87 @@ def test_write_lock_is_released_with_its_backend() -> None:
     del backend
     gc.collect()
     assert all(not isinstance(k, FakeBackend) for k in mdns._WRITE_LOCKS)
+
+
+# --- Opus review notes (PR #295) ----------------------------------------------
+
+
+async def test_switch_is_refused_when_no_predefined_services_are_listed(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """Custom mode forwards only what is listed: an empty predefined list would stop AirPlay."""
+    stub_state.settings[KEY]["predefined_services"] = []
+    result = await _call(
+        stub_server, "set_mdns_services", {"add": ["_vcrx._tcp"], "switch_to_custom": True}
+    )
+    assert "lists no predefined services" in result["error"]
+    assert stub_state.get_setting(KEY)["mode"] == "auto"
+
+
+async def test_read_back_catches_an_ignored_mode_switch(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preview = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"add": ["_vcrx._tcp"], "switch_to_custom": True, "dry_run": False},
+    )
+    original = stub_state.set_setting
+
+    def keep_auto(key: str, patch: dict) -> dict:
+        return original(key, {k: v for k, v in patch.items() if k != "mode"})
+
+    monkeypatch.setattr(stub_state, "set_setting", keep_auto)
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert "mode is 'auto', intended 'custom'" in result["error"]
+
+
+async def test_read_back_catches_a_dropped_predefined_service(
+    stub_server: FastMCP, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preview = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"add": ["_vcrx._tcp"], "switch_to_custom": True, "dry_run": False},
+    )
+    original = stub_state.set_setting
+
+    def drop_airplay(key: str, patch: dict) -> dict:
+        stored = original(key, patch)
+        stub_state.settings[key]["predefined_services"] = [
+            p for p in stored["predefined_services"] if p["code"] != "apple_airPlay"
+        ]
+        return stub_state.get_setting(key)
+
+    monkeypatch.setattr(stub_state, "set_setting", drop_airplay)
+    result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
+    assert "apple_airPlay" in result["error"]
+
+
+async def test_remove_only_never_switches_mode_and_says_it_has_no_effect(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    stub_state.set_setting(KEY, {"custom_services": [dict(EXISTING)]})
+    result = await _call(
+        stub_server,
+        "set_mdns_services",
+        {"remove": ["_home-assistant._tcp"], "switch_to_custom": True},
+    )
+    assert "mode" not in result["patch"]
+    assert "no effect on forwarding" in result["summary"]
+
+
+def test_read_back_tolerates_dedup_and_bare_string_codes() -> None:
+    from mcp_unifi.modules.network.mdns import _verify
+
+    intended = {
+        "mode": "custom",
+        "custom_services": [{"address": "_v._tcp.local"}, {"address": "_v._tcp.local"}],
+        "predefined_services": [{"code": "printers"}],
+    }
+    stored = {
+        "mode": "custom",
+        "custom_services": [{"address": "_v._tcp.local", "_id": "x"}],
+        "predefined_services": ["printers"],
+    }
+    assert _verify(stored, intended) == []
