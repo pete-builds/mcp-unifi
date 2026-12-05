@@ -986,8 +986,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             backup_json: The envelope JSON string from ``backup_config``.
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` (default) returns the plan and writes nothing.
-                ``False`` applies the plan once the person approves (a
-                preview with a confirm token in token mode).
+                ``False`` returns a preview with a confirm token (the
+                default), or applies the plan once the person approves in
+                elicit mode.
         """
         # Parse envelope
         try:

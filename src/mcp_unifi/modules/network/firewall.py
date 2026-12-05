@@ -393,8 +393,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         minutes).
 
         Side effects:
-        - Nothing changes until the person approves, or (token mode) until
-          ``confirm_destructive_action`` runs the token.
+        - Nothing changes until ``confirm_destructive_action`` runs the
+          token (the default), or until the person approves (elicit mode).
         - When run: removes the rule. Traffic that previously matched it
           falls through to the next rule (or the implicit default).
         - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
@@ -407,8 +407,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                deletes once the person approves (a preview token to
-                confirm in token mode).
+                returns a preview token to confirm (the default), or
+                deletes once the person approves in elicit mode.
         """
         refusal = await _refuse_if_zone_based(
             "delete_firewall_rule", "delete_firewall_policy", controller, dry_run=dry_run
@@ -692,8 +692,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         minutes).
 
         Side effects:
-        - Nothing changes until the person approves, or (token mode) until
-          ``confirm_destructive_action`` runs the token.
+        - Nothing changes until ``confirm_destructive_action`` runs the
+          token (the default), or until the person approves (elicit mode).
         - When run: removes the group. **The controller rejects deletion of
           a group still referenced by any firewall rule** — detach it from
           every rule first.
@@ -707,8 +707,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: ``True`` skips token generation and returns the legacy
                 ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                deletes once the person approves (a preview token to
-                confirm in token mode).
+                returns a preview token to confirm (the default), or
+                deletes once the person approves in elicit mode.
         """
         if dry_run:
             return format_json(

@@ -1107,7 +1107,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a content-filtering profile, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the profile. The clients and networks in its\n  scope stop being filtered by it and fall back to whatever other\n  profile (or none) applies.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token: purely informational, no commit step possible.\n\nExample: delete_content_filter(filter_id=\"65f...\")",
+      "description": "Delete a content-filtering profile, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the profile. The clients and networks in its\n  scope stop being filtered by it and fall back to whatever other\n  profile (or none) applies.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token: purely informational, no commit step possible.\n\nExample: delete_content_filter(filter_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1118,7 +1118,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "filter_id": {
@@ -1135,7 +1135,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a Dynamic DNS config, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the DDNS config. The provider stops receiving\n  updates from the gateway; the external hostname goes stale once its\n  TTL lapses.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token: purely informational, no commit step possible.\n\nExample: delete_dynamic_dns(ddns_id=\"65f...\")",
+      "description": "Delete a Dynamic DNS config, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the DDNS config. The provider stops receiving\n  updates from the gateway; the external hostname goes stale once its\n  TTL lapses.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token: purely informational, no commit step possible.\n\nExample: delete_dynamic_dns(ddns_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1150,7 +1150,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           }
         },
@@ -1163,7 +1163,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a firewall group, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the group. **The controller rejects deletion of\n  a group still referenced by any firewall rule** \u2014 detach it from\n  every rule first.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_firewall_group(group_id=\"65f...\")",
+      "description": "Delete a firewall group, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the group. **The controller rejects deletion of\n  a group still referenced by any firewall rule** \u2014 detach it from\n  every rule first.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_firewall_group(group_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1174,7 +1174,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "group_id": {
@@ -1191,7 +1191,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a Zone-Based Firewall policy you created, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the policy through the Integration API. Traffic\n  it matched falls through to the next policy or the zone pair's\n  default.\n- Controller-managed policies are refused.\n- ``dry_run=True`` returns the ``would_delete`` envelope with no token,\n  purely informational.\n\nExample: delete_firewall_policy(policy=\"Allow IoT to Plex\")",
+      "description": "Delete a Zone-Based Firewall policy you created, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the policy through the Integration API. Traffic\n  it matched falls through to the next policy or the zone pair's\n  default.\n- Controller-managed policies are refused.\n- ``dry_run=True`` returns the ``would_delete`` envelope with no token,\n  purely informational.\n\nExample: delete_firewall_policy(policy=\"Allow IoT to Plex\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1219,7 +1219,7 @@
       "risk": "critical"
     },
     {
-      "description": "Delete a firewall rule, after the person approves or a token is confirmed.\n\nOn Zone-Based Firewall sites (every site on UniFi Network 11) this tool\nrefuses; use delete_firewall_policy.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the rule. Traffic that previously matched it\n  falls through to the next rule (or the implicit default).\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_firewall_rule(rule_id=\"65f...\")",
+      "description": "Delete a firewall rule, after the person approves or a token is confirmed.\n\nOn Zone-Based Firewall sites (every site on UniFi Network 11) this tool\nrefuses; use delete_firewall_policy.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the rule. Traffic that previously matched it\n  falls through to the next rule (or the implicit default).\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_firewall_rule(rule_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1230,7 +1230,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "rule_id": {
@@ -1247,7 +1247,7 @@
       "risk": "critical"
     },
     {
-      "description": "Delete a honeypot entry, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: re-reads the ``ips`` setting, rewrites its\n  ``honeypot`` list with only this entry removed (honeypots added\n  since the preview are kept), and sets ``honeypot_enabled`` based\n  on whether the resulting list is empty.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope\n  with no token (informational only).\n\nExample: delete_honeypot(id=\"65f...:10.0.50.2\")",
+      "description": "Delete a honeypot entry, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: re-reads the ``ips`` setting, rewrites its\n  ``honeypot`` list with only this entry removed (honeypots added\n  since the preview are kept), and sets ``honeypot_enabled`` based\n  on whether the resulting list is empty.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope\n  with no token (informational only).\n\nExample: delete_honeypot(id=\"65f...:10.0.50.2\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1258,7 +1258,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "id": {
@@ -1275,7 +1275,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a port-forward (DNAT) rule, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the NAT rule. The internal service stops\n  being reachable from the WAN immediately.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_port_forward(forward_id=\"65f...\")",
+      "description": "Delete a port-forward (DNAT) rule, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the NAT rule. The internal service stops\n  being reachable from the WAN immediately.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_port_forward(forward_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1286,7 +1286,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "forward_id": {
@@ -1303,7 +1303,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a switch port profile, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the profile. The controller rejects the\n  request if any switch port still references it.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_port_profile(profile_id=\"65f...\")",
+      "description": "Delete a switch port profile, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the profile. The controller rejects the\n  request if any switch port still references it.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_port_profile(profile_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1314,7 +1314,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "profile_id": {
@@ -1331,7 +1331,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a static route, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the route. Traffic to the destination prefix\n  falls back to the default route (or another matching route).\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_route(route_id=\"65f...\")",
+      "description": "Delete a static route, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the route. Traffic to the destination prefix\n  falls back to the default route (or another matching route).\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_route(route_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1342,7 +1342,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "route_id": {
@@ -1359,7 +1359,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a static DHCP reservation, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the fixed-IP entry. The client returns to\n  dynamic DHCP on its next renewal and may receive a different\n  address.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_static_dhcp_lease(lease_id=\"65f...\")",
+      "description": "Delete a static DHCP reservation, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the fixed-IP entry. The client returns to\n  dynamic DHCP on its next renewal and may receive a different\n  address.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_static_dhcp_lease(lease_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1370,7 +1370,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "lease_id": {
@@ -1387,7 +1387,7 @@
       "risk": "high"
     },
     {
-      "description": "Delete a VLAN/network, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the network record. Any WLANs, firewall rules,\n  or DHCP reservations still referencing it must be detached first\n  or the controller will reject the request. Clients on this VLAN\n  lose connectivity.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_vlan(network_id=\"65f...\")",
+      "description": "Delete a VLAN/network, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the network record. Any WLANs, firewall rules,\n  or DHCP reservations still referencing it must be detached first\n  or the controller will reject the request. Clients on this VLAN\n  lose connectivity.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_vlan(network_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1398,7 +1398,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "network_id": {
@@ -1415,7 +1415,7 @@
       "risk": "critical"
     },
     {
-      "description": "Delete a WiFi SSID, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until the person approves, or (token mode) until\n  ``confirm_destructive_action`` runs the token.\n- When run: removes the WLAN record. APs stop broadcasting the\n  SSID within seconds. Connected wireless clients on this SSID are\n  immediately disconnected.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_wlan(wlan_id=\"65f...\")",
+      "description": "Delete a WiFi SSID, after the person approves or a token is confirmed.\n\nWith ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person\nthe resolved target, asks them through the MCP client, and deletes in\nthis same call once they approve; any other answer returns an error and\ndeletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing\nand returns a preview envelope with a ``token``; call\n``confirm_destructive_action(token)`` to commit (tokens expire after 5\nminutes).\n\nSide effects:\n- Nothing changes until ``confirm_destructive_action`` runs the\n  token (the default), or until the person approves (elicit mode).\n- When run: removes the WLAN record. APs stop broadcasting the\n  SSID within seconds. Connected wireless clients on this SSID are\n  immediately disconnected.\n- ``dry_run=True`` returns the legacy ``would_delete`` envelope with\n  no token \u2014 purely informational, no commit step possible.\n\nExample: delete_wlan(wlan_id=\"65f...\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1426,7 +1426,7 @@
           },
           "dry_run": {
             "default": false,
-            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\ndeletes once the person approves (a preview token to\nconfirm in token mode).",
+            "description": "``True`` skips token generation and returns the legacy\n``{\"dry_run\": true, ...}`` envelope. ``False`` (default)\nreturns a preview token to confirm (the default), or\ndeletes once the person approves in elicit mode.",
             "type": "boolean"
           },
           "wlan_id": {
@@ -3264,7 +3264,7 @@
           },
           "dry_run": {
             "default": true,
-            "description": "``True`` (default) returns the plan and writes nothing.\n``False`` applies the plan once the person approves (a\npreview with a confirm token in token mode).",
+            "description": "``True`` (default) returns the plan and writes nothing.\n``False`` returns a preview with a confirm token (the\ndefault), or applies the plan once the person approves in\nelicit mode.",
             "type": "boolean"
           }
         },

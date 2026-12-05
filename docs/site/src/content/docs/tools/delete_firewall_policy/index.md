@@ -19,8 +19,8 @@ and returns a preview envelope with a ``token``; call
 minutes).
 
 Side effects:
-- Nothing changes until the person approves, or (token mode) until
-  ``confirm_destructive_action`` runs the token.
+- Nothing changes until ``confirm_destructive_action`` runs the
+  token (the default), or until the person approves (elicit mode).
 - When run: removes the policy through the Integration API. Traffic
   it matched falls through to the next policy or the zone pair's
   default.
