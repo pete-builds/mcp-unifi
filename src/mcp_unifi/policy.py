@@ -433,6 +433,7 @@ def load_policy(
     tool_names: Collection[str],
     controller_names: Collection[str],
     client_ids: Collection[str] | None,
+    positional_ids: Collection[str] = (),
 ) -> ClientPolicy:
     """Read and validate a policy file, or raise :class:`PolicyFileError`.
 
@@ -445,6 +446,11 @@ def load_policy(
             it authenticates nobody (stdio, or HTTP with auth off). When given,
             every ``clients`` key must be one of them, because a typo would
             send that client to ``default`` instead of its own entry.
+        positional_ids: The client ids among ``client_ids`` that were assigned
+            by position (``client-N`` for a bare token). A ``clients`` key that
+            is one of them is a startup error: the id moves when a token is
+            added or reordered, and the entry would then apply to a different
+            client without any error.
     """
     try:
         text = tls.read_text_file(path, POLICY_FILE_ENV)
@@ -484,6 +490,15 @@ def load_policy(
                 f"{head}: clients entry {position} is not a client id configured in "
                 "MCP_UNIFI_AUTH_TOKENS or MCP_UNIFI_AUTH_TOKEN_FILE. Entries are keyed "
                 "by client id (the name before the first ':'), never by token."
+            )
+        if key in positional_ids:
+            raise PolicyFileError(
+                f"{head}: clients entry {key!r} is keyed by a client id that was assigned "
+                "by position. A bare token is named after its place in "
+                "MCP_UNIFI_AUTH_TOKENS and MCP_UNIFI_AUTH_TOKEN_FILE, so adding, removing "
+                "or reordering a token would move this entry to a different client "
+                "without any error. Give the token a name ('name:token', or "
+                "MCP_UNIFI_CLIENT_ID for a token file) and key the entry by that name."
             )
         # Name the entry only when its key is a configured client id; any
         # other key could be a pasted token, so it is referred to by position.
@@ -688,6 +703,7 @@ def install_policy_middleware(
         tool_names=facts.keys(),
         controller_names=[c.name for c in settings.controllers],
         client_ids=client_ids,
+        positional_ids=settings.auth_positional_client_ids if client_ids is not None else (),
     )
     middleware = PolicyMiddleware(
         policy,

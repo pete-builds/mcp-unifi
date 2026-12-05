@@ -109,6 +109,15 @@ client id or startup fails. Otherwise a typo would quietly send that client to
 `default`, which may be wider than its own entry. Without authentication the entries
 can never match; startup logs a warning and continues.
 
+A key that is a position-assigned client id also fails startup. A bare token in
+`MCP_UNIFI_AUTH_TOKENS` is named `client-<index>` after its place in the list, so
+adding, removing or reordering a token gives the same token a different id. An entry
+keyed on `client-0` would then apply to whichever token is first that day, with no
+error: a strict entry could move off the client it was written for and onto another.
+Name the token (`name:token`, or `MCP_UNIFI_CLIENT_ID` for a token file) and key the
+entry by that name. A client the operator named `client-0` themselves is fine: the
+name is fixed. Bare tokens still work and still get the `default` entry.
+
 ### Startup refusals name a location, never a value
 
 A file that is missing, unreadable, empty, not YAML, not the right shape, repeats a

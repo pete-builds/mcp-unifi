@@ -133,7 +133,7 @@ from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
-from mcp_unifi.modules._audit import risk_of, tool_mutates
+from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
 from mcp_unifi.modules.network._pending import (
     PREVIEW_TOOLS,
     IdentityUnavailableError,
@@ -160,6 +160,10 @@ logger = logging.getLogger("mcp_unifi.approval")
 
 #: ``denied_by`` value for a call this gate refused (ADR 0006).
 DENIED_BY_APPROVAL: Final = "approval"
+
+#: ``approved_by`` value on the audit record of a call that ran because a
+#: person said yes to this gate's question.
+APPROVED_BY_ELICITATION: Final = "elicitation"
 
 #: Risk tiers that need a person's approval before they run.
 GATED_TIERS: Final = frozenset({"high", "critical"})
@@ -1003,7 +1007,8 @@ class ApprovalMiddleware(Middleware):
             if not approved:
                 raise _Refused(reason)
             self._log_granted(tool_name, arguments)
-            return await call_next(context)
+            with approved_through(APPROVED_BY_ELICITATION):
+                return await call_next(context)
         except _Refused as refused:
             if refused.pending is not None:
                 get_pending_actions().pop(refused.pending.token)
@@ -1180,7 +1185,8 @@ class ApprovalMiddleware(Middleware):
                     operation_id=ticket.operation_id,
                 )
             return await self._execute_pending(context, pending)
-        return await call_next(context)
+        with approved_through(APPROVED_BY_ELICITATION):
+            return await call_next(context)
 
     # -- abandoned 2026-07-28 questions ----------------------------------------
 
@@ -1331,11 +1337,13 @@ class ApprovalMiddleware(Middleware):
         runs the executor, and files its record under the preview's
         ``operation_id``. It is run directly, not as a new ``tools/call``, so
         this gate's refusal of direct confirm calls does not apply to it.
+        Only called after an explicit yes, so the record is marked approved.
         """
         confirm = await _lookup_tool(context, CONFIRM_TOOL)
         if confirm is None:
             raise _Refused("the confirm step is not available on this server", pending=pending)
-        return await confirm.run({"token": pending.token})
+        with approved_through(APPROVED_BY_ELICITATION):
+            return await confirm.run({"token": pending.token})
 
     # -- records ---------------------------------------------------------------
 
@@ -1491,6 +1499,7 @@ def _client_id_or_none() -> str | None:
 __all__ = [
     "APPROVAL_KEY",
     "APPROVAL_TTL_SECONDS",
+    "APPROVED_BY_ELICITATION",
     "APPROVE_FIELD",
     "CONFIRM_TOOL",
     "DATA_LINE_PREFIX",

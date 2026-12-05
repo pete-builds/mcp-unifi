@@ -120,6 +120,14 @@ class AuditEvent:
     #: ``event_id`` for a plain call. A ``confirm_destructive_action`` record
     #: carries the ``event_id`` of the preview it executed.
     operation_id: str | None = None
+    #: How a person approved this call before it ran: ``"elicitation"`` when
+    #: the approval gate asked through the client and got an explicit yes
+    #: (ADR 0014). ``None`` on every call nobody was asked about: reads, low
+    #: and medium tools, dry runs, previews, and everything in token mode.
+    #: Absent from records written before the field existed, which reads the
+    #: same way. An envelope field, not a key in ``args``, so replay never
+    #: passes it back to the tool.
+    approved_by: str | None = None
     #: Set only on a record that begins a new hash-chain segment, naming why
     #: (``audit_chain.CHAIN_START_*``). ``None`` on a record that continues one.
     chain_start: str | None = None
@@ -400,6 +408,7 @@ class AuditLog:
         event_id: str | None = None,
         operation_id: str | None = None,
         *,
+        approved_by: str | None = None,
         raise_errors: bool = False,
     ) -> AuditEvent:
         """Record a single tool invocation, or a refusal to make one.
@@ -434,6 +443,7 @@ class AuditLog:
             denied_by=denied_by,
             event_id=eid,
             operation_id=operation_id or eid,
+            approved_by=approved_by,
         )
         async with self._lock:
             try:
@@ -636,6 +646,8 @@ def parse_jsonl(lines: Iterable[str]) -> list[AuditEvent]:
                     # and the hash chain. Each reads as None.
                     event_id=payload.get("event_id"),
                     operation_id=payload.get("operation_id"),
+                    # Absent before approvals were recorded; reads as None.
+                    approved_by=payload.get("approved_by"),
                     chain_start=payload.get("chain_start"),
                     prev_hash=payload.get("prev_hash"),
                     hash=payload.get("hash"),

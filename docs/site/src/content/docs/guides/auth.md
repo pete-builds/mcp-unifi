@@ -118,6 +118,8 @@ clients:                  # keyed by client id (the name before the first ':'), 
     controllers: [lab]
 ```
 
+Give every client in the file a name. A bare token is called `client-0`, `client-1` and so on after its place in the token list, and that id moves when you add or reorder a token, so an entry keyed on one would end up on a different client. The server refuses to start with such an entry; bare tokens still get the `default` entry.
+
 How it is read:
 
 - **Every field only narrows.** A missing field places no limit on its axis, so `lab-agent` above may call any tool, but only on `lab`. An entry with no fields at all (`ops: {}`) is unrestricted, which is how one client is exempted from a strict `default`.
