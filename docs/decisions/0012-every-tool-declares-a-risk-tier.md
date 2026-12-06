@@ -126,6 +126,12 @@ accepted until the policy layer reads the pending action.
   operator whose path to the controller ran over that WAN. A later change that makes
   `update_vlan` refuse `purpose == "wan"` can move it back to `high`; the pinned
   critical set will make that a deliberate edit.
+- **`start_firmware_update` is `critical`** (added 2026-12-05, after the counts above).
+  By the rubric alone each device update is `high`: it interrupts a device. But one
+  approved call reboots every access point and switch with firmware waiting, one after
+  another, and a firmware install is the one device change a second call cannot undo.
+  A client capped at `high` by the policy file should not be able to put the whole
+  network through that cycle, so it sits with the other network-wide changes.
 - **Raised by rule 3 above where the rubric alone puts it.** `delete_honeypot` removes a
   decoy address and interrupts nothing. It is `high` only because it is annotated
   destructive. Rule 3 wins so the annotation and the tier never disagree.

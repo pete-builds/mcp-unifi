@@ -637,3 +637,48 @@ async def test_real_list_cameras_redacts_sensitive_keys(real_protect_server: Fas
     )
     result = await _call(real_protect_server, "list_cameras")
     assert result[0]["authToken"] == REDACTED_OUTPUT
+
+
+@respx.mock
+async def test_real_camera_firmware_reads_the_internal_record(
+    real_protect_server: FastMCP,
+) -> None:
+    respx.get(f"{PROTECT_BASE}/cameras").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "c1",
+                    "name": "Front",
+                    "firmwareVersion": "4.48.16",
+                    "latestFirmwareVersion": "4.51.0",
+                    "isUpdating": False,
+                }
+            ],
+        )
+    )
+    result = await _call(real_protect_server, "list_camera_firmware")
+    assert result["firmware_data"] == "internal_api"
+    assert result["cameras"][0]["update_available"] is True
+
+
+@respx.mock
+async def test_camera_firmware_on_the_integration_api_says_unknown_not_none(
+    real_protect_settings: Settings,
+) -> None:
+    """The Integration API carries no firmware fields: that is 'cannot see'."""
+    client = ProtectClient(
+        host="gateway.test", api_key="test-api-key-real", port=443, api_mode="integration"
+    )
+    server = build_server(real_protect_settings, protect=client)
+    respx.get(f"{PROTECT_INTEGRATION_BASE}/cameras").mock(
+        return_value=httpx.Response(200, json=[{"id": "c1", "name": "Front"}])
+    )
+    try:
+        result = await _call(server, "list_camera_firmware")
+    finally:
+        await client.aclose()
+    assert result["firmware_data"] == "unavailable"
+    assert result["cameras"][0]["update_available"] is None
+    assert "not available on the Protect Integration API" in result["summary"]
+    assert "update waiting" not in result["summary"]

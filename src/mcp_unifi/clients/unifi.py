@@ -533,6 +533,16 @@ class UniFiClient:
     async def restart_device(self, mac: str) -> UniFiRecord:
         return self._first_record(await self._post("/cmd/devmgr", {"cmd": "restart", "mac": mac}))
 
+    async def upgrade_device(self, mac: str) -> UniFiRecord:
+        """Ask the controller to upgrade one device to the firmware it offers.
+
+        ``{"cmd": "upgrade", "mac": ...}`` on ``/cmd/devmgr`` installs the
+        version the device record names in ``upgrade_to_firmware``. Not yet
+        observed live on Network 11: the rolling-update job proves success by
+        re-reading the device, never by this call's answer.
+        """
+        return self._first_record(await self._post("/cmd/devmgr", {"cmd": "upgrade", "mac": mac}))
+
     async def locate_device(self, mac: str, on: bool) -> UniFiRecord:
         cmd = "set-locate" if on else "unset-locate"
         return self._first_record(await self._post("/cmd/devmgr", {"cmd": cmd, "mac": mac}))

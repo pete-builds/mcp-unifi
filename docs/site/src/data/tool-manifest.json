@@ -1,5 +1,5 @@
 {
-  "tool_count": 144,
+  "tool_count": 147,
   "tools": [
     {
       "description": "Return credentials expiring within ``days_ahead`` days.\n\nSide effects: None (read-only).\n\nIterates ``list_credentials`` client-side and filters to those whose\n``expires_at`` (epoch milliseconds) falls inside the window\n``[now, now + days_ahead]``. Each entry includes ``days_until_expiry``\nso the LLM can sort and summarise without re-doing the math.\nCredentials with no ``expires_at`` (typical for mobile credentials)\nare left out and only counted in ``no_expiry_count``. Two more lists\nkeep nothing hidden: ``already_expired`` holds credentials whose\n``expires_at`` is already in the past (with ``days_since_expiry``),\nand ``unparseable_expiry`` holds credentials whose ``expires_at`` is\npresent but is not an epoch-millisecond number (a string, seconds, 0),\nso a bad value is reported rather than skipped.\n\nExample: audit_expiring_credentials(days_ahead=14)",
@@ -1850,6 +1850,27 @@
       "risk": "low"
     },
     {
+      "description": "Show the progress or final result of a rolling firmware update.\n\nSide effects: None (read-only). Reads this server's memory, not the\ncontroller.\n\nReturns ``{\"job_id\", \"controller\", \"status\", \"summary\", \"started_at\",\n\"finished_at\", \"stopped_because\", \"steps\"}``. ``status`` is ``running``,\n``succeeded`` or ``failed``; ``summary`` is one plain sentence; each\nstep names the device, its ``from_version``, the ``to_version`` offered\nat approval, the ``final_version`` it ended on, and its own status\n(``waiting``, ``updating``, ``done``, ``failed``, ``not_started``).\nWith no job known (none started, or the server restarted since) the\nanswer is ``{\"job\": null, \"summary\"}``.\n\nOnly jobs started on ``controller`` are shown.\n\nExample: get_firmware_update_status()",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller the job ran on.",
+            "type": "string"
+          },
+          "job_id": {
+            "default": "",
+            "description": "The ``job_id`` from ``start_firmware_update``. Empty\n(default) means the most recent job on this controller.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_firmware_update_status",
+      "risk": "low"
+    },
+    {
       "description": "Report gateway resource stats: CPU, memory, temperature, throughput.\n\nSide effects: None (read-only).\n\nReturns a single record for the gateway (UCG/UDM) with ``cpu_pct``,\n``mem_pct``, ``temperatures`` (a list of ``{name, type, value}`` in\ndegrees C), ``uptime`` (seconds), ``tx_bytes``/``rx_bytes``,\n``num_sta``, ``last_wan_ip``, and ``speedtest_status``. Returns ``{}``\nif no gateway device is adopted on this controller.\n\nExample: get_gateway_stats(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
@@ -2328,6 +2349,22 @@
         "type": "object"
       },
       "name": "list_ap_groups",
+      "risk": "low"
+    },
+    {
+      "description": "Report each camera's firmware and whether an update is waiting.\n\nSide effects: None (read-only). This server cannot start a camera\nupdate: Protect installs camera firmware itself, and no Protect API\n(internal or the official Integration API) has an update call, so\nthis is a report. Needs the protect module enabled\n(``MCP_UNIFI_MODULES_ENABLED`` including ``protect``).\n\nReturns ``{\"cameras\": [...], \"summary\", \"note\", \"firmware_data\"}``.\nEach camera has ``id``, ``name``, ``model``, ``mac``, ``state``,\n``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,\n``isUpdating`` and ``update_available``: ``true`` when the latest\nversion is newer, ``false`` when it is not (a beta build ahead of it\nincluded), ``null`` when the\ncontroller did not send both. The firmware fields come from the\ninternal Protect API (``protect_api=\"internal\"``, the default); the\nIntegration API carries none, so with ``protect_api=\"integration\"``\n``firmware_data`` is ``\"unavailable\"`` and every ``update_available``\nis ``null``, which means unknown, not \"no update\".\n\nExample: list_camera_firmware(controller=\"default\")",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_camera_firmware",
       "risk": "low"
     },
     {
@@ -4003,6 +4040,27 @@
         "type": "object"
       },
       "name": "set_wan_ipv6",
+      "risk": "critical"
+    },
+    {
+      "description": "Update every AP and switch with firmware waiting, one at a time, on one approval.\n\nBuilds a plan from the controller's device list: each adopted access\npoint and switch whose record says ``upgradable``, access points\nfirst, then switches, by name. Gateways and devices of other types\nare listed under ``not_included`` with the reason (a gateway is\nupdated from the UniFi app). Cameras are not covered: see\n``list_camera_firmware``.\n\nSide effects:\n- Each device reboots onto its new firmware: an access point drops its\n  Wi-Fi clients for a few minutes, a switch drops everything plugged\n  into it.\n- One device at a time. The next starts only after the last is back\n  online on a new, not older, version. The first failure, a device not\n  back within 20 minutes, or one back on an older version (a possible\n  rollback) stops the job and leaves the rest untouched.\n- The approval covers the device list, once: each device is updated\n  to whatever firmware the controller offers when its turn comes (the\n  controller's upgrade command names no version). The versions in the\n  plan are what it offers now. Before starting, the plan is checked\n  once: if a planned device is gone or no longer has an update,\n  nothing starts. A device that gains an update later is not added.\n  Each device's ``final_version`` is reported, flagged when it is not\n  the version offered at approval.\n- The update runs in the background on this server. Over HTTP it\n  survives the caller losing its connection; over stdio, closing the\n  client ends the server and the job with it (devices already\n  updating finish on their own). This call returns as soon as the job\n  starts: ``{\"started\": true, \"job_id\", \"plan\", \"check_with\"}``. Read\n  progress and the final summary with ``get_firmware_update_status``.\n- ``dry_run=True`` returns ``{\"dry_run\": true, \"plan\", \"not_included\",\n  \"summary\"}`` and changes nothing. With nothing to update, the answer\n  is ``{\"nothing_to_update\": true, \"not_included\"}`` and nothing is\n  asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this\n  returns the plan with a token, and one ``confirm_destructive_action``\n  call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``\n  (opt-in) the person is shown the plan in a single prompt instead.\n- Only one update job runs at a time on this server.\n\nExample: start_firmware_update(dry_run=True)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Return the plan without asking or updating anything.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "start_firmware_update",
       "risk": "critical"
     },
     {
