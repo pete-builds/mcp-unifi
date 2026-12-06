@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-06
+
+> **Update every access point and switch on one approval.** A new background job updates all adopted access points and switches that have firmware waiting, access points first, one at a time, after a single approval of the device list, and reports each device's final version. Camera firmware can now be read, but not started (no Protect API can start it).
+>
+> **Behaviour changes to check before upgrading:** none. Three tools are added; no existing tool changes.
+
+### Added
+
+- **Rolling firmware update on one approval.** `start_firmware_update` updates every adopted access point and switch that has firmware waiting, access points first, one at a time, after a single approval of the device list (one `confirm_destructive_action` in the default token mode, one prompt with `MCP_UNIFI_APPROVAL=elicit`, opt-in). Each device takes the firmware the controller offers on its turn; the job runs in the background on the server, waits for each device to come back online on a new version (20-minute deadline), stops at the first failure, and reports each device's final version, flagging any that differ from the version offered at approval. Gateways are listed, not updated. `get_firmware_update_status` reports progress and the summary. Risk `critical` (ADR 0012). (#296)
+- **`list_camera_firmware`** (Protect): each camera's firmware, latest firmware, update waiting, updating now. Report only: no Protect API can start a camera update. Needs the protect module; firmware state needs `protect_api="internal"`. (#296)
+
 ## [0.34.0] - 2026-12-05
 
 > **A person can approve the risky changes, when you turn it on.** Approval by MCP elicitation is new and opt-in: with `MCP_UNIFI_APPROVAL=elicit`, high and critical changes ask the person through their MCP client before they run. An operator can narrow each client with a policy file, approvals are recorded in the audit log, and two new tools read and change which mDNS services the gateway forwards between networks.
