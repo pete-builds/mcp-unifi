@@ -120,6 +120,7 @@ PREVIEW_TOOLS: frozenset[str] = frozenset(
         "restore_config",
         "set_guest_portal",
         "set_mdns_services",
+        "start_firmware_update",
     }
 )
 

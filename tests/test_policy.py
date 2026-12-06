@@ -218,7 +218,7 @@ async def test_no_policy_file_installs_nothing_and_lists_every_tool() -> None:
     listed = [t.name for t in await server.list_tools()]
     unfiltered = [t.name for t in await server.list_tools(run_middleware=False)]
     assert listed == unfiltered
-    assert len(listed) == 144
+    assert len(listed) == 147
 
 
 async def test_no_policy_file_lets_a_critical_call_through_on_http(identity: _Identity) -> None:
@@ -227,7 +227,7 @@ async def test_no_policy_file_lets_a_critical_call_through_on_http(identity: _Id
     assert not any(isinstance(m, PolicyMiddleware) for m in _middleware(server))
     identity.client_id = "n8n"
     listed = {t.name for t in await server.list_tools()}
-    assert len(listed) == 144
+    assert len(listed) == 147
     networks = _payload(await server.call_tool("list_networks", {"controller": "lab"}))
     preview = _payload(
         await server.call_tool(
