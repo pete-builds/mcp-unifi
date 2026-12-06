@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`MCP_UNIFI_APPROVAL` defaults to `token`**, so an upgrade from 0.33.0 keeps the preview and `confirm_destructive_action` handshake. A start on the default logs one INFO line naming the `elicit` opt-in; setting `token` explicitly logs a startup WARNING that the handshake is ceremony, not consent. (#284, #298)
+- **`MCP_UNIFI_APPROVAL` defaults to `token`**, so an upgrade from 0.33.0 keeps the preview and `confirm_destructive_action` handshake. A start in `token` mode, default or set explicitly, logs one INFO line saying the handshake is ceremony, not consent, and naming the `elicit` opt-in. (#284, #298)
 - `MCP_UNIFI_APPROVAL` is configurable from `.env.example`, the Desktop bundle form (`manifest.json`), the Helm chart, `server.json` and `smithery.yaml`. (#284, #298)
 - Server instructions say that with `MCP_UNIFI_APPROVAL=elicit` high and critical changes ask the person first, and not to retry a refusal unasked. (#284, #298)
 - **A policy file entry keyed by `client-N` for a bare token refuses startup.** That id is the token's position in the list and moves when a token is added or reordered, which would move the entry to another client. Name the token (`name:token`, or `MCP_UNIFI_CLIENT_ID` for a token file) and key the entry by the name. (#294)
