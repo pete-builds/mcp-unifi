@@ -15,16 +15,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The PR head, not GitHub's synthetic merge: collect-setup then installs the
+      # dependencies of a revision the guard actually compares.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - uses: pete-builds/fleet-workflows/assertion-guard@6ca676b50b13765d3cbb89adb456894b0bea8821 # v1.3.0
         with:
-          # Installed the way CI installs it. pythonpath = ["src"] in pyproject.toml puts
-          # each worktree's own source first, so the install is only the fallback for a
-          # merge base older than that setting (this PR's own base, for one).
+          # Installed the way CI installs it. PYTHONPATH=$PWD/src puts each worktree's own
+          # source first (the guard runs the command inside each worktree), so the install
+          # only supplies dependencies, at every revision.
           collect-setup: pip install --require-hashes -r requirements-dev.lock && pip install -e . --no-deps
-          collect-command: python -m pytest --collect-only -q -p no:cacheprovider --no-cov
+          collect-command: PYTHONPATH="$PWD/src" python -m pytest --collect-only -q -p no:cacheprovider --no-cov
