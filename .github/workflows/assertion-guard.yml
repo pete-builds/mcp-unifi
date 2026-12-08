@@ -1,0 +1,29 @@
+# assertion-guard: goes red when a PR weakens its tests (a test the runner collected before
+# and not after, a loosened assertion, an added skip, a lowered coverage floor). Shared
+# check from pete-builds/fleet-workflows, pinned by full commit SHA. There is no override:
+# a red guard is read by the reviewer, who merges past it only with a written reason.
+name: assertion-guard
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: pete-builds/fleet-workflows/assertion-guard@6ca676b50b13765d3cbb89adb456894b0bea8821 # v1.3.0
+        with:
+          # Dependencies only, never `pip install -e .`: pythonpath = ["src"] in
+          # pyproject.toml lets each worktree import its own source.
+          collect-setup: pip install --require-hashes -r requirements-dev.lock
+          collect-command: python -m pytest --collect-only -q -p no:cacheprovider --no-cov

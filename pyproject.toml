@@ -89,6 +89,10 @@ addopts = [
     "--cov-report=xml",
 ]
 testpaths = ["tests"]
+# src on the path without an install, so assertion-guard can collect the merge base
+# against its own source in a separate worktree (an editable install would point both
+# worktrees at the head). The editable install in CI still works alongside it.
+pythonpath = ["src"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
