@@ -1,9 +1,14 @@
 """The FastMCP internals this server uses are present, and used in one place only.
 
 ``src/mcp_unifi/_fastmcp_compat.py`` holds every private FastMCP name the
-server depends on. If a FastMCP upgrade renames or removes one, the first
-tests here fail and name it, instead of the approval gate or the module
-loader failing somewhere downstream.
+server depends on. A FastMCP upgrade that removes an imported one fails the
+whole run at collection, with an ``ImportError`` at that module's import line
+(every test imports the server). One that keeps the names but changes how
+they are called, or changes the registry shape, fails the tests here.
+
+What the confinement scan cannot see: a private name reached through
+``getattr`` with a computed string, or through an attribute other than those
+in :data:`PRIVATE_ATTRIBUTES` on an object that is not a module alias.
 """
 
 from __future__ import annotations
@@ -46,7 +51,10 @@ def test_every_private_name_still_exists(module: str, names: tuple[str, ...]) ->
 def test_validate_input_keeps_its_signature() -> None:
     """How approval.schema_error calls it: validate_input(adapter, args, strict=...)."""
     params = inspect.signature(compat.validate_input).parameters
-    assert list(params)[:2] == ["type_adapter", "value"], list(params)
+    positional = [
+        p for p in params.values() if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    assert len(positional) == 2, list(params)  # called positionally; names are FastMCP's
     assert params["strict"].kind is inspect.Parameter.KEYWORD_ONLY
     assert not inspect.signature(compat.strict_input_validation).parameters
     assert compat.strict_input_validation() in (True, None)
@@ -69,18 +77,42 @@ def test_registered_tools_reads_the_registration() -> None:
     )
 
 
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not name.startswith("__")
+
+
+def _framework(module: str) -> bool:
+    return module.split(".")[0] in {"fastmcp", "mcp"}
+
+
 def _private_fastmcp_uses(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found: list[str] = []
+    #: Local names bound to a fastmcp or mcp module (``import fastmcp.x as ft``).
+    aliases: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(("fastmcp", "mcp.")):
-            found += [
-                f"{node.module}.{a.name}"
-                for a in node.names
-                if a.name.startswith("_") and not a.name.startswith("__")
-            ]
-        elif isinstance(node, ast.Attribute) and node.attr in PRIVATE_ATTRIBUTES:
-            found.append(node.attr)
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if _framework(a.name):
+                    if any(_is_private(part) for part in a.name.split(".")):
+                        found.append(a.name)
+                    aliases.add(a.asname or a.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and _framework(node.module or ""):
+            module = node.module or ""
+            if any(_is_private(part) for part in module.split(".")):
+                found.append(module)
+            found += [f"{module}.{a.name}" for a in node.names if _is_private(a.name)]
+            aliases.update(a.asname or a.name for a in node.names if not _is_private(a.name))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr in PRIVATE_ATTRIBUTES:
+                found.append(node.attr)
+            elif (
+                _is_private(node.attr)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in aliases
+            ):
+                found.append(f"{node.value.id}.{node.attr}")
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
@@ -106,3 +138,18 @@ def test_the_scan_sees_the_compat_module() -> None:
     uses = _private_fastmcp_uses(SRC / "_fastmcp_compat.py")
     assert "fastmcp.tools.function_tool._validate_input" in uses
     assert "_local_provider" in uses
+
+
+def test_the_scan_sees_aliases_and_private_modules(tmp_path: Path) -> None:
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import fastmcp.tools.function_tool as ft\n"
+        "from fastmcp.server import _private_bits\n"
+        "from mcp import _internal\n"
+        "ft._validate_input\n",
+        encoding="utf-8",
+    )
+    uses = _private_fastmcp_uses(probe)
+    assert "ft._validate_input" in uses
+    assert "fastmcp.server._private_bits" in uses
+    assert "mcp._internal" in uses

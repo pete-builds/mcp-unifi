@@ -3,9 +3,10 @@
 FastMCP is pinned exactly (``pyproject.toml``), so production cannot change
 under these. The risk is the next version bump: a renamed private function
 used to fail inside the approval gate or the module loader, far from its
-cause. Keeping each internal here, with ``tests/test_fastmcp_compat.py``
-naming every one, turns that into one clear failure in one test, and
-``test_no_other_module_reaches_into_fastmcp`` keeps new uses from spreading.
+cause. Kept here, a removed name fails at this module's import line, a
+changed signature or registry shape fails ``tests/test_fastmcp_compat.py``,
+and ``test_no_other_module_reaches_into_fastmcp`` keeps new uses from
+spreading.
 
 What is here, and why there is no public equivalent:
 
