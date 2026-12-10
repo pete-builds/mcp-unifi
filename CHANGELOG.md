@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Audit records say when a call failed.** A tool that returns the error envelope (the controller rejected the request, a composite step failed, an id was not found) is now recorded with `success: false` and the envelope's message in `error`, and its trace span with `mcp.tool.outcome: "error"`, matching the result's `isError`. Before, it was recorded `success: true` because the tool body returned, so a rejected write read as a successful one. The envelope is still kept in `result`. `denied_by` is unchanged: still empty for a call that was made. If you count failures from the audit log, expect more of them.
+- **FastMCP internals live in one module.** The two private FastMCP functions the approval gate validates arguments with, and the private registry the module loader reads to tag tools, are now used only through `src/mcp_unifi/_fastmcp_compat.py`. `tests/test_fastmcp_compat.py` names each one, so a FastMCP upgrade that removes or renames one fails there with the fix in the message, and fails any other module that starts reaching into FastMCP. No behaviour change.
 
 ### Fixed
 
