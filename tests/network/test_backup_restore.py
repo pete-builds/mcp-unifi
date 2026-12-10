@@ -1604,3 +1604,19 @@ async def test_an_unknown_outcome_stops_the_restore_without_rolling_back(
     assert any(a.get("result") == "created" and a["type"] == "wlans" for a in result["partial"])
     # The rule did land; the report says it may have.
     assert any(r.get("name") == rule_name for r in fresh_state.firewall_rules)
+
+
+async def test_a_restore_that_deleted_anything_is_never_fully_rolled_back(
+    fresh_state: StubState, fresh_server: FastMCP
+) -> None:
+    """Deletes have no undo, so rollback_complete must not read true after one."""
+    envelope = await _call(fresh_server, "backup_config", {})
+    backup_json = json.dumps(envelope)
+    fresh_state.create_firewall_rule({"name": "extra-to-delete", "ruleset": "LAN_IN"})
+    fresh_state.delete_wlan(fresh_state.wlans[0]["_id"])
+    fresh_state.fail_next("create_wlan", UniFiError("injected at create_wlan"))
+
+    result = await _restore_applying(fresh_server, backup_json)
+
+    assert any(a.get("result") == "deleted" for a in result["partial"]), result["partial"]
+    assert result["rollback_complete"] is False

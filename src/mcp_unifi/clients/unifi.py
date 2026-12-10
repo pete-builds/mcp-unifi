@@ -22,6 +22,7 @@ from mcp_unifi.clients.errors import (
     UniFiError,
     UniFiUnsupportedError,
     describe_error_body,
+    mark_gateway_ambiguous,
     parse_json_body,
 )
 from mcp_unifi.clients.ids import path_segment
@@ -103,6 +104,8 @@ class UniFiClient:
         method: str,
         path: str,
         json: dict[str, Any] | None = None,
+        *,
+        read: bool = False,
     ) -> Any:
         url = f"{self._base}{path}"
         resp = await request_with_retry(
@@ -113,12 +116,14 @@ class UniFiClient:
             service="UniFi",
             error_cls=UniFiError,
             json=json,
+            read=read,
         )
         if resp.status_code >= 400:
             detail = describe_error_body(resp, json)
             error = UniFiError(f"UniFi {method} {path} returned {resp.status_code}{detail}")
             error.status = resp.status_code
             error.detail = detail
+            mark_gateway_ambiguous(error, method, resp.status_code, read=read)
             raise error
         if not resp.content:
             return None
@@ -130,13 +135,15 @@ class UniFiClient:
                 # The controller refused, whatever the status said. Read as
                 # data, the empty ``data`` next to it became "no rules" or a
                 # created record of ``{}``.
-                msg = meta.get("msg")
+                # Described like any refusal: a controller can echo what it
+                # was sent, a passphrase included, and that must not reach
+                # tool output or the logs.
+                detail = describe_error_body(resp, json)
                 error = UniFiError(
-                    f"UniFi {method} {path} returned {resp.status_code} with rc=error"
-                    + (f": {msg}" if isinstance(msg, str) and msg else "")
+                    f"UniFi {method} {path} returned {resp.status_code} with rc=error{detail}"
                 )
                 error.status = resp.status_code
-                error.detail = msg if isinstance(msg, str) else ""
+                error.detail = detail
                 raise error
             if "data" in body:
                 return body["data"]
@@ -147,6 +154,8 @@ class UniFiClient:
         method: str,
         path: str,
         json: dict[str, Any] | None = None,
+        *,
+        read: bool = False,
     ) -> Any:
         """Issue a request against the v2 controller API and normalise the body.
 
@@ -170,12 +179,14 @@ class UniFiClient:
             service="UniFi v2",
             error_cls=UniFiError,
             json=json,
+            read=read,
         )
         if resp.status_code >= 400:
             detail = describe_error_body(resp, json)
             error = UniFiError(f"UniFi {method} (v2) {path} returned {resp.status_code}{detail}")
             error.status = resp.status_code
             error.detail = detail
+            mark_gateway_ambiguous(error, method, resp.status_code, read=read)
             raise error
         if not resp.content:
             return None
@@ -194,9 +205,17 @@ class UniFiClient:
         if result is None:
             return []
         if isinstance(result, dict) and "data" in result:
+            meta = result.get("meta")
+            if isinstance(meta, dict) and meta.get("rc") == "error":
+                raise UniFiError(f"UniFi GET {label} answered rc=error")
             result = result["data"]
         if isinstance(result, list):
-            return [r for r in result if isinstance(r, dict)]
+            if all(isinstance(r, dict) for r in result):
+                return result
+            raise UniFiError(
+                f"UniFi GET {label} returned a list with entries that are not records; "
+                "the controller's API may have changed"
+            )
         raise UniFiError(
             f"UniFi GET {label} returned {type(result).__name__} where a list was expected; "
             "the controller's API may have changed"
@@ -224,8 +243,8 @@ class UniFiClient:
     async def _get(self, path: str) -> Any:
         return await self._request("GET", f"{self._site_path}{path}")
 
-    async def _post(self, path: str, payload: dict[str, Any]) -> Any:
-        return await self._request("POST", f"{self._site_path}{path}", json=payload)
+    async def _post(self, path: str, payload: dict[str, Any], *, read: bool = False) -> Any:
+        return await self._request("POST", f"{self._site_path}{path}", json=payload, read=read)
 
     async def _put(self, path: str, payload: dict[str, Any]) -> Any:
         return await self._request("PUT", f"{self._site_path}{path}", json=payload)
@@ -794,7 +813,7 @@ class UniFiClient:
         for page in range(_MAX_PAGES):
             request = make_body(page)
             page_size = int(request.get("pageSize") or 0)
-            body = await self._v2_request("POST", path, json=request)
+            body = await self._v2_request("POST", path, json=request, read=True)
             page_rows, page_total, claimed = parse_page(body, label)
             full_page = bool(page_size) and len(page_rows) >= page_size
             if isinstance(body, list):
@@ -1112,7 +1131,7 @@ class UniFiClient:
         """
         attrs = ["time", "xput_upload", "xput_download", "latency", "server"]
         payload: dict[str, Any] = {"attrs": attrs, "limit": limit}
-        records = await self._post("/stat/report/archive.speedtest", payload) or []
+        records = await self._post("/stat/report/archive.speedtest", payload, read=True) or []
         # The controller does not promise order or honour ``limit`` for us, so
         # both are applied here (newest first, then cut).
         return shape_speedtest_results(records, limit)
@@ -1189,7 +1208,7 @@ class UniFiClient:
         body: dict[str, Any] = {"type": "all", "start": start, "end": end}
         if mac:
             body["mac"] = normalize_mac(mac)
-        records = await self._post("/stat/session", body) or []
+        records = await self._post("/stat/session", body, read=True) or []
         if not isinstance(records, list):
             return []
         ordered = sorted(

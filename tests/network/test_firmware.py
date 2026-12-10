@@ -911,3 +911,21 @@ async def test_an_upgrade_command_of_unknown_outcome_is_watched_not_resent(
     status = await _call(stub_server, "get_firmware_update_status", {"job_id": started["job_id"]})
     assert status["status"] == "succeeded", status
     assert _upgrade_calls(stub_state) == [AP]
+
+
+async def test_an_unknown_command_that_never_landed_says_so(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """Watched to the deadline and unchanged: the report names the unknown command."""
+    _offer(stub_state, AP, "8.0.1")
+    exc = UniFiError("UniFi POST failed after the request was sent. The outcome is unknown")
+    exc.outcome_unknown = True
+    stub_state.fail_next("upgrade_device", exc)
+
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status", {"job_id": started["job_id"]})
+    assert status["status"] == "failed"
+    assert "outcome was unknown" in status["steps"][0]["detail"]
+    assert _upgrade_calls(stub_state) == []

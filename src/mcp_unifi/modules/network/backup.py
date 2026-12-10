@@ -1434,8 +1434,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                             "error": (
                                 f"restore_config stopped: {exc} Nothing was rolled back: "
                                 f"the {in_flight['action']} of {in_flight['type']} "
-                                f"{in_flight.get('name')!r} may have been applied. Everything "
-                                "in partial was applied; check that one with the matching "
+                                f"{in_flight.get('name')!r} may have been applied. Each "
+                                "action in partial carries its result (created, updated, "
+                                "deleted, refused, skipped); check that one with the matching "
                                 "list tool, then run restore_config again."
                             ),
                             "stub_mode": settings.stub_mode,
@@ -1456,9 +1457,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                         "warnings": warnings,
                         "partial": applied,
                         "rolled_back": rolled_back,
+                        # Deletes have no undo (no copy is kept), so a restore
+                        # that deleted anything is never fully rolled back.
                         "rollback_complete": all(
                             a.get("deleted", a.get("reverted")) is True for a in rolled_back
-                        ),
+                        )
+                        and not any(a.get("result") == "deleted" for a in applied),
                     }
                 )
 

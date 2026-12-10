@@ -48,7 +48,13 @@ BACKOFF_BASE_SECONDS = 0.25
 
 #: Transport failures that prove the request never reached the controller.
 #: ``ConnectError`` is handled (and retried) before these are checked.
-_NOTHING_SENT = (httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol)
+_NOTHING_SENT = (
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.UnsupportedProtocol,
+    httpx.ProxyError,  # the CONNECT tunnel failed: no request went through it
+    httpx.LocalProtocolError,  # refused by our own HTTP layer before sending
+)
 
 
 def _outcome_unknown(
@@ -83,6 +89,7 @@ async def request_with_retry(
     error_cls: type[Exception],
     json: dict[str, Any] | None = None,
     timeout: float | httpx.Timeout | None = None,
+    read: bool = False,
 ) -> httpx.Response:
     """Issue an HTTP request, retrying only transient, safe-to-repeat failures.
 
@@ -115,6 +122,10 @@ async def request_with_retry(
         timeout: Optional per-request timeout that overrides the client's own.
             Left as ``None`` the client default applies, so existing callers
             are unchanged.
+        read: The request changes nothing even though its verb is not
+            ``GET`` (a query sent as a ``POST`` body). A failure after sending
+            is then a failed read, never "outcome unknown". The retry policy
+            still follows the verb.
 
     Example:
         resp = await request_with_retry(
@@ -124,6 +135,8 @@ async def request_with_retry(
     """
     connect_retried = False
     fivexx_attempt = 0
+    # Whether a failure after sending can have changed something.
+    writes = method.upper() != "GET" and not read
     # Only forward a timeout when one was given, so callers that pass none
     # reach the transport exactly as before.
     extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
@@ -155,13 +168,13 @@ async def request_with_retry(
                     extra={"method": method, "url": url, "error": str(exc)},
                 )
                 continue
-            if method.upper() != "GET":
+            if writes:
                 raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} connection failed: {exc}") from exc
         except _NOTHING_SENT as exc:
             raise error_cls(f"{service} transport error: {exc}") from exc
         except httpx.HTTPError as exc:
-            if method.upper() != "GET":
+            if writes:
                 raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} transport error: {exc}") from exc
 

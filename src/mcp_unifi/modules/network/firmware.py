@@ -393,6 +393,7 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
                 "firmware update: starting device",
                 extra={"job_id": job.job_id, "mac": step.mac, "to": step.to_version},
             )
+            unknown = False
             try:
                 accepted = await backend.upgrade_device(step.mac)
             except UniFiError as exc:
@@ -403,7 +404,7 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
                         "firmware update: command outcome unknown, watching the device",
                         extra={"job_id": job.job_id, "mac": step.mac},
                     )
-                    accepted = True
+                    accepted, unknown = True, True
                 else:
                     accepted, step.detail = False, f"the upgrade command failed: {exc}"
             except Exception as exc:  # a transport error the client did not wrap
@@ -417,6 +418,11 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
                 (await _wait_until_updated(backend, step, baseline)) if accepted else step.detail
             )
             if problem is not None:
+                if unknown:
+                    problem = (
+                        "the upgrade command's outcome was unknown (it timed out after it "
+                        f"was sent) and the device was then watched: {problem}"
+                    )
                 _stop(job, index, problem)
                 return
             step.status, step.detail = "done", f"online on {step.final_version}"

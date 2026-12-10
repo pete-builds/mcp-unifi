@@ -1316,3 +1316,20 @@ async def test_real_iot_network_says_when_rollback_left_something(
     )
     assert result["rollback_complete"] is False
     assert any(a.get("deleted") is False for a in result["rolled_back"])
+
+
+@respx.mock
+async def test_real_iot_network_counts_an_unaddressable_create_as_left_behind(
+    real_server: FastMCP,
+) -> None:
+    """A VLAN that landed with no id cannot be rolled back, and the envelope says so."""
+    _mock_default_apgroups()
+    _mock_lan_networks()
+    respx.post(f"{BASE}/rest/networkconf").mock(
+        return_value=httpx.Response(200, json={"data": [{"name": "IoT"}]})
+    )
+    result = await _call(
+        real_server, "create_iot_network", {"name": "IoT", "vlan_id": 44, "passphrase": "pp-4"}
+    )
+    assert "no _id returned" in result["error"]
+    assert result["rollback_complete"] is False

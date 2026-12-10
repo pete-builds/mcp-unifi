@@ -131,7 +131,9 @@ class AccessClient:
         if not resp.content:
             return None
         body = parse_json_body(resp, f"Access {method} {path}")
-        code = body.get("code") if isinstance(body, dict) else None
+        # Only a status envelope's code: a record can carry a ``code`` field of its own.
+        is_envelope = isinstance(body, dict) and set(body) <= _ENVELOPE_KEYS
+        code = body.get("code") if is_envelope else None
         if isinstance(code, str) and code != "SUCCESS":
             # The hub refused with a 200. Read as data, the ``data: null``
             # beside it became "no credentials", and an audit came back clean.
@@ -157,6 +159,10 @@ class AccessClient:
         """A list read's records. No body is an empty list; any other shape raises."""
         if result is None:
             return []
+        # ``{"code": "SUCCESS", "data": null}``: an empty list sent as null.
+        envelope = isinstance(result, dict) and set(result) <= _ENVELOPE_KEYS
+        if envelope and result.get("data") is None:
+            return []
         result = _unwrap_envelope(result)
         if isinstance(result, list):
             return [item for item in result if isinstance(item, dict)]
@@ -174,20 +180,27 @@ class AccessClient:
         ``total``, raises instead of handing back part of the list as if it
         were all of it. ``cap`` stops early once that many records are in hand.
         """
+        records = await self._read_pages(path, cap)
+        return records if cap is None else records[:cap]
+
+    async def _read_pages(self, path: str, cap: int | None) -> list[UniFiRecord]:
         body = await self._request("GET", path)
         records = self._ensure_list(body, path)
         pagination = body.get("pagination") if isinstance(body, dict) else None
-        total = pagination.get("total") if isinstance(pagination, dict) else None
+        if not isinstance(pagination, dict):
+            return records
+        total = pagination.get("total")
         if not isinstance(total, int) or len(records) >= total:
             return records
-        assert isinstance(pagination, dict)
         size = pagination.get("page_size")
         size = size if isinstance(size, int) and size > 0 else len(records)
         page = pagination.get("page_num")
         page = page if isinstance(page, int) else 1
         last = records
         sep = "&" if "?" in path else "?"
-        for _ in range(_MAX_PAGES):
+        # A capped read (events) may need more pages than the default budget.
+        pages = _MAX_PAGES if cap is None else max(_MAX_PAGES, -(-cap // size) + 1)
+        for _ in range(pages):
             if (cap is not None and len(records) >= cap) or len(records) >= total:
                 return records
             page += 1

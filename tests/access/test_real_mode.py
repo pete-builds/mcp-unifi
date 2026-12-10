@@ -737,3 +737,75 @@ async def test_real_a_hub_that_ignores_paging_is_an_error_not_a_short_list() -> 
             await client.list_credentials()
     finally:
         await client.aclose()
+
+
+@respx.mock
+async def test_real_events_stop_at_the_limit_across_pages() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+
+    def page(n: int) -> httpx.Response:
+        rows = [{"id": f"e{n}-{i}"} for i in range(20)]
+        return httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": rows,
+                "pagination": {"page_num": n, "page_size": 20, "total": 100},
+            },
+        )
+
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(side_effect=[page(1), page(2)])
+    try:
+        events = await client.list_events(0, 1, 25)
+    finally:
+        await client.aclose()
+    assert len(events) == 25
+
+
+@respx.mock
+async def test_real_a_record_with_its_own_code_field_is_read(real_access_server: FastMCP) -> None:
+    respx.get(f"{ACCESS_BASE}/doors/d1").mock(
+        return_value=httpx.Response(200, json={"id": "d1", "name": "Front", "code": "D-01"})
+    )
+    result = await _call(real_access_server, "get_door", {"door_id": "d1"})
+    assert result["id"] == "d1"
+
+
+@respx.mock
+async def test_real_an_empty_list_sent_as_null_is_empty() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    respx.get(f"{ACCESS_BASE}/visitors").mock(
+        return_value=httpx.Response(200, json={"code": "SUCCESS", "msg": "ok", "data": None})
+    )
+    try:
+        assert await client.list_visitors() == []
+    finally:
+        await client.aclose()
+
+
+@respx.mock
+async def test_real_a_large_capped_read_is_not_cut_short_by_the_page_budget() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    calls = 0
+
+    def page(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        n = int(request.url.params.get("page_num", "1"))
+        rows = [{"id": f"e{n}-{i}"} for i in range(10)]
+        return httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": rows,
+                "pagination": {"page_num": n, "page_size": 10, "total": 5000},
+            },
+        )
+
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(side_effect=page)
+    try:
+        events = await client.list_events(0, 1, 1000)
+    finally:
+        await client.aclose()
+    assert len(events) == 1000
+    assert calls == 100

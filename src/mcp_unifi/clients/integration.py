@@ -39,7 +39,13 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 
 from mcp_unifi.clients import integration_translate as tr
-from mcp_unifi.clients.errors import UniFiError, describe_error_body, error_fields, parse_json_body
+from mcp_unifi.clients.errors import (
+    UniFiError,
+    describe_error_body,
+    error_fields,
+    mark_gateway_ambiguous,
+    parse_json_body,
+)
 from mcp_unifi.clients.ids import path_segment
 from mcp_unifi.clients.retry import request_with_retry
 from mcp_unifi.models import UniFiRecord
@@ -174,10 +180,12 @@ class IntegrationWrites:
                 detail,
             )
         if resp.status_code >= 500:
-            raise UniFiError(
+            error = UniFiError(
                 f"UniFi Integration {method} {path} returned {resp.status_code}"
                 f"{describe_error_body(resp, json)}"
             )
+            mark_gateway_ambiguous(error, method, resp.status_code, read=not is_write)
+            raise error
         if not resp.content:
             return None
         return parse_json_body(resp, f"UniFi Integration {method} {path}")
@@ -493,8 +501,13 @@ class IntegrationWrites:
             offset += len(page)
             total = body.get("totalCount")
             if isinstance(total, int):
-                if not page or offset >= total:
+                if offset >= total:
                     return records
+                if not page:
+                    raise UniFiError(
+                        f"UniFi Integration GET {path} reports {total} records but returned "
+                        f"{offset}; refusing to report part of the list as all of it"
+                    )
             elif len(page) < _PAGE_LIMIT:
                 return records
             previous = page

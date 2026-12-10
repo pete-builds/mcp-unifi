@@ -127,6 +127,8 @@ async def _undo_create(
     resource_id = record.get("_id")
     external_id = record.get("external_id")
     if not resource_id and not isinstance(external_id, str):
+        if record.get("unaddressable"):
+            return {kind: None, "deleted": False, "reason": "the controller returned no id"}
         return None
     if not resource_id:
         lister = backend.list_networks if kind == "network" else backend.list_wlans
@@ -527,6 +529,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         net_id = (created["network"] or {}).get("_id")
         if not net_id:
+            # It landed but cannot be addressed: rollback must say it is left.
+            created["network"] = {**(created["network"] or {}), "unaddressable": True}
             return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
 
         # Step 2: SSID
@@ -1132,6 +1136,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         net_id = (created["network"] or {}).get("_id")
         if not net_id:
+            # It landed but cannot be addressed: rollback must say it is left.
+            created["network"] = {**(created["network"] or {}), "unaddressable": True}
             return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
 
         # Guest WLAN

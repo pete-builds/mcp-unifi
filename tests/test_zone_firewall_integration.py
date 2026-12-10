@@ -471,3 +471,13 @@ async def test_list_raises_on_a_body_that_is_not_a_page(client: UniFiClient) -> 
     )
     with pytest.raises(UniFiError, match="no page of records"):
         await IntegrationWrites(client).list_firewall_policies()
+
+
+@respx.mock
+async def test_list_raises_on_an_empty_page_before_the_total(client: UniFiClient) -> None:
+    _mock_site()
+    full = [{**POLICY, "id": f"p{i}"} for i in range(200)]
+    route = respx.get(f"{INT}/firewall/policies")
+    route.side_effect = [_page(full, total=201), _page([], total=201)]
+    with pytest.raises(UniFiError, match="reports 201 records but returned 200"):
+        await IntegrationWrites(client).list_firewall_policies()
