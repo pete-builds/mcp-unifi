@@ -148,7 +148,7 @@ Field notes:
 - **`tool`**, **`controller`**: the tool the caller invoked and the controller it targeted (`default` when the call named none).
 - **`args`**: every argument the tool received, including defaults the caller did not set. Any key matching one of the sensitive-key patterns (`SENSITIVE_KEY_PATTERNS` in `mcp_unifi/redaction.py`: for example `passphrase`, `password`, `secret`, `token`, `api_key`) has its value replaced with `"***"` before the record is written. The patterns match as case-insensitive substrings of the key.
 - **`result`**: the tool's response, parsed back into JSON and scrubbed the same way, so a WLAN `x_passphrase` in a response is also `"***"`. It is `null` when the tool raised or the call was refused. The scrub marker in the log is `"***"`; tool responses sent to the client use `"[REDACTED]"` instead.
-- **`success`**: `true` when the tool body returned, `false` when it raised or the call was refused. A tool that returns an error envelope, which is how a controller rejection usually surfaces, is recorded with `success: true`. Read `result` for the outcome.
+- **`success`**: `true` when the tool returned a result, `false` when it returned an error envelope (the controller rejected the request, a composite step failed), raised, or the call was refused. On a failure `error` carries the message, and an error envelope is kept in `result` with any `partial` and `rolled_back` detail. Before 0.36.0 a returned error envelope was recorded with `success: true`.
 - **`error`**: the exception text when the tool raised, or the refusal message for a refused call. Otherwise `null`.
 - **`latency_ms`**: wall-clock milliseconds around the tool body, including the controller round-trip in real mode. `0.0` for a refused call, because nothing ran.
 - **`client_id`**: the authenticated client on the HTTP transport. `null` on stdio or when auth is off.
@@ -188,7 +188,7 @@ jq -c 'select(.denied_by) | {ts, client_id, tool, denied_by}' audit.jsonl
 
 Refused records carry `success: false`, `result: null`, `latency_ms: 0.0` and the refusal message in `error`, and their `args` are scrubbed on exactly the same path as a dispatched call: a refused `create_wlan` does not write the passphrase the caller supplied.
 
-Don't key off `success` alone: it is also `false` when a tool raised, and when the call was cancelled before the tool returned. A cancelled call is recorded with an `error` saying the outcome at the controller is unknown, because the request may or may not have reached it: check the controller before retrying a write. `denied_by` is the only field that distinguishes "the call was never made" from "the call was made and failed". `mcp-unifi-replay` reads it too, and skips refused events rather than re-issuing them.
+Don't key off `success` alone: it is also `false` when a tool failed or raised, and when the call was cancelled before the tool returned. A cancelled call is recorded with an `error` saying the outcome at the controller is unknown, because the request may or may not have reached it: check the controller before retrying a write. `denied_by` is the only field that distinguishes "the call was never made" from "the call was made and failed". `mcp-unifi-replay` reads it too, and skips refused events rather than re-issuing them.
 
 ### Follow one change
 

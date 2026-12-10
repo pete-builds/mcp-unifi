@@ -86,11 +86,12 @@ did before. Arguments and results are **not** put on the span. See
 :mod:`mcp_unifi.telemetry` for why.
 
 The span's ``mcp.tool.outcome`` attribute uses the same semantics as the audit
-log's ``success`` field: ``"ok"`` means the tool body returned, which includes
-returning a formatted error envelope because the controller rejected the
-request. That asymmetry is deliberate in the audit log and is preserved here so
-the two records agree line for line. A trace that shows ``outcome=ok`` is
-saying "the server did its job", not "the change was applied".
+log's ``success`` field: ``"ok"`` means the tool body returned a result, and
+``"error"`` means it raised or returned the error envelope (the controller
+rejected the request, a composite step failed). The two records agree line for
+line, and both agree with the MCP result's ``isError``. Until 0.36.0 a returned
+error envelope was recorded as ``success: true``, which read a failed write as
+a successful one.
 """
 
 from __future__ import annotations
@@ -106,6 +107,7 @@ from types import MappingProxyType
 from typing import Any, Literal, ParamSpec, TypeVar, get_args
 
 from mcp_unifi import audit, telemetry
+from mcp_unifi.responses import is_error_envelope
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -424,6 +426,36 @@ def audited(
                 operation_id = str(annotations.get("operation_id", operation_id))
                 audit_args.update(annotations.get("args", {}))
 
+            if mutates and log.stalled:
+                # A change would land on the controller and then wait on a
+                # record that cannot be written (issue #292). Refuse it before
+                # the body runs; the refusal is queued in order like any record.
+                _ANNOTATIONS.reset(annotations_token)
+                _OPERATION.reset(operation_token)
+                message = (
+                    f"{tool_name} changes state and the audit log is stalled: a write "
+                    f"to the audit sink has not finished. No call was made to the "
+                    f"controller. Read tools are unaffected; retry once the audit "
+                    f"sink recovers (/health shows audit.stalled)."
+                )
+                await _emit_to_completion(
+                    log.emit(
+                        controller=controller,
+                        tool=tool_name,
+                        args=audit_args,
+                        result=None,
+                        success=False,
+                        latency_ms=0.0,
+                        error=message,
+                        client_id=client_id,
+                        denied_by=audit.DENIED_BY_AUDIT,
+                        event_id=event_id,
+                        operation_id=operation_id,
+                        approved_by=approved_by,
+                    )
+                )
+                raise audit.AuditStalledError(message)
+
             # The span wraps the audit emit as well as the tool body, so its
             # duration is the full cost of serving the call rather than just
             # the controller round trip. That is the number an SLO is written
@@ -494,14 +526,24 @@ def audited(
                 # said so through annotate_audit. Keep the two records equal.
                 span.set(telemetry.ATTR_CONTROLLER, controller)
                 latency_ms = (time.perf_counter() - start) * 1000.0
-                span.set(telemetry.ATTR_OUTCOME, telemetry.OUTCOME_OK)
+                # A body that returned the error envelope failed: the
+                # controller refused, a step of a composite broke, a lookup
+                # found nothing. The record and the span say so, with the
+                # envelope's message, the same way the MCP result's isError does.
+                recorded = _coerce_result(result)
+                failure = recorded["error"] if is_error_envelope(recorded) else None
+                span.set(
+                    telemetry.ATTR_OUTCOME,
+                    telemetry.OUTCOME_OK if failure is None else telemetry.OUTCOME_ERROR,
+                )
                 cancelled = await _emit_to_completion(
                     log.emit(
                         controller=controller,
                         tool=tool_name,
                         args=audit_args,
-                        result=_coerce_result(result),
-                        success=True,
+                        result=recorded,
+                        success=failure is None,
+                        error=failure,
                         latency_ms=latency_ms,
                         client_id=client_id,
                         event_id=event_id,

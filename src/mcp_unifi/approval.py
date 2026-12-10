@@ -1246,19 +1246,19 @@ class ApprovalMiddleware(Middleware):
         """Record each question that expired unanswered, once, as a refusal.
 
         Runs on the recorder task, never inside a tool call. Each ticket is
-        claimed, its queued preview dropped, its record written, and only then
-        removed. A write that fails, or a recorder cancelled mid-write, leaves
-        the ticket in the store, so the next run records it; nothing is
-        shielded. The write has no time limit of its own: the file sink writes
-        in a thread no cancel can stop, so giving up on the wait would release
-        the audit lock while the record is still landing, out of chain order,
-        and the ticket would be recorded twice. The recorder is on no
-        request's path, so waiting costs no tool call more than a stuck sink
-        already does. Returns whether every due question was recorded.
+        claimed, its queued preview dropped, its record handed to the audit
+        log, and only then removed. Once the audit log has queued a record it
+        writes it in its place even if nobody waits for it (issue #292), so a
+        wait that runs past the audit log's bound, or a recorder cancelled
+        while waiting, counts as recorded: trying again would write it twice.
+        A sink that fails the write, or a record dropped from a full backlog,
+        leaves the ticket in the store for the next run. Returns whether every
+        due question was recorded.
         """
         while (claimed := self.tickets.claim_due()) is not None:
             nonce, ticket = claimed
             written = False
+            stalled = False
             try:
                 if ticket.pending_token is not None:
                     get_pending_actions().pop(ticket.pending_token)
@@ -1273,10 +1273,19 @@ class ApprovalMiddleware(Middleware):
                     strict=True,
                 )
                 written = True
+            except asyncio.CancelledError:
+                # Queued before the cancel: it lands in its place regardless.
+                written = True
+                raise
+            except audit.AuditWriteTimeoutError:
+                # Queued behind a stalled write; stop this run and back off.
+                written = stalled = True
             except Exception:
                 written = False
             finally:
                 self.tickets.finish(nonce, recorded=written)
+            if stalled:
+                return False
             if not written:
                 logger.error(
                     "an abandoned approval question could not be recorded; it stays "

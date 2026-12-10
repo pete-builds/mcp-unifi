@@ -1850,7 +1850,12 @@ def _abandon(gate: ApprovalMiddleware, count: int) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -> None:
-    """Cancelled mid-batch, every unwritten ticket stays; the next run writes each once."""
+    """Cancelled mid-batch, nothing is lost and nothing is written twice.
+
+    The record being written when the cancel lands is already queued in the
+    audit log, which writes it once the sink recovers (issue #292), so its
+    ticket is done. Tickets not yet reached stay for the next run.
+    """
     path = tmp_path / "cancel.jsonl"
     sink = _GatedSink(path)
     set_audit_log(AuditLog(sink=sink))
@@ -1865,12 +1870,13 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     # Let the first record through, then block the second and cancel natively.
     real_write = sink.write
     writes = 0
+    stuck = asyncio.Event()
 
     async def write(event: Any) -> None:
         nonlocal writes
         writes += 1
         if writes == 2:
-            await asyncio.Event().wait()
+            await stuck.wait()
         await real_write(event)
 
     sink.write = write  # type: ignore[method-assign]
@@ -1880,7 +1886,9 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     with pytest.raises(asyncio.CancelledError):
         await task
     assert len(_approval_records(path)) == 1
-    assert len(gate.tickets) == 2
+    # The second record is queued behind the stuck write; only the third waits.
+    assert len(gate.tickets) == 1
+    stuck.set()
     sink.write = real_write  # type: ignore[method-assign]
     assert await gate.record_abandoned() is True
     records = _approval_records(path)
@@ -1889,12 +1897,36 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+async def test_a_write_past_the_audit_bound_is_recorded_once(tmp_path: Path) -> None:
+    """A record queued behind a stalled sink is not written a second time.
+
+    The recorder's wait gives up at the audit log's bound; the record stays
+    queued and lands once the sink recovers. Retrying the ticket would write it
+    twice, so the ticket is done and the run stops to back off.
+    """
+    path = tmp_path / "bounded.jsonl"
+    sink = _GatedSink(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 2)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    assert len(gate.tickets) == 1, "the queued ticket was kept for a second write"
+    sink.release.set()
+    assert await gate.record_abandoned() is True
+    await asyncio.sleep(0.1)
+    records = _approval_records(path)
+    assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1]
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
 async def test_a_stuck_write_is_waited_for_and_lands_once(tmp_path: Path) -> None:
     """The recorder waits on a slow sink, keeps the ticket meanwhile, and writes once.
 
     That a stuck sink holds no tool call on the recorder is
-    ``test_no_tool_call_waits_for_the_recorder``; the audit log's own lock
-    still makes every audit write wait for a stuck sink, as it always has.
+    ``test_no_tool_call_waits_for_the_recorder``; that the audit log bounds
+    how long any caller waits is ``tests/test_audit_bounded.py``.
     """
     path = tmp_path / "stuck.jsonl"
     sink = _GatedSink(path)

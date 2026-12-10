@@ -217,14 +217,17 @@ def build_server(
         Once :func:`main` has checked the audit sink, the body also carries
         ``audit``: the sink name and, for the file sink, whether it could be
         written at startup (``{"sink": "file", "writable": false}`` means tool
-        calls run but nothing is recorded). An unwritable audit log does not
-        change the status code: the server is up, and restarting it would
-        not make the path writable.
+        calls run but nothing is recorded), plus its state now: ``stalled``
+        (a write has run past the bound, so tools that change state are
+        refused), ``backlog`` (records waiting to be written) and ``dropped``
+        (records lost to a full backlog since start). Neither changes the
+        status code: the server is up, and restarting it would not make the
+        path writable or unhang the storage; it would lose the backlog.
         """
         body: dict[str, object] = {"status": "ok", "version": _resolve_version()}
         audit_state = audit.sink_status()
         if audit_state is not None:
-            body["audit"] = audit_state
+            body["audit"] = {**audit_state, **audit.get_audit_log().status()}
         return JSONResponse(body)
 
     register_modules(mcp, settings, registry)
