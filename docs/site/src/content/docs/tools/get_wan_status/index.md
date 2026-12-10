@@ -12,9 +12,8 @@ Report current WAN status: link, ISP, public IP, throughput, latency.
 
 Side effects: None (read-only).
 
-Convenience wrapper around ``get_site_health`` that returns just the
-WAN subsystem record. Returns ``{"subsystem": "wan", "status":
-"unknown"}`` if the controller does not report WAN.
+The WAN record from ``get_site_health``; ``{"subsystem": "wan",
+"status": "unknown"}`` when the controller reports none.
 
 ## Example
 

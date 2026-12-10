@@ -60,30 +60,23 @@ def register(mcp: FastMCP, settings: Settings, _registry: ControllerRegistry) ->
     async def confirm_destructive_action(token: str) -> str:
         """Execute a queued destructive action by its preview token.
 
-        This is the default (MCP_UNIFI_APPROVAL=token). When the operator opts
-        in to MCP_UNIFI_APPROVAL=elicit, the delete tool asks the person and
-        runs the change itself, and this tool is refused.
+        Token mode only (``MCP_UNIFI_APPROVAL=token``, the default). In elicit mode
+        the tool that queued the change asks the person itself, and this tool is
+        refused.
 
         Side effects:
-        - Runs the mutation that was previewed (delete VLAN, WLAN, firewall
-          rule, port profile, port forward, or static DHCP lease).
-        - Removes the token from the in-process pending-actions registry.
-          A second call with the same token returns an error.
-        - Only the client that requested the preview can confirm it. Any
-          other client gets the unknown-token error and the token stays
-          valid for its owner.
+        - Runs the previewed change; a token works once.
+        - Only the client that requested the preview can confirm it. Any other
+          client gets the unknown-token error and the token stays valid.
+
+        Returns the tool's success envelope, or the error envelope for an unknown,
+        used or expired token.
 
         Example: confirm_destructive_action(token="3f1a...")
 
         Args:
-            token: The ``token`` field from a previous destructive tool's
-                preview envelope. Tokens expire 5 minutes after issuance.
-
-        Returns:
-            The standard delete-tool envelope on success:
-            ``{"deleted": true, "<resource>_id": "..."}``. Returns the
-            standard error envelope (``{"error": "...", "stub_mode": bool}``)
-            for unknown, used, or expired tokens.
+            token: The ``token`` from a preview envelope. Expires 5 minutes after
+                issue.
         """
         annotate_audit(preview_id=preview_id(token))
         pending = get_pending_actions().claim(token)

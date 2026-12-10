@@ -325,33 +325,19 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Provision an isolated IoT network end-to-end: VLAN + SSID + drop rule.
 
-        Side effects:
-        - Step 1: creates a VLAN-tagged network at the given ``subnet`` (or
-          ``10.0.<vlan_id>.0/24`` by default).
-        - Step 2: creates a WPA2 WiFi SSID bound to the new network. Access
-          points start broadcasting within seconds.
-        - Step 3 (when ``isolate=True``): creates a LAN_IN drop rule blocking
-          the IoT subnet from reaching ``main_lan_subnet``. On a site running
-          the Zone-Based Firewall it creates a BLOCK zone policy with the same
-          subnets instead, through the Integration API (``firewall_policy`` in
-          the response).
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - Rollback: if any sub-step fails, all prior sub-steps are reverted
-          (firewall_rule or firewall_policy → wlan → network) and the response
-          includes ``rolled_back`` and ``partial`` keys.
-
-        The ``passphrase`` is **redacted** to ``"[REDACTED]"`` everywhere this
-        tool emits it: the ``dry_run`` preview, the created WLAN record, and
-        the ``partial`` record on a rollback. There is no opt-in flag.
-
-        Checked before anything is written, ``dry_run`` included: the IoT
-        subnet and its DHCP range must be valid IPv4 (a ``vlan_id`` above 255
-        does not fit the default template), and with ``isolate=True``
-        ``main_lan_subnet`` must overlap a network that exists on the site.
-        Otherwise the call is refused, and for ``main_lan_subnet`` the error
-        lists the site's subnets; the default ``192.168.1.0/24`` is not right
-        for every site.
+        Mutates controller state (``dry_run=True`` previews):
+        - Creates a VLAN network at ``subnet`` (default ``10.0.<vlan_id>.0/24``),
+          then a WPA2 SSID on it (APs broadcast within seconds), then with
+          ``isolate=True`` a LAN_IN drop rule from the IoT subnet to
+          ``main_lan_subnet``, or a BLOCK zone policy on a Zone-Based Firewall
+          site (``firewall_policy`` in the response).
+        - Rollback: if a step fails, earlier steps are reverted in reverse order;
+          the response carries ``rolled_back`` and ``partial``.
+        - Refused before any write, ``dry_run`` included: an invalid IPv4 subnet
+          or DHCP range (a ``vlan_id`` above 255 does not fit the default), or
+          with ``isolate=True`` a ``main_lan_subnet`` that overlaps no network on
+          the site (the error lists the site's subnets).
+        - ``passphrase`` is shown as ``"[REDACTED]"`` in every response.
 
         Example: create_iot_network(name="iot", vlan_id=50, passphrase="hunter2hunter2", main_lan_subnet="192.168.1.0/24")
 
@@ -359,17 +345,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             name: Used for both the network name and the SSID (e.g. ``"iot"``).
             vlan_id: 802.1Q VLAN ID, 2-4094. Also drives the default subnet.
             passphrase: WPA2 PSK for the IoT SSID (8-63 chars).
-            main_lan_subnet: CIDR of the main/trusted LAN. The isolation rule
-                blocks IoT → this subnet. Defaults to ``"192.168.1.0/24"``.
+            main_lan_subnet: CIDR of the trusted LAN the isolation rule blocks.
                 Must overlap an existing network's subnet when ``isolate``.
-            subnet: Override the IoT subnet. Empty uses
-                ``IOT_SUBNET_TEMPLATE`` (default ``10.0.{vlan_id}.0/24``).
-            isolate: ``True`` (default) creates the LAN_IN drop rule. ``False``
-                lets IoT devices reach the main LAN (rare).
+            subnet: Override the IoT subnet. Empty uses ``IOT_SUBNET_TEMPLATE``.
+            isolate: ``True`` (default) adds the drop rule. ``False`` lets IoT
+                devices reach the main LAN.
             hide_ssid: ``True`` suppresses SSID broadcast.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if not 2 <= vlan_id <= 4094:
             return err(f"vlan_id {vlan_id} out of range (2-4094)")
@@ -603,56 +586,34 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Stand up a homelab service: DHCP lease + firewall allow + (optional) port forwards.
 
-        Side effects:
-        - Step 1: creates a static DHCP reservation pinning ``mac`` to
-          ``ip`` on the named network.
-        - Step 2 (when ``ports`` is non-empty): creates a LAN_LOCAL accept
-          firewall rule for ``ip`` on the requested TCP ports. On a site
-          running the Zone-Based Firewall it creates an ALLOW zone policy from
-          the ``Internal`` zone to ``ip`` on those ports instead, through the
-          Integration API (``firewall_policy`` in the response).
-        - Step 3 (when ``wan_expose=True`` and ``ports`` is non-empty):
-          creates one port-forward rule per port, exposing the service to
-          the WAN.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - Rollback: if any sub-step fails, all prior sub-steps are reverted
-          in reverse order (port_forwards → firewall_rule or
-          firewall_policy → lease) and the
-          response includes ``rolled_back`` and ``partial`` keys. A
-          reservation this call created is cleared; one that already existed
-          for ``mac`` gets its previous values back instead.
-        - ``ip`` must be an IPv4 address and every port 1-65535; anything else
-          is refused before the first write, ``dry_run`` included.
-        - ``network_id`` may be the network's ``_id`` or its ``legacy_id``
-          from ``list_networks`` (UniFi Network 11 gives a network a UUID
-          ``_id`` and keeps its old ObjectId as ``legacy_id``, which older
-          reservations still store). It is resolved before the first write,
-          ``dry_run`` included: a reference naming no network, or more than
-          one, is refused. The lease is written with the network's ``_id``,
-          unless the MAC's existing record already points at that network
-          in either form, in which case ``network_id`` is not sent and the
-          binding is left as it is. What a Network 11 controller stores for
-          a lease written with the UUID ``_id`` has not been verified live.
+        Mutates controller state (``dry_run=True`` previews):
+        - Creates a static DHCP reservation of ``mac`` to ``ip``; with ``ports``,
+          a LAN_LOCAL accept rule for ``ip`` on those TCP ports (on a Zone-Based
+          Firewall site an ALLOW policy from ``Internal``, as ``firewall_policy``);
+          with ``wan_expose=True`` also one WAN port forward per port.
+        - Rollback: if a step fails, earlier steps are reverted in reverse order
+          (``rolled_back``, ``partial``); a reservation that already existed for
+          ``mac`` gets its previous values back.
+        - Refused before any write, ``dry_run`` included: a non-IPv4 ``ip``, a
+          port outside 1-65535, or a ``network_id`` matching no network or more
+          than one.
+        - ``network_id`` may be the ``_id`` or the Network 11 ``legacy_id``; the
+          lease is written with the ``_id`` unless the MAC's record already points
+          at that network. What Network 11 stores for a UUID write has not been
+          verified live.
 
         Example: provision_homelab_service(name="plex", mac="aa:bb:cc:00:00:01", ip="10.50.0.10", network_id="65f...", ports=[32400], wan_expose=False)
 
         Args:
-            name: Display name (used for both the lease and the firewall
-                rule, e.g. ``"plex"``).
+            name: Display name for the lease and the firewall rule (``"plex"``).
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
-            ip: IPv4 address to reserve (must fall inside the network's
-                subnet).
-            network_id: ``_id`` or ``legacy_id`` of the network/VLAN this
-                service lives on.
-            ports: TCP ports the service listens on (e.g. ``[80, 443]``).
-                Empty creates only the lease.
-            wan_expose: ``True`` also creates port-forward rules so the
-                service is reachable from the WAN. Default ``False``
-                (LAN-only).
+            ip: IPv4 address to reserve, inside the network's subnet.
+            network_id: ``_id`` or ``legacy_id`` of the service's network.
+            ports: TCP ports the service listens on. Empty creates only the lease.
+            wan_expose: ``True`` also forwards each port from the WAN. Default
+                ``False`` (LAN only).
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         ports = ports or []
         try:
@@ -865,27 +826,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Block a client and log the quarantine action with a reason.
 
-        Side effects:
-        - Step 1: adds the MAC to the controller's user-block list (same as
-          ``block_client``). The client is immediately disconnected and
-          prevented from re-associating until ``unblock_client`` is called.
-        - Step 2: appends a WARNING-level structured log entry capturing
-          ``mac`` and ``reason`` for later forensics.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - Rollback: if any sub-step fails, all prior sub-steps are reverted
-          (the log entry is best-effort and not unwound; only step 1
-          mutates the controller).
+        Mutates controller state (``dry_run=True`` previews):
+        - Adds the MAC to the block list, as ``block_client`` does: the client is
+          disconnected and cannot rejoin until ``unblock_client``.
+        - Writes a WARNING log entry with ``mac`` and ``reason``.
+        - Rollback: if a step fails, earlier steps are reverted; the log entry is
+          best effort and not unwound.
 
         Example: quarantine_client(mac="aa:bb:cc:00:00:01", reason="suspected malware c2")
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
-            reason: Free-form justification (kept in logs only,
-                e.g. ``"suspected malware c2"``).
+            reason: Free-form justification, kept in logs only.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if dry_run:
             return format_json(
@@ -930,33 +884,19 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Provision an isolated guest network end-to-end: VLAN + guest SSID + drop rule.
 
-        Side effects:
-        - Step 1: creates a VLAN-tagged network with ``purpose="guest"`` at
-          the given ``subnet`` (or ``10.0.<vlan_id>.0/24`` by default).
-        - Step 2: creates a guest WPA2 WiFi SSID (client isolation enabled)
-          bound to the new network. Access points start broadcasting within
-          seconds.
-        - Step 3: creates a LAN_IN drop rule blocking the guest subnet from
-          reaching ``main_lan_subnet``. On a site running the Zone-Based
-          Firewall it creates a BLOCK zone policy with the same subnets
-          instead, through the Integration API (``firewall_policy`` in the
-          response).
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - Rollback: if any sub-step fails, all prior sub-steps are reverted
-          (firewall_rule or firewall_policy → wlan → network) and the response
-          includes ``rolled_back`` and ``partial`` keys.
-
-        The ``passphrase`` is **redacted** to ``"[REDACTED]"`` everywhere this
-        tool emits it: the ``dry_run`` preview, the created WLAN record, and
-        the ``partial`` record on a rollback. There is no opt-in flag.
-
-        Checked before anything is written, ``dry_run`` included: the guest
-        subnet and its DHCP range must be valid IPv4 (a ``vlan_id`` above 255
-        does not fit the default template), and ``main_lan_subnet`` must
-        overlap a network that exists on the site. Otherwise the call is
-        refused, and for ``main_lan_subnet`` the error lists the site's
-        subnets; the default ``192.168.1.0/24`` is not right for every site.
+        Mutates controller state (``dry_run=True`` previews):
+        - Creates a ``purpose="guest"`` VLAN network at ``subnet`` (default
+          ``10.0.<vlan_id>.0/24``), then a WPA2 guest SSID with client isolation
+          (APs broadcast within seconds), then a LAN_IN drop rule from the guest
+          subnet to ``main_lan_subnet``, or a BLOCK zone policy on a Zone-Based
+          Firewall site (``firewall_policy`` in the response).
+        - Rollback: if a step fails, earlier steps are reverted in reverse order;
+          the response carries ``rolled_back`` and ``partial``.
+        - Refused before any write, ``dry_run`` included: an invalid IPv4 subnet
+          or DHCP range (a ``vlan_id`` above 255 does not fit the default), or a
+          ``main_lan_subnet`` that overlaps no network on the site (the error
+          lists the site's subnets).
+        - ``passphrase`` is shown as ``"[REDACTED]"`` in every response.
 
         Example: create_guest_network(name="guest", ssid="guest-wifi", passphrase="hunter2hunter2", vlan_id=60, main_lan_subnet="192.168.1.0/24")
 
@@ -965,17 +905,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             ssid: SSID to broadcast (e.g. ``"guest-wifi"``).
             passphrase: WPA2 PSK (8-63 chars).
             vlan_id: 802.1Q VLAN ID, 2-4094.
-            main_lan_subnet: CIDR of the main LAN. The drop rule blocks
-                guest → this subnet. Must overlap an existing network's
-                subnet.
-            subnet: Override the guest subnet. Empty uses
-                ``IOT_SUBNET_TEMPLATE`` (default ``10.0.{vlan_id}.0/24``).
-            schedule: Optional schedule descriptor (controller field
-                ``schedule``). Empty = always on.
-            hide_ssid: ``True`` suppresses SSID broadcast (rare for guest).
+            main_lan_subnet: CIDR of the main LAN the drop rule blocks. Must
+                overlap an existing network's subnet.
+            subnet: Override the guest subnet. Empty uses ``IOT_SUBNET_TEMPLATE``.
+            schedule: Optional controller ``schedule`` value. Empty = always on.
+            hide_ssid: ``True`` suppresses SSID broadcast.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if not 2 <= vlan_id <= 4094:
             return err(f"vlan_id {vlan_id} out of range (2-4094)")
@@ -1197,45 +1133,21 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Cross-references port forwards with BOTH firewall models a controller
-        can run, so a site on the Zone-Based Firewall is not reported as
-        clean just because its legacy rulesets are empty (issue #112):
-        - Active port forwards (DNAT into the LAN).
-        - Legacy ``WAN_*`` ``accept`` rules, excluding the boilerplate
-          established/related rule (a rule that also matches new
-          connections is kept).
-        - Zone-Based Firewall ``ALLOW`` policies whose source zone is the WAN
-          (``External``) zone, excluding return-traffic allowances
-          (``connection_state_type == "RESPOND_ONLY"``); the number excluded
-          is reported. ``predefined`` policies are NOT excluded: the zone
-          matrix implements "External to Internal: Allow" as a predefined
-          "Allow All Traffic" policy, which is exactly the exposure this
-          audit exists to surface, so each record carries ``predefined`` and
-          the caller can tell matrix defaults from hand-written policies.
-
-        A controller mirrors each port forward into its own predefined WAN
-        policy, so the same exposure can appear in both halves of this audit.
-        Those carry ``duplicates_port_forward: true`` and are counted in
-        ``port_forward_mirror_policies``; they are tagged rather than dropped,
-        and a ``port_forward`` policy whose origin matches no listed forward
-        stays untagged, because it admits traffic the port-forward half does
-        not show.
+        Covers both firewall models: active port forwards, legacy ``WAN_*``
+        ``accept`` rules (minus the plain established/related rule), and Zone-Based
+        Firewall ``ALLOW`` policies from the WAN (``External``) zone, minus
+        return-traffic (``RESPOND_ONLY``) ones, which are counted. ``predefined``
+        policies are kept and flagged, since the zone matrix's "Allow All Traffic"
+        default is real exposure. A policy the controller mirrors from a port
+        forward carries ``duplicates_port_forward: true``.
 
         Returns ``{"port_forwards", "wan_accept_rules", "wan_accept_policies",
-        "firewall_model", "wan_zone_resolved",
-        "return_traffic_policies_excluded", "port_forward_mirror_policies",
-        "summary"}``. Each entry in ``wan_accept_policies`` carries
-        ``source_zone``, ``destination_zone`` and ``duplicates_port_forward``
-        alongside the controller's own fields. ``firewall_model``
-        is ``legacy``, ``zone-based``, ``mixed`` or ``none`` from what the
-        controller actually returned. If the zone-based read fails the audit
-        still answers from the legacy side and carries the failure in
-        ``firewall_policies_error`` rather than reporting a clean WAN. If
-        policies exist but no zone could be identified as WAN,
-        ``wan_zone_resolved`` is false and none are classified.
-
-        Useful as a "did I leave something open?" sanity check before
-        publishing a service or shipping a config.
+        "firewall_model", "wan_zone_resolved", "return_traffic_policies_excluded",
+        "port_forward_mirror_policies", "summary"}``; each policy carries
+        ``source_zone`` and ``destination_zone``. ``firewall_model`` is ``legacy``,
+        ``zone-based``, ``mixed`` or ``none``. A failed zone read is reported in
+        ``firewall_policies_error``, never as a clean WAN; ``wan_zone_resolved:
+        false`` means no policy could be classified.
 
         Example: audit_open_ports(controller="default")
 

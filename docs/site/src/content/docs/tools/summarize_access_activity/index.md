@@ -12,15 +12,9 @@ Aggregate badge events by door, user, and outcome.
 
 Side effects: None (read-only).
 
-Pulls events over the last ``hours_back`` hours and rolls them up
-into counts so the LLM can answer "who used which door how often"
-without re-aggregating client-side. At most 500 events are
-aggregated, the newest ones. Returns ``total``, ``granted``,
-``denied``, ``other`` (events whose ``result`` is neither, so
-``granted + denied + other == total``), plus ``by_door`` and
-``by_user`` maps. When the window held more than 500 events,
-``truncated`` is ``true`` and every count covers only the newest 500;
-narrow ``hours_back`` for exact counts.
+Returns ``total``, ``granted``, ``denied``, ``other``, ``by_door`` and
+``by_user`` over the newest 500 events at most; ``truncated: true`` means
+the window held more, so narrow ``hours_back`` for exact counts.
 
 ## Example
 

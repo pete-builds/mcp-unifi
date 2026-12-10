@@ -13,13 +13,9 @@ Create a legacy-ruleset firewall rule on the controller.
 On Zone-Based Firewall sites (every site on UniFi Network 11) this tool
 refuses; use create_firewall_policy.
 
-Side effects:
-- Adds a new rule into the named ``ruleset`` at the given
-  ``rule_index``. Rules with lower indexes evaluate first.
-- Takes effect immediately on the next packet hitting the affected
-  datapath.
-- Mutates controller state. Use dry_run=True to preview the change
-  without applying.
+Mutates controller state (``dry_run=True`` previews): adds a rule to
+``ruleset`` at ``rule_index`` (lower runs first), effective on the next
+packet.
 
 ## Example
 
@@ -31,24 +27,24 @@ create_firewall_rule(name="Allow IoT to Plex", ruleset="LAN_IN", action="accept"
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `name` | `string` | yes | — | Display name for the rule (e.g. ``"Block iot to LAN"``). |
-| `ruleset` | `string` | yes | — | Where the rule is enforced. Common values: ``"LAN_IN"``, ``"LAN_OUT"``, ``"LAN_LOCAL"``, ``"WAN_IN"``, ``"WAN_OUT"``, ``"WAN_LOCAL"``, ``"GUEST_IN"``, ``"GUEST_OUT"``, ``"GUEST_LOCAL"``. |
+| `name` | `string` | yes | — | Display name for the rule. |
+| `ruleset` | `string` | yes | — | ``"LAN_IN"``, ``"LAN_OUT"``, ``"LAN_LOCAL"``, ``"WAN_IN"``, ``"WAN_OUT"``, ``"WAN_LOCAL"``, ``"GUEST_IN"``, ``"GUEST_OUT"`` or ``"GUEST_LOCAL"``. |
 | `action` | `string` | yes | — | ``"accept"``, ``"drop"``, or ``"reject"``. |
-| `rule_index` | `integer` | no | 20000 | Evaluation order. Lower = evaluated first. On a Zone-Based Firewall console (every site from Network 11.0.97; also 9.x and 10.x once migrated), user-defined LAN_IN rules live at ``20000`` and above; lower bands are reserved by the controller and will fail with ``api.err.FirewallRuleIndexOutOfRange``. ``20000`` is the safe default. (Older controllers used 2000-3999.) |
-| `protocol` | `string` | no | "all" | ``"all"``, ``"tcp"``, ``"udp"``, ``"icmp"``, etc. Port matches require ``"tcp"`` or ``"udp"``. |
-| `src_address` | `string` | no | "" | Source CIDR (e.g. ``"10.50.0.0/24"``). Empty = any. |
+| `rule_index` | `integer` | no | 20000 | Evaluation order, lower first. User rules start at ``20000`` on current controllers (older ones used 2000-3999); a lower value fails with ``api.err.FirewallRuleIndexOutOfRange``. |
+| `protocol` | `string` | no | "all" | ``"all"``, ``"tcp"``, ``"udp"``, ``"icmp"``, etc. Port matches need ``"tcp"`` or ``"udp"``. |
+| `src_address` | `string` | no | "" | Source CIDR. Empty = any. |
 | `dst_address` | `string` | no | "" | Destination CIDR. Empty = any. |
-| `src_networkconf_id` | `string` | no | "" | Source network ``_id``. Use this OR ``src_address``. |
-| `dst_networkconf_id` | `string` | no | "" | Destination network ``_id``. Use this OR ``dst_address``. |
-| `src_networkconf_type` | `string` | no | "NETv4" | Discriminator that pairs with ``src_networkconf_id``. The Zone-Based Firewall requires this whenever a rule references a network conf by ``_id`` and returns ``api.err.FirewallRuleNetworkConfTypeRequired`` otherwise. Defaults to ``"NETv4"`` (IPv4 network). Only emitted to the controller when ``src_networkconf_id`` is set. |
-| `dst_networkconf_type` | `string` | no | "NETv4" | Discriminator that pairs with ``dst_networkconf_id``. Same semantics as ``src_networkconf_type``. Defaults to ``"NETv4"``. |
-| `src_port` | `string` | no | "" | Source port match. Single port (``"443"``), CSV (``"80,443"``), or range (``"3000-3100"``). Empty = any. Requires ``protocol`` set to ``"tcp"`` or ``"udp"``. |
-| `dst_port` | `string` | no | "" | Destination port match. Same syntax as ``src_port``. The headline use case: ``dst_port="32400"`` with ``protocol="tcp"`` to allow IoT→Plex without opening the rest of MGMT. |
-| `src_firewallgroup_ids` | `array | null` | no | null | Firewall group ``_id`` values (from ``list_firewall_groups``) to match as the source, so a group-based rule is one call instead of create followed by ``update_firewall_rule``. Empty = none. |
-| `dst_firewallgroup_ids` | `array | null` | no | null | Firewall group ``_id`` values to match as the destination. Empty = none. |
-| `logging` | `boolean` | no | false | ``True`` logs every match to the controller's firewall log. Only sent to the controller when true. |
-| `enabled` | `boolean` | no | true | ``False`` creates the rule disabled for staging. |
+| `src_networkconf_id` | `string` | no | "" | Source network ``_id``, instead of ``src_address``. |
+| `dst_networkconf_id` | `string` | no | "" | Destination network ``_id``, instead of ``dst_address``. |
+| `src_networkconf_type` | `string` | no | "NETv4" | Type sent with ``src_networkconf_id``. Defaults to ``"NETv4"``. |
+| `dst_networkconf_type` | `string` | no | "NETv4" | Type sent with ``dst_networkconf_id``. Defaults to ``"NETv4"``. |
+| `src_port` | `string` | no | "" | ``"443"``, ``"80,443"`` or ``"3000-3100"``. Empty = any. |
+| `dst_port` | `string` | no | "" | Destination port match, as ``src_port``. |
+| `src_firewallgroup_ids` | `array | null` | no | null | Firewall group ``_id`` values to match as the source. |
+| `dst_firewallgroup_ids` | `array | null` | no | null | Firewall group ``_id`` values to match as the destination. |
+| `logging` | `boolean` | no | false | ``True`` logs every match. |
+| `enabled` | `boolean` | no | true | ``False`` creates the rule disabled. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
-| `dry_run` | `boolean` | no | false | Preview the change without applying it. Returns the predicted change set. |
+| `dry_run` | `boolean` | no | false | Preview the change without applying it. |
 
 <!-- Generated by scripts/generate_tool_manifest.py. Do not edit by hand. -->

@@ -12,14 +12,9 @@ List the Zone-Based Firewall zones on the controller (v2 API).
 
 Side effects: None (read-only).
 
-Zones are what ``list_firewall_policies`` records point at through
-``source.zone_id`` and ``destination.zone_id``, so this is the lookup
-that turns a policy into "WAN to LAN". A console older than
-11.0.97 still on legacy rulesets returns ``[]``.
-
-Returns one record per zone with ``_id``, ``name``, ``zone_key``
-(``"wan"``, ``"lan"``, ...), ``default_zone``, ``attr_no_edit`` and
-the ``network_ids`` the zone spans.
+Resolves a policy's ``zone_id`` to a zone. Returns per zone ``_id``,
+``name``, ``zone_key`` (``"wan"``, ``"lan"`` ...), ``default_zone``,
+``attr_no_edit`` and ``network_ids``. ``[]`` on legacy rulesets.
 
 ## Example
 

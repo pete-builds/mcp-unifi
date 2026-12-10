@@ -56,8 +56,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per forward with ``_id``, ``name``, ``enabled``,
-        ``proto``, ``src``, ``fwd``, ``fwd_port``, and ``dst_port``.
+        Returns per forward ``_id``, ``name``, ``enabled``, ``proto``, ``src``,
+        ``fwd``, ``fwd_port`` and ``dst_port``.
 
         Example: list_port_forwards(controller="default")
 
@@ -87,29 +87,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Create a port-forward (DNAT) rule on the WAN.
 
-        Side effects:
-        - Adds a NAT rule that exposes the internal host ``fwd:fwd_port`` to
-          the WAN on ``dst_port``. The service is reachable from the public
-          internet (subject to ``src`` restriction).
-        - Takes effect immediately on the next inbound packet.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): exposes the internal
+        ``fwd:fwd_port`` to the public internet on ``dst_port`` (limited by
+        ``src``), from the next inbound packet.
 
         Example: create_port_forward(name="plex", fwd="10.50.0.10", fwd_port="32400", dst_port="32400", proto="tcp")
 
         Args:
             name: Display name for the rule.
-            fwd: Internal IP to forward to (e.g. ``"10.50.0.10"``).
-            fwd_port: Internal port (string; UniFi accepts ranges like
-                ``"8000-8010"``). Each port must be 1-65535.
-            dst_port: External / WAN port to listen on, same format.
+            fwd: Internal IP to forward to.
+            fwd_port: Internal port or range (``"8000-8010"``), each 1-65535.
+            dst_port: WAN port or range to listen on.
             proto: ``"tcp"``, ``"udp"``, or ``"tcp_udp"``.
-            src: Source restriction. ``"any"`` (default) or a CIDR.
+            src: Source restriction: ``"any"`` (default) or a CIDR.
             enabled: ``True`` enables the rule immediately.
             log: ``True`` logs forwarded packets.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         try:
             ipaddress.ip_address(fwd.strip())
@@ -155,34 +149,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Patch fields on an existing port-forward rule.
 
-        Side effects:
-        - Modifies the named forward in place. Only fields supplied in
-          ``updates`` change.
-        - Takes effect immediately on the next inbound packet.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): only the keys in
+        ``updates`` change, from the next inbound packet.
 
-        Verified write: after applying, the rule is re-read from the
-        controller and the response carries a ``verification`` block listing
-        ``persisted_fields``, ``unchanged_fields`` (already correct before
-        the write), ``dropped_fields`` (silently discarded by the
-        controller), ``coerced_fields`` (stored with a different value or
-        type), and ``unverifiable_fields``. ``fwd_ip`` is a known drop site
-        on some firmware. A response with ``verified: false`` and
-        ``mutation_applied: true`` means the controller accepted the write
-        but did not store it exactly — that is **not a rollback**, and the
-        rule may be in a mixed state. Re-check before assuming a port is
-        closed.
+        Verified write: the rule is re-read and the response carries a
+        ``verification`` block (``persisted_fields``, ``unchanged_fields``,
+        ``dropped_fields``, ``coerced_fields``, ``unverifiable_fields``).
+        ``verified: false`` with ``mutation_applied: true`` means the controller
+        accepted but did not store the change exactly: not a rollback, and the
+        rule may be half changed. Re-check before assuming a port is closed.
 
         Example: update_port_forward(forward_id="65f...", updates={"enabled": False})
 
         Args:
             forward_id: The ``_id`` from ``list_port_forwards``.
-            updates: Partial record. Common keys: ``enabled``, ``fwd_port``,
-                ``dst_port``, ``proto``, ``src``, ``fwd``, ``name``.
+            updates: Partial record: ``enabled``, ``fwd_port``, ``dst_port``,
+                ``proto``, ``src``, ``fwd``, ``name``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -231,31 +215,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a port-forward (DNAT) rule, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the NAT rule. The internal service stops
-          being reachable from the WAN immediately.
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
-          no token — purely informational, no commit step possible.
+        When run: the service stops being reachable from the WAN at once.
 
         Example: delete_port_forward(forward_id="65f...")
 
         Args:
             forward_id: The ``_id`` from ``list_port_forwards``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         try:
             backend = resolve_backend(registry, controller)

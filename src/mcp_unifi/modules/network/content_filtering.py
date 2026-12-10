@@ -65,11 +65,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per profile with ``_id``, ``name``, ``enabled``,
-        ``categories`` (blocked DNS-category enum list), ``allow_list`` /
-        ``block_list`` (per-domain overrides), ``client_macs`` and
-        ``network_ids`` (the scope the profile applies to), ``safe_search``,
-        and ``schedule``. Empty on a gateway with no filtering profiles.
+        Returns per profile ``_id``, ``name``, ``enabled``, ``categories``,
+        ``allow_list``, ``block_list``, ``client_macs`` and ``network_ids`` (its
+        scope), ``safe_search`` and ``schedule``.
 
         Example: list_content_filters(controller="default")
 
@@ -88,13 +86,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_content_filter_details(filter_id: str, controller: str = "default") -> str:
         """Show one content-filtering profile's full record by ``_id``.
 
-        Side effects: None (read-only). Call this before
-        ``update_content_filter`` to see the profile's current categories,
-        allow/block lists, and scope (the values you are about to
-        read-modify-write).
-
-        Returns the profile record, or an error envelope if no profile
-        matches.
+        Side effects: None (read-only). Read it before ``update_content_filter``.
 
         Example: get_content_filter_details(filter_id="65f...")
 
@@ -122,33 +114,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Patch fields on an existing content-filtering profile (read-modify-write).
 
-        Side effects:
-        - Modifies the named profile in place. The v2 PUT replaces the whole
-          object, so this reads the current profile first and merges
-          ``updates`` onto it before writing: only the keys you supply change,
-          everything else (scope, schedule, the other lists) is preserved.
-        - Takes effect immediately on DNS resolution for the in-scope clients
-          and networks: enabling a category starts blocking it; adding a
-          ``block_list`` domain starts NXDOMAIN-ing it.
+        Mutates controller state (``dry_run=True`` previews):
+        - Only the keys in ``updates`` change; the rest is read and kept.
         - List fields (``categories``, ``allow_list``, ``block_list``,
-          ``client_macs``, ``network_ids``, ``safe_search``) are **replaced
-          wholesale**, not appended, so pass the full desired list. Read the
-          current value with ``get_content_filter_details`` first.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+          ``client_macs``, ``network_ids``, ``safe_search``) are REPLACED, not
+          appended: pass the full list. Read it first with
+          ``get_content_filter_details``.
+        - DNS filtering for in-scope clients changes immediately.
 
         Example: update_content_filter(filter_id="65f...", updates={"enabled": False})
 
         Args:
             filter_id: The ``_id`` from ``list_content_filters``.
-            updates: Partial profile record to merge. Common keys: ``name``,
-                ``enabled``, ``categories`` (full blocked-category list),
-                ``allow_list`` / ``block_list`` (full per-domain lists),
-                ``client_macs`` / ``network_ids`` (full scope lists),
-                ``safe_search``, ``schedule``.
+            updates: Partial profile record to merge: ``name``, ``enabled``,
+                ``categories``, ``allow_list``, ``block_list``, ``client_macs``,
+                ``network_ids``, ``safe_search``, ``schedule``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if not updates:
             return err("update_content_filter requires a non-empty updates object")
@@ -191,32 +173,21 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a content-filtering profile, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the profile. The clients and networks in its
-          scope stop being filtered by it and fall back to whatever other
-          profile (or none) applies.
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
-          no token: purely informational, no commit step possible.
+        When run: removes the profile; clients and networks in its scope fall
+        back to whatever other profile applies, or none.
 
         Example: delete_content_filter(filter_id="65f...")
 
         Args:
             filter_id: The ``_id`` from ``list_content_filters``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         if dry_run:
             return format_json(

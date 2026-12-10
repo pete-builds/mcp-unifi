@@ -800,34 +800,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Captures networks/VLANs, firewall groups, WLANs, legacy firewall
-        rules, port profiles, static DHCP reservations, port forwards, and
-        the Zone-Based Firewall into one versioned JSON envelope.
-        ``firewall_policies`` holds every policy an operator created
-        (controller-managed ones, including port-forward mirrors, are left
-        out), with zones and networks named rather than referenced by id and
-        runtime counters such as ``hits`` dropped; ``firewall_zones`` holds
-        the zones those policies use, by name, with the networks in each
-        (and a count of members it could not name). A zone-wide policy is
-        backed up but ``restore_config`` will not restore it. A site on
-        legacy rulesets gets two empty sections. It does NOT capture
-        static routes, traffic rules and routes, content filters, dynamic
-        DNS, AP groups, or site settings; the envelope's ``not_included``
-        field lists each, so a backup is never mistaken for a whole-site
-        snapshot. Transient state (clients, devices, observability) is
-        excluded by design.
+        Covers networks, firewall groups, WLANs, legacy firewall rules, port
+        profiles, static DHCP leases, port forwards, and operator-created
+        Zone-Based Firewall policies with their zones, by name. Not covered,
+        and listed in ``not_included``: static routes, traffic rules and
+        routes, content filters, dynamic DNS, AP groups, site settings.
+        Secrets (WLAN passphrases, VPN keys, RADIUS secrets) become
+        ``<redacted-on-backup>`` and ``secrets_stripped`` is set;
+        ``restore_config`` writes such records disabled.
 
-        Secret handling: every sensitive field on a WLAN or network record
-        is replaced with the sentinel ``<redacted-on-backup>`` — WLAN
-        ``x_passphrase`` and the network VPN keys
-        (``x_ipsec_pre_shared_key``, ``x_private_key``, ``x_preshared_key``,
-        RADIUS ``x_secret``). The envelope flag ``secrets_stripped: true``
-        warns ``restore_config`` to force any restored WLAN or network still
-        carrying the sentinel to ``enabled=False``.
-
-        Returns the JSON envelope ``{"schema": "1", "controller": str,
-        "ts": iso8601, "secrets_stripped": bool, "not_included": {...},
-        "resources": {...}}``.
+        Returns ``{"schema": "1", "controller", "ts", "secrets_stripped",
+        "not_included", "resources"}``.
 
         Example: backup_config(controller="default")
 
@@ -892,104 +875,52 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Restore controller state from a ``backup_config`` envelope.
 
-        With ``dry_run=False``, by default (``MCP_UNIFI_APPROVAL=token``) it
-        returns a preview with a one-time ``token``, and nothing is written
-        until ``confirm_destructive_action(token)`` runs it. With
-        ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person the
-        plan, asks them through the MCP client, and applies it in this same
-        call once they approve; any other answer returns an error and writes
-        nothing.
+        ``dry_run`` defaults to True: returns the plan (``would_apply``) and
+        writes nothing. With ``dry_run=False``, by default
+        (``MCP_UNIFI_APPROVAL=token``) it returns a preview with a one-time
+        ``token`` and writes nothing until
+        ``confirm_destructive_action(token)``; with
+        ``MCP_UNIFI_APPROVAL=elicit`` the server asks the person and applies
+        in this call only once they approve.
 
-        Side effects:
-        - Diffs the envelope against current controller state and applies
-          an ordered create/delete plan. Deletes run first (firewall_rules,
-          port_forwards, wlans, dhcp_leases, port_profiles, networks);
-          creates run second in the reverse order, with firewall groups
-          after networks, and zone policies last. Only zone policies are
-          ever updated in place; for everything else drifted fields show up
-          as a delete + create pair (or stay put when names match). Extra
-          firewall groups are never deleted.
-        - References: a recreated network or group gets a new id, and every
-          restored record pointing at one (WLAN, lease, port profile,
-          firewall rule) is remapped to it. A lease pointing at its network
-          by ``legacy_id`` (UniFi Network 11) is remapped the same way, to
-          the network's ``_id``; a recreated network or WLAN gets new
-          ``legacy_id`` and ``external_id`` values from the controller,
-          which restore never sends. What a Network 11 controller stores for
-          a lease written with the network's UUID ``_id`` (kept, converted to
-          the legacy id, or refused) has not been verified live. That
-          includes a restore onto the same controller of a lease the backup
-          holds by legacy id: it is written back with the UUID, not the
-          legacy id it had. A record whose reference cannot
-          be resolved, and any name both sides hold with a duplicate on
-          either, appears as a ``blocked`` action and is not written.
-        - Zone-Based Firewall policies: matched by name plus source and
-          destination zone (names repeat across zone pairs). A missing
-          policy is created and a changed one updated, through the
-          Integration API, with zones and networks mapped by name to this
-          site's ids. An update puts every field back to the backup's
-          value, clearing a description, connection-state filter or IPsec
-          filter the backup's policy does not have. A controller-managed
-          policy is never created, changed or deleted, zones are never
-          written, and a policy on the site but not in the backup is
-          reported, never deleted. A policy pointing at a zone or network
-          this site lacks, one the Integration API body cannot express
-          exactly (a schedule, an IPsec or group match), one whose site copy
-          runs on a schedule, and any name plus zone pair the backup holds
-          more than once is a ``blocked`` action and is not written. So is
-          a policy naming a network that is not in that zone here.
-        - Zone-wide policies are backed up but never restored: a side that
-          matches every network in a zone (no network or address list)
-          covers whatever that zone holds, and restore cannot prove a zone
-          matched by name holds the same networks here. Each is ``blocked``
-          with a pointer to ``create_firewall_policy``. A
-          backup with no ``firewall_policies`` section leaves every policy
-          as it is.
-        - Not covered: routes, traffic rules, content filters, dynamic DNS,
-          AP groups and site settings are not in a backup and are left as
-          they are; the plan lists them under ``not_restored``.
-        - Cross-controller restore: if the envelope's ``controller``
-          differs from the target, the restore proceeds and the response
-          includes a warning.
-        - Stripped secrets: every restored WLAN or network still carrying
-          a redaction sentinel in any field is forced to ``enabled=False``,
-          whatever the envelope's ``secrets_stripped`` flag says, so a
-          known-string SSID is never broadcast and a VPN tunnel is never
-          stood up on a public pre-shared key. The operator must reset each
-          secret and re-enable manually.
-        - Defaults to a dry run: a call with ``dry_run`` left at its default
-          returns the plan (``would_apply``) and writes nothing and mints no
-          token. Pass ``dry_run=False`` to apply it once approved, as above.
-        - When it runs, a zone policy the plan updates is re-read first; one
-          that changed since the preview is refused (not written, counted
-          in the summary and named in a warning).
-        - Zone policy order: restore does not reorder. The plan warns when
-          it creates or updates in a zone pair that holds other user
-          policies, and when matched policies sit in a different order than
-          in the backup, since the first match wins.
-        - Rollback: if any sub-step fails, all prior creates are reverted
-          in reverse order, updated zone policies are put back, and the
-          response includes ``partial`` and ``rolled_back`` keys. Deletes
-          that already ran are NOT undone (no copy was kept); the response
-          reports them so the operator can re-run with ``dry_run`` to
-          inspect the residual gap.
+        Side effects (read the plan before applying):
+        - DELETES site records the backup lacks (firewall rules, port
+          forwards, WLANs, DHCP leases, port profiles, networks) for each
+          type the envelope holds, then creates what the site lacks. A
+          record whose name matches is left as it is, drifted fields
+          included; only zone policies are updated in place. Firewall
+          groups and zone policies are never deleted.
+        - Rollback: if a step fails, creates are deleted and updated zone
+          policies put back (``partial``, ``rolled_back``). Deletes that
+          already ran are NOT undone. A write with an unknown outcome stops
+          the run with nothing rolled back (``outcome_unknown``).
+        - A restored WLAN or network still holding a redacted secret is
+          written with ``enabled=False``; reset the secret and re-enable it.
+        - Not written, shown as ``blocked`` or ``skip``: unresolved
+          references, names held twice, zone-wide or inexpressible zone
+          policies, controller-managed policies, zones, and legacy
+          ``firewall_rules`` on a Zone-Based Firewall site. Routes, traffic
+          rules, content filters, dynamic DNS, AP groups and site settings
+          are untouched (``not_restored``).
+        - A lease held by ``legacy_id`` (Network 11) is written back with
+          the network's UUID ``_id``, even onto the same controller; what
+          the controller stores for that has not been verified live.
+        - A zone policy changed since the preview is refused. Policy order
+          is never changed; the plan warns where it differs.
+        - Another controller's envelope restores with a warning.
+          ``schema != "1"`` is an error and nothing is done.
 
-        Zone-based sites: legacy ``firewall_rules`` in the backup are not
-        replayed onto a site running the Zone-Based Firewall. They appear in
-        the plan as ``skip`` actions with a warning.
-
-        Schema validation: ``schema != "1"`` returns an error envelope and
-        no action is taken.
+        Full matching and ordering rules: the docs site's
+        ``/guides/backup-restore/`` page.
 
         Example: restore_config(backup_json=snapshot, dry_run=True)
 
         Args:
             backup_json: The envelope JSON string from ``backup_config``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` (default) returns the plan and writes nothing.
-                ``False`` returns a preview with a confirm token (the
-                default), or applies the plan once the person approves in
-                elicit mode.
+            dry_run: True (default) returns the plan and writes nothing.
+                False previews with a confirm token, or applies once the
+                person approves in elicit mode.
         """
         # Parse envelope
         try:

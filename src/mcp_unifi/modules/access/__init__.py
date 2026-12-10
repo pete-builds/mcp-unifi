@@ -131,9 +131,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per door with ``id``, ``name``, ``location``,
-        ``hub_id``, ``locked``, ``online``, ``door_position_status``,
-        ``lock_status``, and ``last_activity`` (epoch ms).
+        Returns per door ``id``, ``name``, ``location``, ``hub_id``, ``locked``,
+        ``online``, ``door_position_status``, ``lock_status`` and
+        ``last_activity`` (epoch ms).
 
         Example: list_doors(controller="default")
 
@@ -154,9 +154,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns the same fields as one entry in ``list_doors`` plus the live
-        lock and position status. Useful for confirming a door is online
-        before reading recent events against it.
+        A ``list_doors`` entry plus live lock and position status.
 
         Example: get_door(door_id="abc...", controller="default")
 
@@ -181,8 +179,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Door groups bundle doors for access-policy assignment. Returns
-        ``id``, ``name``, ``door_ids``, and ``description``.
+        Returns ``id``, ``name``, ``door_ids`` and ``description``.
 
         Example: list_door_groups(controller="default")
 
@@ -207,10 +204,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Each policy ties a schedule (e.g. business hours), one or more door
-        groups, and a set of users / credential types. Returns ``id``,
-        ``name``, ``type``, ``schedule``, ``door_group_ids``, ``user_ids``,
-        ``credential_types``, ``active``.
+        Returns ``id``, ``name``, ``type``, ``schedule``, ``door_group_ids``,
+        ``user_ids``, ``credential_types`` and ``active``.
 
         Example: list_access_policies(controller="default")
 
@@ -231,9 +226,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Same shape as one entry from ``list_access_policies``. Useful when
-        auditing why a specific user can or cannot badge into a specific door
-        at a specific time.
+        Same shape as a ``list_access_policies`` entry.
 
         Example: get_access_policy(policy_id="pol...", controller="default")
 
@@ -262,10 +255,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per credential with ``id``, ``type`` (``nfc``,
-        ``pin``, or ``mobile``), ``label``, ``user_id``, ``status``,
-        ``issued_at`` (ms), and ``expires_at`` (ms or null for non-expiring
-        mobile credentials).
+        Returns per credential ``id``, ``type`` (``nfc``, ``pin``, ``mobile``),
+        ``label``, ``user_id``, ``status``, ``issued_at`` and ``expires_at`` (ms,
+        or null when it never expires).
 
         Example: list_credentials(controller="default")
 
@@ -289,9 +281,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Same shape as one entry from ``list_credentials`` plus any
-        type-specific fields (``pin_length`` for PIN, ``device_label`` for
-        mobile). An NFC credential's ``card_id`` is present but redacted.
+        A ``list_credentials`` entry plus type fields (``pin_length``,
+        ``device_label``); an NFC ``card_id`` is redacted.
 
         Example: get_credential(credential_id="cred...", controller="default")
 
@@ -320,24 +311,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Iterates ``list_credentials`` client-side and filters to those whose
-        ``expires_at`` (epoch milliseconds) falls inside the window
-        ``[now, now + days_ahead]``. Each entry includes ``days_until_expiry``
-        so the LLM can sort and summarise without re-doing the math.
-        Credentials with no ``expires_at`` (typical for mobile credentials)
-        are left out and only counted in ``no_expiry_count``. Two more lists
-        keep nothing hidden: ``already_expired`` holds credentials whose
-        ``expires_at`` is already in the past (with ``days_since_expiry``),
-        and ``unparseable_expiry`` holds credentials whose ``expires_at`` is
-        present but is not an epoch-millisecond number (a string, seconds, 0),
-        so a bad value is reported rather than skipped.
+        Each match carries ``days_until_expiry``. Credentials with no expiry are
+        only counted (``no_expiry_count``); ``already_expired`` (with
+        ``days_since_expiry``) and ``unparseable_expiry`` (not epoch ms) are
+        listed so nothing is skipped.
 
         Example: audit_expiring_credentials(days_ahead=14)
 
         Args:
             days_ahead: Look-ahead window in days. Defaults to 30.
-            credential_type: Optional ``"nfc"``, ``"pin"``, or ``"mobile"``
-                filter. Empty (default) returns every type.
+            credential_type: ``"nfc"``, ``"pin"`` or ``"mobile"``. Empty = all.
             controller: Name of the UniFi controller to target.
         """
         if days_ahead < 0:
@@ -415,14 +398,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per visitor with ``id``, ``first_name``,
-        ``last_name``, ``full_name``, ``email``, ``host_user_id``,
-        ``valid_from`` (ms), ``valid_until`` (ms), and ``status``.
-
-        ``pass_code`` is **redacted** to ``"[REDACTED]"``. It is the code that
-        opens the door, not the record's identifier — ``id`` is, and ``id``
-        still comes back, so ``get_visitor`` and every other lookup still
-        work. Read the code from the Access UI if you need to reissue it.
+        Returns per visitor ``id``, ``first_name``, ``last_name``, ``full_name``,
+        ``email``, ``host_user_id``, ``valid_from``, ``valid_until`` (ms) and
+        ``status``. ``pass_code`` (the door code) is always ``"[REDACTED]"``.
 
         Example: list_visitors(controller="default")
 
@@ -443,8 +421,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Same shape as one entry from ``list_visitors`` plus any per-pass
-        purpose / notes, with ``pass_code`` redacted for the same reason.
+        A ``list_visitors`` entry plus purpose and notes; ``pass_code`` redacted.
 
         Example: get_visitor(visitor_id="vis...", controller="default")
 
@@ -479,19 +456,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns events whose timestamp falls inside the last ``hours_back``
-        hours. ``result`` filters to ``"granted"`` or ``"denied"``; empty
-        returns both. ``door_id`` narrows to one door.
-
         Example: list_access_events(hours_back=6, result="denied", limit=20)
 
         Args:
             hours_back: Look-back window in hours (1 to 720). Defaults to 24.
-            result: Optional ``"granted"`` or ``"denied"`` filter. Empty
-                (default) returns both.
-            door_id: Optional door ``id`` filter. Empty returns events
-                across every door.
-            limit: Maximum events returned (1 to 1000). Defaults to 100.
+            result: ``"granted"`` or ``"denied"``. Empty (default) = both.
+            door_id: One door's ``id``. Empty = every door.
+            limit: Max events (1 to 1000). Defaults to 100.
             controller: Name of the UniFi controller to target.
         """
         if result and result not in EVENT_RESULTS:
@@ -517,15 +488,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Return the most recent N events across every door.
 
-        Side effects: None (read-only).
-
-        Convenience wrapper around ``list_access_events`` with a 24-hour
-        window and no filters. Useful for "what just happened" triage.
+        Side effects: None (read-only). ``list_access_events`` over 24 hours,
+        unfiltered.
 
         Example: get_recent_access_events(limit=10)
 
         Args:
-            limit: Maximum events returned (1 to 1000). Defaults to 20.
+            limit: Max events (1 to 1000). Defaults to 20.
             controller: Name of the UniFi controller to target.
         """
         if msg := _bounds_error(limit=limit):
@@ -549,15 +518,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Pulls events over the last ``hours_back`` hours and rolls them up
-        into counts so the LLM can answer "who used which door how often"
-        without re-aggregating client-side. At most 500 events are
-        aggregated, the newest ones. Returns ``total``, ``granted``,
-        ``denied``, ``other`` (events whose ``result`` is neither, so
-        ``granted + denied + other == total``), plus ``by_door`` and
-        ``by_user`` maps. When the window held more than 500 events,
-        ``truncated`` is ``true`` and every count covers only the newest 500;
-        narrow ``hours_back`` for exact counts.
+        Returns ``total``, ``granted``, ``denied``, ``other``, ``by_door`` and
+        ``by_user`` over the newest 500 events at most; ``truncated: true`` means
+        the window held more, so narrow ``hours_back`` for exact counts.
 
         Example: summarize_access_activity(hours_back=24)
 
@@ -639,19 +602,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Return only ``result == "denied"`` events within the window.
 
-        Side effects: None (read-only).
-
-        Convenience wrapper around ``list_access_events`` for security audits.
-        Each entry includes ``reason`` (e.g. ``"expired"``, ``"off-hours"``,
-        ``"unknown_pin"``) so the LLM can summarise the cause distribution.
+        Side effects: None (read-only). Each entry has a ``reason`` (e.g.
+        ``"expired"``, ``"off-hours"``, ``"unknown_pin"``).
 
         Example: list_failed_access_attempts(hours_back=12, door_id="abc...")
 
         Args:
             hours_back: Look-back window in hours (1 to 720). Defaults to 24.
-            door_id: Optional door ``id`` filter. Empty returns denials
-                across every door.
-            limit: Maximum events returned (1 to 1000). Defaults to 100.
+            door_id: One door's ``id``. Empty = every door.
+            limit: Max events (1 to 1000). Defaults to 100.
             controller: Name of the UniFi controller to target.
         """
         if msg := _bounds_error(hours_back=hours_back, limit=limit):
@@ -678,10 +637,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per device with ``id``, ``type`` (``hub`` or
-        ``reader``), ``model``, ``name``, ``mac``, ``ip``, ``online``,
-        ``firmware_version``, and (for readers) the ``door_id`` and
-        ``hub_id`` they belong to.
+        Returns per device ``id``, ``type``, ``model``, ``name``, ``mac``, ``ip``,
+        ``online``, ``firmware_version``, and for readers ``door_id`` and
+        ``hub_id``.
 
         Example: list_access_devices(controller="default")
 
@@ -702,9 +660,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Same shape as one entry from ``list_access_devices``. Useful for
-        checking firmware version, online status, or hub assignment on a
-        specific reader.
+        Same shape as a ``list_access_devices`` entry.
 
         Example: get_access_device(device_id="dev...", controller="default")
 
@@ -733,10 +689,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns ``version``, ``release_channel``, ``license`` (with
-        ``doors_used``, ``doors_max``, ``users_used``, ``users_max``),
-        ``controller_id``, ``uptime_seconds``. Useful for surfacing licence
-        ceilings before suggesting enrolling more doors / users.
+        Returns ``version``, ``release_channel``, ``license`` (``doors_used``,
+        ``doors_max``, ``users_used``, ``users_max``), ``controller_id`` and
+        ``uptime_seconds``.
 
         Example: get_access_system_info(controller="default")
 
@@ -757,9 +712,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per user with ``id``, ``first_name``, ``last_name``,
-        ``full_name``, ``email``, ``status``, ``employee_number``, and
-        ``credential_ids`` (cross-reference with ``list_credentials``).
+        Returns per user ``id``, ``first_name``, ``last_name``, ``full_name``,
+        ``email``, ``status``, ``employee_number`` and ``credential_ids``.
 
         Example: list_access_users(controller="default")
 

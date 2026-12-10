@@ -61,12 +61,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per DDNS config with ``_id``, ``service``
-        (provider), ``host_name`` (the FQDN kept updated), ``login``,
-        ``server`` (custom update-URL host, if any), ``interface`` (tracked
-        WAN), and ``enabled``. The provider password (``x_password``) is
-        write-only and comes back redacted. Empty on a gateway with no DDNS
-        configured.
+        Returns per config ``_id``, ``service``, ``host_name``, ``login``,
+        ``server``, ``interface`` and ``enabled``; ``x_password`` is redacted.
 
         Example: list_dynamic_dns(controller="default")
 
@@ -85,12 +81,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_dynamic_dns_details(ddns_id: str, controller: str = "default") -> str:
         """Show one Dynamic DNS config's full record by ``_id``.
 
-        Side effects: None (read-only). Call this before
-        ``update_dynamic_dns`` to see the current provider, hostname, and
-        tracked interface.
-
-        Returns the DDNS record (with ``x_password`` redacted), or an error
-        envelope if no config matches.
+        Side effects: None (read-only). Read it before ``update_dynamic_dns``;
+        ``x_password`` is redacted.
 
         Example: get_dynamic_dns_details(ddns_id="65f...")
 
@@ -123,32 +115,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Create a Dynamic DNS update configuration.
 
-        Side effects:
-        - Adds a DDNS config: the gateway will push the WAN IP to ``service``
-          for ``host_name`` whenever the WAN address changes. Takes effect
-          immediately (the gateway sends an update on the next IP check).
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews, password redacted):
+        the gateway pushes its WAN IP to ``service`` for ``host_name`` from the
+        next IP check on.
 
         Example: create_dynamic_dns(service="namecheap", host_name="home.example.com", login="example.com", password="<token>")
 
         Args:
-            service: Provider keyword (e.g. ``"dyndns"``, ``"namecheap"``,
-                ``"cloudflare"``, ``"noip"``, or ``"custom"``).
-            host_name: The FQDN to keep pointed at the WAN IP
-                (``"home.example.com"``).
-            login: Provider account / username. For some providers (e.g.
-                Namecheap) this is the zone/domain.
-            password: Provider password or API token. Stored write-only and
-                redacted in reads.
-            server: Custom update-URL host. Only used (and required) when
-                ``service == "custom"``; leave empty otherwise.
-            interface: WAN interface whose IP is tracked. Defaults to
-                ``"wan"`` (the primary WAN on a single-WAN gateway).
-            enabled: ``False`` creates the config disabled for staging.
+            service: Provider keyword (``"dyndns"``, ``"namecheap"``,
+                ``"cloudflare"``, ``"noip"`` or ``"custom"``).
+            host_name: The FQDN to keep pointed at the WAN IP.
+            login: Provider username (the domain, for Namecheap).
+            password: Provider password or API token; write-only.
+            server: Update-URL host; required only when ``service == "custom"``.
+            interface: WAN interface whose IP is tracked. Defaults to ``"wan"``.
+            enabled: ``False`` creates the config disabled.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set (with the password redacted).
+            dry_run: Preview the change without applying it.
         """
         if service.strip().lower() == "custom" and not server.strip():
             return err("service='custom' requires server (the custom update-URL host)")
@@ -189,25 +172,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Patch fields on an existing Dynamic DNS config.
 
-        Side effects:
-        - Modifies the named DDNS config in place. Only fields supplied in
-          ``updates`` change; everything else is preserved.
-        - Takes effect immediately: changing ``host_name`` or ``service``
-          repoints the next update; toggling ``enabled`` starts or stops
-          updates.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): only the keys in
+        ``updates`` change, effective from the next update.
 
         Example: update_dynamic_dns(ddns_id="65f...", updates={"enabled": False})
 
         Args:
             ddns_id: The ``_id`` from ``list_dynamic_dns``.
-            updates: Partial DDNS record. Common keys: ``service``,
-                ``host_name``, ``login``, ``x_password`` (new password/token),
-                ``server``, ``interface``, ``enabled``.
+            updates: Partial DDNS record: ``service``, ``host_name``, ``login``,
+                ``x_password``, ``server``, ``interface``, ``enabled``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set (``x_password`` redacted if present).
+            dry_run: Preview the change without applying it.
         """
         if not updates:
             return err("update_dynamic_dns requires a non-empty updates object")
@@ -248,32 +223,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a Dynamic DNS config, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the DDNS config. The provider stops receiving
-          updates from the gateway; the external hostname goes stale once its
-          TTL lapses.
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
-          no token: purely informational, no commit step possible.
+        When run: the provider stops getting updates; the hostname goes stale.
 
         Example: delete_dynamic_dns(ddns_id="65f...")
 
         Args:
             ddns_id: The ``_id`` from ``list_dynamic_dns``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         try:
             backend = resolve_backend(registry, controller)

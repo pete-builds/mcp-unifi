@@ -12,10 +12,9 @@ Return controller version, license tier, and capacity.
 
 Side effects: None (read-only).
 
-Returns ``version``, ``release_channel``, ``license`` (with
-``doors_used``, ``doors_max``, ``users_used``, ``users_max``),
-``controller_id``, ``uptime_seconds``. Useful for surfacing licence
-ceilings before suggesting enrolling more doors / users.
+Returns ``version``, ``release_channel``, ``license`` (``doors_used``,
+``doors_max``, ``users_used``, ``users_max``), ``controller_id`` and
+``uptime_seconds``.
 
 ## Example
 

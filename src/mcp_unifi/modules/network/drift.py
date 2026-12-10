@@ -596,59 +596,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Compare current controller state to a declared YAML spec.
 
-        Read-only — never mutates the controller. Returns a structured diff
-        showing fields that drifted, resources missing from the controller, and
-        resources present on the controller that the spec did not declare.
+        Side effects: None (read-only).
 
-        Side effects:
-        - None (read-only). Lists networks, WLANs, legacy firewall rules,
-          and Zone-Based Firewall policies and zones.
+        Spec sections, all optional, each a list matched by ``name``
+        (case-insensitive): ``networks`` (``vlan``, ``subnet``, ``purpose``),
+        ``wlans`` (``network`` by name, ``enabled``, ``security``, ``wpa_mode``,
+        ``is_guest``, ``hide_ssid``, ``wlan_band``), legacy ``firewall_rules``
+        (``action``, ``ruleset``, ``protocol``, ``src``, ``dst``, ``src_port``,
+        ``dst_port``, ``enabled``) and Zone-Based ``firewall_policies``
+        (``action``, ``enabled``, ``protocol``, ``index``, ``source_zone``,
+        ``destination_zone``). A section you include is audited both ways
+        (missing and extra); one you omit is not audited.
 
-        Spec format (YAML, all sections optional):
-
-            networks:
-              - name: "IoT"
-                vlan: 50
-                subnet: "10.50.0.0/24"
-            wlans:
-              - name: "Cameras-IoT"
-                network: "IoT"        # references a network by name
-                security: "wpapsk"
-            firewall_rules:
-              - name: "Block IoT to LAN"
-                action: "drop"
-                src: "10.50.0.0/24"
-                dst: "192.168.86.0/24"
-            firewall_policies:          # Zone-Based Firewall sites
-              - name: "Allow LAN to IoT"
-                action: "allow"
-                source_zone: "LAN"
-                destination_zone: "IoT"
-
-        ``firewall_rules`` audits the legacy rulesets and ``firewall_policies``
-        the Zone-Based Firewall; a site uses one or the other, so declare the
-        section that matches it. Resources are matched by ``name`` (case-insensitive). Sections you omit
-        are not audited; sections you include audit BOTH directions (missing
-        and extra). To audit a section as "exactly these resources", include it
-        explicitly. To audit as "at least these resources", omit the section
-        and use ``audit_open_ports`` or other read-only tools instead.
-
-        Returns ``{"in_sync": bool, "controller": str, "summary": str,
-        "drifts": [...], "not_compared": [...]}``. Each drift is
-        ``{"resource_type", "name", "field", "expected", "actual"}``. The
-        synthetic field ``_resource`` flags presence/absence of an entire
-        resource (``expected=null`` = extra; ``actual=null`` = missing); a
-        controller record with no name is an extra named ``<unnamed>``.
-        ``_duplicate`` flags a name the controller holds more than once.
-        ``not_compared`` lists every spec section or key this tool has no
-        comparison for (compared keys: networks ``vlan``/``subnet``/
-        ``purpose``; wlans ``network``/``enabled``/``security``/
-        ``wpa_mode``/``is_guest``/``hide_ssid``/``wlan_band``;
-        firewall_rules ``action``/``ruleset``/``protocol``/``src``/``dst``/
-        ``src_port``/``dst_port``/``enabled``; firewall_policies ``action``/
-        ``enabled``/``protocol``/``index``/``source_zone``/
-        ``destination_zone``). ``in_sync`` is true only when there are no
-        drifts AND nothing went uncompared.
+        Returns ``{"in_sync", "controller", "summary", "drifts",
+        "not_compared"}``. A drift is ``{"resource_type", "name", "field",
+        "expected", "actual"}``; field ``_resource`` marks a whole record extra
+        (``expected=null``) or missing (``actual=null``), ``_duplicate`` a name
+        held twice. ``not_compared`` lists spec keys with no comparison;
+        ``in_sync`` is true only with no drifts and nothing uncompared.
 
         Example: audit_network_drift(spec_yaml="networks:\\n  - name: iot\\n    vlan: 50\\n")
 

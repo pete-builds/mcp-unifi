@@ -12,9 +12,8 @@ List every user enrolled in the Access system.
 
 Side effects: None (read-only).
 
-Returns one record per user with ``id``, ``first_name``, ``last_name``,
-``full_name``, ``email``, ``status``, ``employee_number``, and
-``credential_ids`` (cross-reference with ``list_credentials``).
+Returns per user ``id``, ``first_name``, ``last_name``, ``full_name``,
+``email``, ``status``, ``employee_number`` and ``credential_ids``.
 
 ## Example
 

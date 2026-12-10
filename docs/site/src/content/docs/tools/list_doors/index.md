@@ -12,9 +12,9 @@ List every door bonded to the Access controller.
 
 Side effects: None (read-only).
 
-Returns one record per door with ``id``, ``name``, ``location``,
-``hub_id``, ``locked``, ``online``, ``door_position_status``,
-``lock_status``, and ``last_activity`` (epoch ms).
+Returns per door ``id``, ``name``, ``location``, ``hub_id``, ``locked``,
+``online``, ``door_position_status``, ``lock_status`` and
+``last_activity`` (epoch ms).
 
 ## Example
 

@@ -244,21 +244,18 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_wan_ipv6(wan_name: str = "", controller: str = "default") -> str:
         """Show the current IPv6 configuration of the WAN uplink(s).
 
-        Side effects: None (read-only). Call this before ``set_wan_ipv6`` to
-        see exactly what you are about to change.
+        Side effects: None (read-only). Read it before ``set_wan_ipv6``.
 
-        Returns one record per WAN interface with ``name``, ``_id``, and the
-        IPv6 keys: ``wan_type_v6`` (connection type: ``disabled``/``dhcpv6``/
-        ``pppoe``/``static``), ``ipv6_wan_delegation_type`` (``none`` or ``pd``),
-        ``wan_dhcpv6_pd_size_auto``,
-        ``wan_dhcpv6_pd_size`` (present only when PD is configured),
-        ``wan_ipv6_dns_preference``, and ``ipv6_setting_preference``.
+        Returns per WAN ``name``, ``_id``, ``wan_type_v6`` (``disabled``,
+        ``dhcpv6``, ``pppoe``, ``static``), ``ipv6_wan_delegation_type`` (``none``
+        or ``pd``), ``wan_dhcpv6_pd_size_auto``, ``wan_dhcpv6_pd_size``,
+        ``wan_ipv6_dns_preference`` and ``ipv6_setting_preference``.
 
         Example: get_wan_ipv6(controller="default")
 
         Args:
-            wan_name: Restrict the view to a single WAN by display name
-                (e.g. ``"Internet 1"``). Empty (default) returns every WAN.
+            wan_name: One WAN by display name (e.g. ``"Internet 1"``). Empty
+                (default) returns every WAN.
             controller: Name of the UniFi controller to target.
         """
         try:
@@ -291,50 +288,25 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set the WAN uplink's IPv6 connection type and prefix delegation.
 
-        Side effects:
-        - Changes how the gateway obtains IPv6 on the WAN. **Changing
-          ``connection_type`` tears down and re-establishes the WAN IPv6
-          session**: existing IPv6 connections drop and the gateway
-          re-negotiates with the ISP (DHCPv6/SLAAC). IPv4 connectivity is not
-          affected, but IPv6 hosts lose reachability for a few seconds to a
-          minute. Enabling delegation (``prefix-delegation``) is what hands
-          IPv6 prefixes down to your LANs.
-        - Only the IPv6 keys you supply change; every other field on the WAN
-          record is read first and written back unchanged (strict
-          read-modify-write).
-        - Mutates controller state. Use dry_run=True to preview the before/
-          after diff without applying.
-
-        Read first: call ``get_wan_ipv6`` to see the current values.
-
-        BLAST RADIUS: this is a WAN-level change. On dual-WAN gateways it only
-        touches the named WAN. Do not run this against the live gateway without
-        intent: a mistyped ``connection_type`` can leave the WAN with no IPv6.
+        Mutates controller state (``dry_run=True`` previews the before/after):
+        - Changing ``connection_type`` restarts the WAN IPv6 session: IPv6 drops
+          for seconds to a minute (IPv4 is unaffected), and a wrong value can
+          leave the WAN with no IPv6. Prefix delegation is what gives LANs IPv6.
+        - Only the keys you pass change; the rest of the WAN record is written
+          back as read. On dual-WAN gateways only the named WAN changes.
+        - Read ``get_wan_ipv6`` first.
 
         Example: set_wan_ipv6(connection_type="dhcpv6", prefix_delegation="prefix-delegation", dry_run=True)
 
         Args:
-            connection_type: ``"disabled"``, ``"dhcpv6"``, ``"pppoe"``, or
-                ``"static"``. Empty leaves it unchanged. Most ISPs that hand
-                out IPv6 (incl. Empire Access) use ``"dhcpv6"``.
-            prefix_delegation: ``"none"`` or ``"prefix-delegation"`` (alias for
-                the controller's wire value ``"pd"``; ``"pd"`` is also accepted).
-                Empty leaves it unchanged. Prefix delegation is required for your
-                LANs to receive IPv6 subnets.
-            pd_size: DHCPv6-PD prefix size (48-64), e.g. ``56``. When enabling
-                delegation, the controller requires a consistent
-                ``wan_dhcpv6_pd_size_auto`` / ``wan_dhcpv6_pd_size`` pair: a
-                non-zero ``pd_size`` pins ``wan_dhcpv6_pd_size_auto=false`` and
-                sends that size; ``pd_size=0`` while enabling delegation pins
-                ``wan_dhcpv6_pd_size_auto=true`` (controller auto-sizes). Leaving
-                an inconsistent pair on the record is what triggers
-                ``api.err.InvalidValue``, so the tool always emits a consistent
-                pair when delegation is turned on.
-            dns_preference: ``"auto"`` or ``"manual"`` for IPv6 DNS. Empty
-                leaves it unchanged.
-            wan_name: Display name of the WAN to target (e.g. ``"Internet 1"``).
-                Required only on multi-WAN gateways; single-WAN gateways match
-                automatically.
+            connection_type: ``"disabled"``, ``"dhcpv6"``, ``"pppoe"`` or
+                ``"static"``. Empty leaves it. Most IPv6 ISPs use ``"dhcpv6"``.
+            prefix_delegation: ``"none"`` or ``"prefix-delegation"`` (``"pd"``
+                accepted). Empty leaves it.
+            pd_size: Delegated prefix size, 48-64 (e.g. ``56``). ``0`` while
+                enabling delegation lets the controller choose.
+            dns_preference: ``"auto"`` or ``"manual"``. Empty leaves it.
+            wan_name: WAN display name; needed only on multi-WAN gateways.
             controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after diff without applying it.
         """
@@ -443,82 +415,35 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set the IPv6 configuration of one LAN/VLAN network.
 
-        Side effects:
-        - Changes how this network gets and advertises IPv6. Turning on
-          ``interface_type="pd"`` plus ``ra_enabled=True`` is what makes the
-          LAN's clients receive global IPv6 addresses from the prefix
-          delegated by the WAN. Toggling router advertisements
-          (``ra_enabled``) or the address-assignment mode causes clients on
-          this network to re-acquire IPv6; IPv4 is unaffected.
-        - Only the IPv6 keys you supply change; every other field on the
-          network record is read first and written back unchanged (strict
-          read-modify-write).
-        - Mutates controller state. Use dry_run=True to preview the before/
-          after diff without applying.
-
-        Prefix-delegation binding: when ``interface_type="pd"`` the controller
-        REQUIRES the LAN to reference which DHCPv6 WAN's delegation to draw
-        from. ``ipv6_interface_type=pd`` on its own returns HTTP 400
-        ``api.err.PdRequiresAssignedDhcpv6Wan``. This tool auto-binds the LAN to
-        the WAN that actually has DHCPv6-PD enabled (on a single-uplink gateway
-        that is the only internet uplink) by emitting ``ipv6_pd_interface`` =
-        that WAN's networkgroup (e.g. ``"wan"``). No WAN with PD enabled → a
-        clear error instead of a controller 400.
-
-        Fresh-LAN PD scaffold: a brand-new LAN
-        (``ipv6_setting_preference=manual``, every ipv6 key unset) has no PD
-        window, DHCPv6 lease window, or RA lifetimes. Enabling PD on it without
-        those returns HTTP 400 ``api.err.InvalidIpv6Addr`` (the merged record
-        carries ``ipv6_pd_start: null``). When enabling PD, this tool fills the
-        COMPLETE required scaffold with the controller's standard defaults
-        (``ipv6_pd_start=::2``, ``ipv6_pd_stop=::7d1``, matching DHCPv6 lease
-        window, ``ipv6_ra_priority=high``, RA lifetimes) — but ONLY for keys the
-        live record lacks and the caller did not set explicitly, so an
-        already-configured PD LAN keeps its own window untouched.
-
-        Carving a DISTINCT /64 for a SECOND PD LAN (``prefix_id``): on UniFi
-        Network 10.4.57 the controller's ``auto`` IPv6 mode hands the primary
-        sub-prefix (id 0) to ONE LAN (the Default/MGMT LAN) and leaves a second
-        auto PD LAN with an empty ``ipv6_subnets`` — it never carves its own /64
-        (probed live 2026-06-14). To give a second LAN its own slice, pass an
-        explicit ``prefix_id`` (e.g. ``1``). When ``prefix_id`` is supplied the
-        tool writes ``ipv6_pd_prefixid=<id>`` AND pins
-        ``ipv6_setting_preference="manual"`` (it does NOT flip to ``auto``),
-        because only manual mode honours an operator-pinned sub-prefix. Both keys
-        survive the strict read-modify-write and the scaffold-fill. Omitting
-        ``prefix_id`` keeps the legacy ``auto`` behaviour unchanged.
-
-        Read first: call ``list_networks`` to find the ``network_id`` and see
-        the current ``ipv6_*`` state (now surfaced inline).
+        Mutates controller state (``dry_run=True`` previews the before/after):
+        - ``interface_type="pd"`` with ``ra_enabled=True`` gives the LAN's
+          clients global IPv6 from the WAN's delegated prefix. Changing router
+          advertisements or the assignment mode makes clients re-acquire IPv6;
+          IPv4 is unaffected.
+        - Only the keys you pass change; the rest of the record is written back
+          as read. With ``pd``, the LAN is bound to the WAN that has prefix
+          delegation (an error if none does), and a fresh LAN gets the
+          controller's default PD and DHCPv6 windows for keys it lacks.
+        - A second PD LAN needs its own ``prefix_id`` (the main LAN holds ``0``);
+          without it the controller gives that LAN no /64.
+        - Read ``list_networks`` first for ``network_id`` and current ``ipv6_*``.
 
         Example: set_lan_ipv6(network_id="65f...", interface_type="pd", ra_enabled=True, dry_run=True)
 
         Args:
-            network_id: The ``_id`` from ``list_networks`` (a LAN/VLAN, not a
-                WAN).
-            interface_type: ``"none"``, ``"pd"`` (use the WAN-delegated
-                prefix), or ``"static"``. Empty leaves it unchanged. When set to
-                ``"pd"`` the WAN binding is added automatically.
-            ra_enabled: ``True``/``False`` to toggle IPv6 Router
-                Advertisements (SLAAC). ``None`` (default) leaves it unchanged.
-            address_assignment: ``"slaac"`` or ``"dhcpv6"``. Empty leaves it
-                unchanged.
-            dns_auto: ``True`` to advertise the gateway as DNS, ``False`` to
-                use explicit servers from ``dns_servers``. ``None`` leaves it
-                unchanged.
-            dns_servers: Up to four IPv6 DNS server addresses, applied as
-                ``dhcpdv6_dns_1..4`` when ``dns_auto=False``. ``None`` leaves
-                them unchanged.
-            prefix_id: Sub-prefix id (e.g. ``0``, ``1``) selecting which /64 to
-                carve from the delegated /56, so multiple PD LANs don't collide.
-                Only valid with ``interface_type="pd"``. Default ``-1`` means
-                "not supplied" — the LAN keeps the controller-managed ``auto``
-                carve (only the primary LAN gets a /64). Supplying a value (``0``
-                and up) writes ``ipv6_pd_prefixid`` AND pins
-                ``ipv6_setting_preference="manual"`` so the controller honours the
-                pinned sub-prefix and the LAN carves its OWN /64. The
-                Default/MGMT LAN already holds id ``0``, so a second LAN needs a
-                distinct id (``1``, ``2``, ...). At most ``65535`` (a /48).
+            network_id: The ``_id`` from ``list_networks`` (a LAN, not a WAN).
+            interface_type: ``"none"``, ``"pd"`` (WAN-delegated prefix) or
+                ``"static"``. Empty leaves it.
+            ra_enabled: ``True``/``False`` toggles Router Advertisements (SLAAC).
+                ``None`` leaves it.
+            address_assignment: ``"slaac"`` or ``"dhcpv6"``. Empty leaves it.
+            dns_auto: ``True`` advertises the gateway as DNS; ``False`` uses
+                ``dns_servers``. ``None`` leaves it.
+            dns_servers: Up to four IPv6 DNS servers, used when
+                ``dns_auto=False``. ``None`` leaves them.
+            prefix_id: Sub-prefix id (0-65535) choosing this LAN's /64; only with
+                ``interface_type="pd"``. Setting it switches the LAN to manual
+                IPv6 mode. ``-1`` (default) keeps the controller's auto carve.
             controller: Name of the UniFi controller to target.
             dry_run: Preview the before/after diff without applying it.
         """

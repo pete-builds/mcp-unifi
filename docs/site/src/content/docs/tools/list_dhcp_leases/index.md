@@ -12,9 +12,8 @@ List static DHCP reservations on the controller.
 
 Side effects: None (read-only).
 
-UniFi stores fixed leases on the user object with
-``use_fixedip=true``. This returns just those entries with ``_id``,
-``mac``, ``name``, ``hostname``, ``fixed_ip``, and ``network_id``.
+Returns the client records with ``use_fixedip=true``: ``_id``, ``mac``,
+``name``, ``hostname``, ``fixed_ip`` and ``network_id``.
 
 ## Example
 
