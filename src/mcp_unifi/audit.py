@@ -327,6 +327,11 @@ WRITE_BOUND_SECONDS = 10.0
 #: and the drop is left in the chain as a gap (see :class:`AuditLog`).
 MAX_BACKLOG = 1000
 
+#: Serialised bytes allowed to wait, the same way. A record can be megabytes
+#: (a camera snapshot), so a count alone would not bound memory: the Helm
+#: chart's limit is 256 MiB.
+MAX_BACKLOG_BYTES = 32 * 1024 * 1024
+
 #: Called once with a record's outcome: ``None`` once it is written, else the
 #: exception (a sink failure, a cancelled write, :class:`AuditDroppedError`).
 OnWritten = Callable[[BaseException | None], None]
@@ -406,17 +411,20 @@ class AuditLog:
         client_id_override: str | None = None,
         write_bound: float = WRITE_BOUND_SECONDS,
         max_backlog: int = MAX_BACKLOG,
+        max_backlog_bytes: int = MAX_BACKLOG_BYTES,
     ) -> None:
         self._sink = sink
         self._new_id = id_factory or _new_event_id
         self._client_id_override = client_id_override
         self._write_bound = write_bound
         self._max_backlog = max_backlog
+        self._max_backlog_bytes = max_backlog_bytes
+        self._waiting_bytes = 0
         #: ``hash`` of the last record this process sealed. ``None`` until the
         #: first write, which resumes it from the sink.
         self._head: str | None = None
         self._queue: deque[
-            tuple[AuditEvent, asyncio.Future[BaseException | None], OnWritten | None] | _Gap
+            tuple[AuditEvent, asyncio.Future[BaseException | None], OnWritten | None, int] | _Gap
         ] = deque()
         self._waiting = 0
         self._dropped = 0
@@ -444,11 +452,20 @@ class AuditLog:
         a change made then would have no record either. Changes are refused
         a tenth short of full, so calls already running can still queue theirs.
         """
-        return self.stalled or self._waiting >= self._max_backlog - self._max_backlog // 10
+        return (
+            self.stalled
+            or self._waiting >= self._max_backlog - self._max_backlog // 10
+            or self._waiting_bytes >= self._max_backlog_bytes - self._max_backlog_bytes // 10
+        )
 
     def status(self) -> dict[str, Any]:
         """Runtime state for ``/health``: stalled, records waiting, records dropped."""
-        return {"stalled": self.stalled, "backlog": self._waiting, "dropped": self._dropped}
+        return {
+            "stalled": self.stalled,
+            "backlog": self._waiting,
+            "backlog_bytes": self._waiting_bytes,
+            "dropped": self._dropped,
+        }
 
     def new_event_id(self) -> str:
         """Allocate an ``event_id`` before the record exists.
@@ -559,7 +576,7 @@ class AuditLog:
                     if isinstance(item, _Gap):
                         await self._skip(item)
                         continue
-                    event, done, on_written = item
+                    event, done, on_written, size = item
                     try:
                         outcome = await self._write_one(event)
                     except asyncio.CancelledError:
@@ -568,9 +585,11 @@ class AuditLog:
                         # ``on_written`` is not told either way: a caller that
                         # retried would write it twice.
                         self._waiting -= 1
+                        self._waiting_bytes -= size
                         self._settle(done, None, None)
                         raise
                     self._waiting -= 1
+                    self._waiting_bytes -= size
                     self._settle(done, on_written, outcome)
                 finally:
                     self._writing_since = None
@@ -590,7 +609,15 @@ class AuditLog:
     ) -> asyncio.Future[BaseException | None] | None:
         """Queue ``event`` for the writer, or drop it if the backlog is full."""
         loop = asyncio.get_running_loop()
-        if self._waiting >= self._max_backlog:
+        # Roughly its written size: unsorted, because before sealing normalises
+        # it a record can mix integer and string keys, which cannot be sorted.
+        # A record bigger than the byte budget is still taken when nothing waits.
+        try:
+            size = len(json.dumps(asdict(event), default=str))
+        except Exception:  # never let an estimate fail a call; the writer logs it
+            size = 0
+        over_bytes = self._waiting and self._waiting_bytes + size > self._max_backlog_bytes
+        if self._waiting >= self._max_backlog or over_bytes:
             self._dropped += 1
             tail = self._queue[-1] if self._queue else None
             if isinstance(tail, _Gap):
@@ -609,8 +636,9 @@ class AuditLog:
                 on_written(AuditDroppedError(f"the record of {event.tool} was dropped"))
             return None
         done: asyncio.Future[BaseException | None] = loop.create_future()
-        self._queue.append((event, done, on_written))
+        self._queue.append((event, done, on_written, size))
         self._waiting += 1
+        self._waiting_bytes += size
         self._ensure_writer(loop)
         return done
 
@@ -865,7 +893,7 @@ def runtime_status() -> dict[str, Any]:
     health check. A log nobody has used yet has nothing waiting.
     """
     if _AUDIT_LOG is None:
-        return {"stalled": False, "backlog": 0, "dropped": 0}
+        return {"stalled": False, "backlog": 0, "backlog_bytes": 0, "dropped": 0}
     return _AUDIT_LOG.status()
 
 
@@ -960,6 +988,7 @@ __all__ = [
     "ENV_SINK",
     "ENV_SYSLOG_ADDRESS",
     "MAX_BACKLOG",
+    "MAX_BACKLOG_BYTES",
     "REDACTED",
     "SENSITIVE_KEY_PATTERNS",
     "VALID_SINKS",

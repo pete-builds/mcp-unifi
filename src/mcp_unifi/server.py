@@ -228,7 +228,7 @@ def build_server(
         written at startup (``{"sink": "file", "writable": false}`` means tool
         calls run but nothing is recorded), plus its state now: ``stalled``
         (a write has run past the bound, so tools that change state are
-        refused), ``backlog`` (records waiting to be written) and ``dropped``
+        refused), ``backlog`` and ``backlog_bytes`` (records waiting to be written) and ``dropped``
         (records lost to a full backlog since start). Neither changes the
         status code: the server is up, and restarting it would not make the
         path writable or unhang the storage; it would lose the backlog.

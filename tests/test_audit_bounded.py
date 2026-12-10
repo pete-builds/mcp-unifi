@@ -301,7 +301,12 @@ async def test_on_written_reports_a_failure_that_comes_after_the_wait(tmp_path: 
 
 def test_runtime_status_never_builds_the_log() -> None:
     audit.set_audit_log(None)
-    assert audit.runtime_status() == {"stalled": False, "backlog": 0, "dropped": 0}
+    assert audit.runtime_status() == {
+        "stalled": False,
+        "backlog": 0,
+        "backlog_bytes": 0,
+        "dropped": 0,
+    }
     assert audit._AUDIT_LOG is None
     assert audit.is_unavailable() is False
 
@@ -409,3 +414,42 @@ async def test_shutdown_drain_leaves_the_sink_open(tmp_path: Path) -> None:
     finally:
         audit.set_audit_log(None)
     assert _records(tmp_path / "a.jsonl") == [0, 1]
+
+
+async def _emit_big(log: AuditLog, i: int, blob: str) -> audit.AuditEvent:
+    return await log.emit(
+        controller="default",
+        tool="get_snapshot",
+        args={"i": i},
+        result={"i": i, "jpeg": blob},
+        success=True,
+        latency_ms=0.0,
+    )
+
+
+async def test_the_backlog_is_bounded_by_bytes_as_well_as_records(tmp_path: Path) -> None:
+    """A few megabyte-sized records (camera snapshots) must not grow memory without limit."""
+    path = tmp_path / "a.jsonl"
+    sink = HangingSink(path)
+    log = AuditLog(sink=sink, write_bound=10.0, max_backlog=1000, max_backlog_bytes=10_000)
+    big = "x" * 4_500
+    sink.gate.clear()
+    try:
+        queued = [asyncio.ensure_future(_emit_big(log, i, big)) for i in range(4)]
+        await asyncio.sleep(0)
+        assert log.status()["dropped"] == 2, log.status()
+        assert log.status()["backlog_bytes"] <= 10_000
+        assert log.unavailable
+    finally:
+        sink.gate.set()
+    await asyncio.gather(*queued)
+    await _until(lambda: log.status()["backlog"] == 0)
+    assert log.status()["backlog_bytes"] == 0
+
+
+async def test_one_record_bigger_than_the_budget_is_still_written(tmp_path: Path) -> None:
+    path = tmp_path / "a.jsonl"
+    log = AuditLog(sink=FileSink(path), write_bound=BOUND, max_backlog_bytes=100)
+    await _emit_big(log, 0, "x" * 1_000)
+    assert _records(path) == [0]
+    assert log.status()["dropped"] == 0
