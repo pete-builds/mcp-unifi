@@ -126,12 +126,12 @@ from fastmcp.server.middleware.middleware import (
     MiddlewareContext,
 )
 from fastmcp.tools import FunctionTool, InputRequiredToolResult, Tool, ToolResult
-from fastmcp.tools.function_tool import _strict_input_validation, _validate_input
 from mcp import types as mt
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
+from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
 from mcp_unifi.modules.network._pending import (
@@ -878,7 +878,7 @@ def schema_error(tool: Tool, arguments: Mapping[str, Any]) -> pydantic.Validatio
     if not isinstance(tool, FunctionTool):
         return None
     try:
-        _validate_input(_argument_checker(tool), dict(arguments), strict=_strict_input_validation())
+        validate_input(_argument_checker(tool), dict(arguments), strict=strict_input_validation())
     except pydantic.ValidationError as exc:
         return exc
     return None

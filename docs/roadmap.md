@@ -18,7 +18,7 @@ Done when: a test with a sink that never returns shows later audited calls finis
 
 `src/mcp_unifi/approval.py` imports `_strict_input_validation` and `_validate_input` from `fastmcp.tools.function_tool`. FastMCP is pinned to `==4.2.6`, so production cannot break. The risk is a future version bump PR that fails in a confusing place.
 
-Move both imports into one small compatibility module, and add a test that names them, so a bump that removes or renames them fails with a clear message.
+Move both imports into one small compatibility module, and add a test that names them, so a bump that removes or renames them fails with a clear message. `src/mcp_unifi/dispatcher.py` also reads `_local_provider._components` to tag tools at registration; it moves too.
 
 Done when: no module other than the compatibility module imports a private FastMCP name, and the test fails if either function is missing.
 
