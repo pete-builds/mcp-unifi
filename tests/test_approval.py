@@ -1853,8 +1853,9 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     """Cancelled mid-batch, nothing is lost and nothing is written twice.
 
     The record being written when the cancel lands is already queued in the
-    audit log, which writes it once the sink recovers (issue #292), so its
-    ticket is done. Tickets not yet reached stay for the next run.
+    audit log, which writes it once the sink recovers (issue #292). Its ticket
+    stays claimed until that write settles it, so no run writes it again.
+    Tickets not yet reached stay for the next run.
     """
     path = tmp_path / "cancel.jsonl"
     sink = _GatedSink(path)
@@ -1886,10 +1887,12 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     with pytest.raises(asyncio.CancelledError):
         await task
     assert len(_approval_records(path)) == 1
-    # The second record is queued behind the stuck write; only the third waits.
-    assert len(gate.tickets) == 1
+    # The second is queued behind the stuck write and stays claimed; the third waits.
+    assert len(gate.tickets) == 2
     stuck.set()
     sink.write = real_write  # type: ignore[method-assign]
+    await asyncio.sleep(0.05)
+    assert len(gate.tickets) == 1, "the written record did not settle its ticket"
     assert await gate.record_abandoned() is True
     records = _approval_records(path)
     assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1, 2]
@@ -1898,11 +1901,11 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
 
 @pytest.mark.asyncio
 async def test_a_write_past_the_audit_bound_is_recorded_once(tmp_path: Path) -> None:
-    """A record queued behind a stalled sink is not written a second time.
+    """A record queued behind a stalled sink is written once, and settles its ticket.
 
-    The recorder's wait gives up at the audit log's bound; the record stays
-    queued and lands once the sink recovers. Retrying the ticket would write it
-    twice, so the ticket is done and the run stops to back off.
+    The recorder's wait gives up at the audit log's bound and the run stops to
+    back off. The record stays queued and its ticket stays claimed, so a run
+    in the meantime does not write it again; the write settles it.
     """
     path = tmp_path / "bounded.jsonl"
     sink = _GatedSink(path)
@@ -1911,12 +1914,41 @@ async def test_a_write_past_the_audit_bound_is_recorded_once(tmp_path: Path) -> 
     _abandon(gate, 2)
     await asyncio.sleep(0.05)
     assert await gate.record_abandoned() is False
-    assert len(gate.tickets) == 1, "the queued ticket was kept for a second write"
+    # A second run while the first record is stuck takes only the other ticket.
+    assert await gate.record_abandoned() is False
+    assert len(gate.tickets) == 2
     sink.release.set()
-    assert await gate.record_abandoned() is True
     await asyncio.sleep(0.1)
     records = _approval_records(path)
     assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1]
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_fails_after_the_wait_releases_its_ticket(tmp_path: Path) -> None:
+    """The recorder stopped waiting; the sink then fails. The ticket is retried, not lost."""
+    path = tmp_path / "late.jsonl"
+
+    class LateFailure(_GatedSink):
+        async def write(self, event: Any) -> None:
+            if event.error and "nobody answered" in event.error:
+                await self.release.wait()
+                if self.block:
+                    raise OSError("No space left on device")
+            await self._file.write(event)
+
+    sink = LateFailure(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    sink.release.set()  # the write fails now, after the recorder gave up
+    await asyncio.sleep(0.05)
+    assert len(gate.tickets) == 1, "a record that never landed lost its ticket"
+    sink.block = False
+    assert await gate.record_abandoned() is True
+    assert len(_approval_records(path)) == 1
     assert len(gate.tickets) == 0
 
 

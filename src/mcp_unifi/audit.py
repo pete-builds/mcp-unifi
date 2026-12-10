@@ -46,6 +46,7 @@ Correlation and tamper evidence (schema ``"2"``)
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import logging.handlers
@@ -326,8 +327,9 @@ WRITE_BOUND_SECONDS = 10.0
 #: and the drop is left in the chain as a gap (see :class:`AuditLog`).
 MAX_BACKLOG = 1000
 
-#: ``denied_by`` on the record of a write refused because the log is stalled.
-DENIED_BY_AUDIT = "audit"
+#: Called once with a record's outcome: ``None`` once it is written, else the
+#: exception (a sink failure, a cancelled write, :class:`AuditDroppedError`).
+OnWritten = Callable[[BaseException | None], None]
 
 
 class AuditWriteTimeoutError(TimeoutError):
@@ -336,10 +338,6 @@ class AuditWriteTimeoutError(TimeoutError):
 
 class AuditDroppedError(RuntimeError):
     """A record was dropped because the backlog behind a stalled write is full."""
-
-
-class AuditStalledError(RuntimeError):
-    """A tool that changes state was refused because the audit log is stalled."""
 
 
 class _Gap:
@@ -368,13 +366,20 @@ class AuditLog:
       then logs an ERROR and returns. The record stays queued and is written
       in its place if the sink recovers.
     * While one write has run longer than ``write_bound``, :attr:`stalled` is
-      true and ``@audited`` refuses every tool that changes state before its
-      body runs (``denied_by: "audit"``). Before this, such a call made its
-      change on the controller and then hung waiting for the log, so the
-      caller could retry a change that had already happened. Reads still run.
+      true: :meth:`emit` queues and returns without waiting, and
+      :class:`mcp_unifi.scoping.AuditStallMiddleware` refuses every tool that
+      changes state before it reaches the controller (``denied_by:
+      "audit"``). Before this, such a call made its change and then hung
+      waiting for the log, so the caller could retry a change that had
+      already happened. Reads still run.
     * At most ``max_backlog`` records wait. Past that a record is dropped with
       an ERROR, and the writer moves the chain head past it without writing,
       so the next record that lands reads as a gap to ``mcp-unifi-audit-verify``.
+    * The writer takes a record off the queue before writing it. A write cut
+      off by the event loop closing may or may not land; it is never written
+      a second time. :func:`drain_on_shutdown` writes the backlog when the
+      server stops, unless a write hangs past the bound, and logs an ERROR naming how many
+      records were never written: those leave no gap in the file.
 
     A sink that raises (disk full, permission denied) is not a stall: the
     failure is logged, the head still advances (the record reads as missing),
@@ -409,7 +414,9 @@ class AuditLog:
         #: ``hash`` of the last record this process sealed. ``None`` until the
         #: first write, which resumes it from the sink.
         self._head: str | None = None
-        self._queue: deque[tuple[AuditEvent, asyncio.Future[BaseException | None]] | _Gap] = deque()
+        self._queue: deque[
+            tuple[AuditEvent, asyncio.Future[BaseException | None], OnWritten | None] | _Gap
+        ] = deque()
         self._waiting = 0
         self._dropped = 0
         self._writer: asyncio.Task[None] | None = None
@@ -511,31 +518,62 @@ class AuditLog:
             return exc
         return None
 
+    @staticmethod
+    def _settle(
+        done: asyncio.Future[BaseException | None],
+        on_written: OnWritten | None,
+        outcome: BaseException | None,
+    ) -> None:
+        if on_written is not None:
+            try:
+                on_written(outcome)
+            except Exception:
+                logger.exception("an audit on_written callback failed")
+        # A future from an event loop that has since closed has nobody waiting.
+        if not done.done() and not done.get_loop().is_closed():
+            done.set_result(outcome)
+
     async def _drain(self) -> None:
-        """The writer: seal and write queued records in order until none are left."""
+        """The writer: seal and write queued records in order until none are left.
+
+        Each record leaves the queue before its write starts, so a write that
+        is cut off (the event loop closing under it) is never written again.
+        """
         try:
             while self._queue:
-                item = self._queue[0]
+                item = self._queue.popleft()
                 self._writing_since = time.monotonic()
                 try:
                     if isinstance(item, _Gap):
                         await self._skip(item)
-                        outcome: BaseException | None = None
-                    else:
-                        outcome = await self._write_one(item[0])
+                        continue
+                    event, done, on_written = item
+                    try:
+                        outcome = await self._write_one(event)
+                    except asyncio.CancelledError as exc:
+                        self._waiting -= 1
+                        self._settle(done, on_written, exc)
+                        raise
+                    self._waiting -= 1
+                    self._settle(done, on_written, outcome)
                 finally:
                     self._writing_since = None
-                self._queue.popleft()
-                if not isinstance(item, _Gap):
-                    self._waiting -= 1
-                    if not item[1].done():
-                        item[1].set_result(outcome)
         finally:
             if self._writer is asyncio.current_task():
                 self._writer = None
 
-    def _enqueue(self, event: AuditEvent) -> asyncio.Future[BaseException | None] | None:
+    def _ensure_writer(self, loop: asyncio.AbstractEventLoop) -> None:
+        writer = self._writer
+        if writer is None or writer.done() or writer.get_loop().is_closed():
+            # Its own task, not a child of the caller: a cancelled tool call
+            # must never cancel a write in progress.
+            self._writer = loop.create_task(self._drain())
+
+    def _enqueue(
+        self, event: AuditEvent, on_written: OnWritten | None
+    ) -> asyncio.Future[BaseException | None] | None:
         """Queue ``event`` for the writer, or drop it if the backlog is full."""
+        loop = asyncio.get_running_loop()
         if self._waiting >= self._max_backlog:
             self._dropped += 1
             tail = self._queue[-1] if self._queue else None
@@ -543,6 +581,7 @@ class AuditLog:
                 tail.count += 1
             else:
                 self._queue.append(_Gap())
+            self._ensure_writer(loop)
             logger.error(
                 "audit backlog is full (%d records waiting behind a stalled write); "
                 "dropped the record of %s",
@@ -550,15 +589,13 @@ class AuditLog:
                 event.tool,
                 extra={"controller": event.controller, "tool": event.tool},
             )
+            if on_written is not None:
+                on_written(AuditDroppedError(f"the record of {event.tool} was dropped"))
             return None
-        loop = asyncio.get_running_loop()
         done: asyncio.Future[BaseException | None] = loop.create_future()
-        self._queue.append((event, done))
+        self._queue.append((event, done, on_written))
         self._waiting += 1
-        if self._writer is None or self._writer.get_loop() is not loop:
-            # Its own task, not a child of the caller: a cancelled tool call
-            # must never cancel a write in progress.
-            self._writer = loop.create_task(self._drain())
+        self._ensure_writer(loop)
         return done
 
     async def emit(
@@ -577,6 +614,7 @@ class AuditLog:
         *,
         approved_by: str | None = None,
         raise_errors: bool = False,
+        on_written: OnWritten | None = None,
     ) -> AuditEvent:
         """Record a single tool invocation, or a refusal to make one.
 
@@ -600,7 +638,12 @@ class AuditLog:
         :class:`AuditDroppedError` for a record the full backlog dropped, and
         :class:`AuditWriteTimeoutError` for one still queued behind a stalled
         write. A queued record is written in its place later, so the caller
-        must not emit it again.
+        must not emit it again. ``on_written`` learns the final outcome
+        whenever it comes (see :data:`OnWritten`).
+
+        While the log is :attr:`stalled` the record is queued and this
+        returns at once: waiting out the bound behind a write already known
+        to be stuck would only slow every call down.
         """
         eid = event_id or self._new_id()
         event = AuditEvent(
@@ -618,10 +661,16 @@ class AuditLog:
             operation_id=operation_id or eid,
             approved_by=approved_by,
         )
-        done = self._enqueue(event)
+        done = self._enqueue(event, on_written)
         if done is None:
             if raise_errors:
                 raise AuditDroppedError(f"audit backlog full; the record of {tool} was dropped")
+            return event
+        if self.stalled:
+            if raise_errors:
+                raise AuditWriteTimeoutError(
+                    f"the audit log is stalled; the record of {tool} is queued"
+                )
             return event
         try:
             outcome = await asyncio.wait_for(asyncio.shield(done), self._write_bound)
@@ -643,12 +692,20 @@ class AuditLog:
         return event
 
     async def aclose(self) -> None:
-        writer = self._writer
-        if writer is not None and not writer.done():
-            try:
+        """Write what is queued, then close the sink.
+
+        Keeps waiting while writes finish, and stops once one write runs past
+        the bound: a slow sink drains, a hung one does not hold shutdown.
+        """
+        while (writer := self._writer) is not None and not writer.done() and not self.stalled:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(asyncio.shield(writer), self._write_bound)
-            except TimeoutError:
-                logger.error("audit log closed with %d record(s) still unwritten", self._waiting)
+        if self._waiting:
+            logger.error(
+                "audit log closed with %d record(s) never written; they are lost and "
+                "leave no gap in the file",
+                self._waiting,
+            )
         await self._sink.aclose()
 
 
@@ -768,6 +825,29 @@ def set_audit_log(audit_log: AuditLog | None) -> None:
     _AUDIT_LOG = audit_log
 
 
+def is_stalled() -> bool:
+    """Whether the process-wide log is stalled, without building it."""
+    return _AUDIT_LOG is not None and _AUDIT_LOG.stalled
+
+
+def runtime_status() -> dict[str, Any]:
+    """The process-wide log's :meth:`AuditLog.status`, without building it.
+
+    ``/health`` calls this, and building the log constructs the sink, which
+    for a file sink creates directories: on a hung mount that would hang the
+    health check. A log nobody has used yet has nothing waiting.
+    """
+    if _AUDIT_LOG is None:
+        return {"stalled": False, "backlog": 0, "dropped": 0}
+    return _AUDIT_LOG.status()
+
+
+async def drain_on_shutdown() -> None:
+    """Write what is queued, then close the sink (see :meth:`AuditLog.aclose`). Server shutdown."""
+    if _AUDIT_LOG is not None:
+        await _AUDIT_LOG.aclose()
+
+
 async def emit(
     controller: str,
     tool: str,
@@ -844,7 +924,6 @@ def parse_jsonl(lines: Iterable[str]) -> list[AuditEvent]:
 
 __all__ = [
     "DEFAULT_PATH",
-    "DENIED_BY_AUDIT",
     "ENV_PATH",
     "ENV_SINK",
     "ENV_SYSLOG_ADDRESS",
@@ -856,16 +935,19 @@ __all__ = [
     "AuditDroppedError",
     "AuditEvent",
     "AuditLog",
-    "AuditStalledError",
     "AuditWriteTimeoutError",
     "FileSink",
+    "OnWritten",
     "Sink",
     "StdoutSink",
     "SyslogSink",
     "check_configured_sink",
+    "drain_on_shutdown",
     "emit",
     "get_audit_log",
+    "is_stalled",
     "parse_jsonl",
+    "runtime_status",
     "scrub",
     "set_audit_log",
     "sink_status",

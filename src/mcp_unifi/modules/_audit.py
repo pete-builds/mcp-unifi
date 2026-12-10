@@ -426,36 +426,6 @@ def audited(
                 operation_id = str(annotations.get("operation_id", operation_id))
                 audit_args.update(annotations.get("args", {}))
 
-            if mutates and log.stalled:
-                # A change would land on the controller and then wait on a
-                # record that cannot be written (issue #292). Refuse it before
-                # the body runs; the refusal is queued in order like any record.
-                _ANNOTATIONS.reset(annotations_token)
-                _OPERATION.reset(operation_token)
-                message = (
-                    f"{tool_name} changes state and the audit log is stalled: a write "
-                    f"to the audit sink has not finished. No call was made to the "
-                    f"controller. Read tools are unaffected; retry once the audit "
-                    f"sink recovers (/health shows audit.stalled)."
-                )
-                await _emit_to_completion(
-                    log.emit(
-                        controller=controller,
-                        tool=tool_name,
-                        args=audit_args,
-                        result=None,
-                        success=False,
-                        latency_ms=0.0,
-                        error=message,
-                        client_id=client_id,
-                        denied_by=audit.DENIED_BY_AUDIT,
-                        event_id=event_id,
-                        operation_id=operation_id,
-                        approved_by=approved_by,
-                    )
-                )
-                raise audit.AuditStalledError(message)
-
             # The span wraps the audit emit as well as the tool body, so its
             # duration is the full cost of serving the call rather than just
             # the controller round trip. That is the number an SLO is written

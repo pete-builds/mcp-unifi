@@ -104,6 +104,8 @@ DENIED_BY_SCOPE = "scope"
 DENIED_BY_POLICY = "policy"
 #: An argument the tool's input schema refused, before the tool body ran.
 DENIED_BY_SCHEMA = "schema"
+#: A tool that changes state, refused while the audit log is stalled (#292).
+DENIED_BY_AUDIT = "audit"
 
 
 class ScopeMiddleware(Middleware):
@@ -405,6 +407,48 @@ class WriteGateMiddleware(Middleware):
         )
 
 
+class AuditStallMiddleware(Middleware):
+    """Refuse every tool that changes state while the audit log is stalled (#292).
+
+    Stalled means one write to the audit sink has run past the write bound
+    (:attr:`mcp_unifi.audit.AuditLog.stalled`): an audit file on a hung mount.
+    A change made now would reach the controller with no record behind it, so
+    it is refused before it gets there, with the same envelope, span and
+    audit record as the read-only gate (the record is queued and lands in
+    order once the sink recovers). Read tools keep working. The check reads a
+    flag and costs nothing while the log is healthy.
+    """
+
+    def __init__(self, *, stub_mode: bool) -> None:
+        self._stub_mode = stub_mode
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, Any],
+    ) -> Any:
+        if not audit.is_stalled():
+            return await call_next(context)
+        tool_name = context.message.name
+        tool = await _lookup_tool(context, tool_name)
+        if tool is None or not _tool_is_mutating(tool):
+            return await call_next(context)
+        message = (
+            f"{tool_name} changes state and the audit log is stalled: a write to the "
+            f"audit sink has not finished. No call was made to the controller. Read "
+            f"tools are unaffected; retry once the audit sink recovers (/health shows "
+            f"audit.stalled)."
+        )
+        logger.error(
+            "audit log stalled: refused a tool that changes state",
+            extra={"tool": tool_name, "client_id": _current_client_id()},
+        )
+        await _record_refusal(
+            context, tool_name=tool_name, denied_by=DENIED_BY_AUDIT, error=message
+        )
+        return refusal_result(message, stub_mode=self._stub_mode)
+
+
 class SchemaRefusalAuditMiddleware(Middleware):
     """Record every call the tool's input schema refused, then let it fail as before.
 
@@ -527,12 +571,14 @@ def refusal_result(message: str, *, stub_mode: bool) -> ToolResult:
 
 
 __all__ = [
+    "DENIED_BY_AUDIT",
     "DENIED_BY_POLICY",
     "DENIED_BY_READONLY",
     "DENIED_BY_SCHEMA",
     "DENIED_BY_SCOPE",
     "MUTATING_TAG",
     "WILDCARD",
+    "AuditStallMiddleware",
     "SchemaRefusalAuditMiddleware",
     "ScopeMiddleware",
     "WriteGateMiddleware",

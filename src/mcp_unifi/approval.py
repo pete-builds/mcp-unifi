@@ -1246,19 +1246,28 @@ class ApprovalMiddleware(Middleware):
         """Record each question that expired unanswered, once, as a refusal.
 
         Runs on the recorder task, never inside a tool call. Each ticket is
-        claimed, its queued preview dropped, its record handed to the audit
-        log, and only then removed. Once the audit log has queued a record it
-        writes it in its place even if nobody waits for it (issue #292), so a
-        wait that runs past the audit log's bound, or a recorder cancelled
-        while waiting, counts as recorded: trying again would write it twice.
-        A sink that fails the write, or a record dropped from a full backlog,
-        leaves the ticket in the store for the next run. Returns whether every
-        due question was recorded.
+        claimed, its queued preview dropped and its record handed to the audit
+        log. The ticket stays claimed until the audit log reports what became
+        of that record (``on_written``), which can be after this run has
+        stopped waiting: the audit log writes a queued record in its place even
+        if nobody waits (issue #292). Written, the ticket is removed. Failed
+        or dropped, it is released for the next run. So a record is never
+        written twice and never lost to a write that failed late. A wait past
+        the audit log's bound, or a cancelled recorder, leaves the ticket
+        claimed for the write to settle. Returns whether every due question
+        was recorded.
         """
         while (claimed := self.tickets.claim_due()) is not None:
             nonce, ticket = claimed
-            written = False
-            stalled = False
+            settled = False
+
+            def settle(outcome: BaseException | None, nonce: str = nonce) -> None:
+                # Called by the audit log once this record's fate is known,
+                # which can be long after the wait below gave up.
+                nonlocal settled
+                settled = True
+                self.tickets.finish(nonce, recorded=outcome is None)
+
             try:
                 if ticket.pending_token is not None:
                     get_pending_actions().pop(ticket.pending_token)
@@ -1271,22 +1280,16 @@ class ApprovalMiddleware(Middleware):
                     client_id=ticket.client_id,
                     operation_id=ticket.operation_id,
                     strict=True,
+                    on_written=settle,
                 )
-                written = True
-            except asyncio.CancelledError:
-                # Queued before the cancel: it lands in its place regardless.
-                written = True
-                raise
             except audit.AuditWriteTimeoutError:
-                # Queued behind a stalled write; stop this run and back off.
-                written = stalled = True
-            except Exception:
-                written = False
-            finally:
-                self.tickets.finish(nonce, recorded=written)
-            if stalled:
+                # Queued behind a stalled write. The ticket stays claimed until
+                # the write settles it; stop this run and back off.
                 return False
-            if not written:
+            except Exception:
+                if not settled:
+                    # Failed before the record was queued.
+                    self.tickets.finish(nonce, recorded=False)
                 logger.error(
                     "an abandoned approval question could not be recorded; it stays "
                     "queued and the recorder tries again",
@@ -1388,6 +1391,7 @@ class ApprovalMiddleware(Middleware):
         client_id: str | None,
         operation_id: str | None,
         strict: bool = False,
+        on_written: audit.OnWritten | None = None,
     ) -> None:
         """Record one refusal (``denied_by="approval"``): a span and an audit record.
 
@@ -1421,6 +1425,7 @@ class ApprovalMiddleware(Middleware):
                 denied_by=DENIED_BY_APPROVAL,
                 operation_id=operation_id,
                 raise_errors=strict,
+                on_written=on_written,
             )
         except Exception:
             if strict:

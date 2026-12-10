@@ -22,12 +22,15 @@ Transport: Streamable HTTP via FastMCP (current MCP spec).
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
+from typing import Any
 
 import fastmcp
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+from fastmcp.server.lifespan import lifespan
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -66,6 +69,7 @@ from mcp_unifi.policy import install_policy_middleware
 from mcp_unifi.responses import AdaptiveResponseMiddleware, SimulatedDataNoticeMiddleware
 from mcp_unifi.scoping import (
     WILDCARD,
+    AuditStallMiddleware,
     SchemaRefusalAuditMiddleware,
     ScopeMiddleware,
     WriteGateMiddleware,
@@ -201,7 +205,12 @@ def build_server(
     )
 
     auth_provider = _build_auth_provider(settings)
-    mcp = FastMCP("UniFi", instructions=SERVER_INSTRUCTIONS, auth=auth_provider)
+    mcp = FastMCP(
+        "UniFi",
+        instructions=SERVER_INSTRUCTIONS,
+        auth=auth_provider,
+        lifespan=_drain_audit_on_shutdown,
+    )
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_request: Request) -> JSONResponse:
@@ -227,7 +236,7 @@ def build_server(
         body: dict[str, object] = {"status": "ok", "version": _resolve_version()}
         audit_state = audit.sink_status()
         if audit_state is not None:
-            body["audit"] = {**audit_state, **audit.get_audit_log().status()}
+            body["audit"] = {**audit_state, **audit.runtime_status()}
         return JSONResponse(body)
 
     register_modules(mcp, settings, registry)
@@ -247,6 +256,10 @@ def build_server(
     install_policy_middleware(mcp, settings, registry)
     # Added after the gates, so it sits closest to the tool.
     _install_write_gate_middleware(mcp, settings)
+    # After every gate that refuses on who is calling or what the server
+    # allows, before anyone is asked to approve: a change refused here was
+    # never shown to a person. Always installed; it reads one flag (#292).
+    mcp.add_middleware(AuditStallMiddleware(stub_mode=settings.stub_mode))
     # Inside scope, policy and read-only: a call any of them refuses never
     # prompts a person. ADR 0014.
     install_approval_gate(mcp, settings, registry)
@@ -259,6 +272,18 @@ def build_server(
     # text was neutralised. Changes nothing in the result. ADR 0013.
     mcp.add_middleware(UntrustedTextLogMiddleware())
     return mcp
+
+
+@lifespan
+async def _drain_audit_on_shutdown(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+    """On shutdown, write the audit records still queued, within the write bound.
+
+    A call can return before its record is written (the record waits behind
+    a slow sink, #292). Without this, records still queued when the process
+    stopped were lost and left no gap in the file.
+    """
+    yield {}
+    await audit.drain_on_shutdown()
 
 
 def _install_simulated_data_notice(mcp: FastMCP, settings: Settings) -> None:

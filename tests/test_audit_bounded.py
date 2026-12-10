@@ -27,11 +27,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastmcp import Client
 
 from mcp_unifi import audit
-from mcp_unifi.audit import AuditLog, AuditStalledError, AuditWriteTimeoutError, FileSink
+from mcp_unifi.audit import AuditLog, AuditWriteTimeoutError, FileSink
 from mcp_unifi.audit_chain import read_lines, verify_lines
-from mcp_unifi.modules._audit import audited
+from mcp_unifi.clients.stubs import StubState
+from mcp_unifi.config import Settings
+from mcp_unifi.scoping import DENIED_BY_AUDIT
+from mcp_unifi.server import build_server
 
 BOUND = 0.2
 
@@ -134,39 +138,41 @@ async def test_raise_errors_still_reports_a_failing_sink(tmp_path: Path) -> None
     await _emit(log, 1)
 
 
-async def test_a_write_tool_is_refused_while_the_audit_log_is_stalled(tmp_path: Path) -> None:
+async def test_a_write_tool_is_refused_while_the_audit_log_is_stalled(
+    tmp_path: Path, stub_state: StubState
+) -> None:
+    """Over a real MCP session: refused with the normal envelope, recorded once."""
     path = tmp_path / "a.jsonl"
     sink = HangingSink(path)
     log = AuditLog(sink=sink, write_bound=BOUND)
     audit.set_audit_log(log)
-    ran: list[str] = []
-
-    @audited("synthetic_bounded_write", mutates=True, risk="medium")
-    async def write_tool(controller: str = "default") -> str:
-        ran.append("write")
-        return "{}"
-
-    @audited("synthetic_bounded_read", mutates=False, risk="low")
-    async def read_tool(controller: str = "default") -> str:
-        ran.append("read")
-        return "{}"
-
+    settings = Settings(stub_mode=True, log_format="text", auth_required=False)
+    server = build_server(settings, stub=stub_state)
+    vlan = {"name": "Stalled", "vlan_id": 77, "subnet": "10.0.77.0/24"}
     try:
-        sink.gate.clear()
-        await read_tool()  # its record hangs; the call returns after the bound
-        await _until(lambda: log.stalled)
+        async with Client(server) as client:
+            sink.gate.clear()
+            await client.call_tool("list_networks", {})  # its record hangs
+            await _until(lambda: log.stalled)
 
-        with pytest.raises(AuditStalledError, match="audit log"):
-            await write_tool()
-        assert ran == ["read"], "the write tool's body ran while the audit log was stalled"
+            started = time.monotonic()
+            refused = await client.call_tool("create_vlan", vlan, raise_on_error=False)
+            assert time.monotonic() - started < BOUND, "a refusal waited out the bound"
+            assert refused.is_error is True
+            assert "audit log is stalled" in refused.structured_content["error"]
+            assert "stub_mode" in refused.structured_content
+            assert not any(n.get("name") == "Stalled" for n in stub_state.networks)
 
-        await read_tool()  # reads keep working
-        assert ran == ["read", "read"]
+            # Reads keep working, and do not wait out the bound either.
+            started = time.monotonic()
+            read = await client.call_tool("list_networks", {})
+            assert read.is_error is False
+            assert time.monotonic() - started < BOUND
 
-        sink.gate.set()
-        await _until(lambda: not log.stalled and log.status()["backlog"] == 0)
-        await write_tool()
-        assert ran == ["read", "read", "write"]
+            sink.gate.set()
+            await _until(lambda: not log.stalled and log.status()["backlog"] == 0)
+            created = await client.call_tool("create_vlan", vlan)
+            assert created.is_error is False
     finally:
         sink.gate.set()
         audit.set_audit_log(None)
@@ -174,9 +180,8 @@ async def test_a_write_tool_is_refused_while_the_audit_log_is_stalled(tmp_path: 
     import json
 
     lines = [json.loads(x) for x in path.read_text().splitlines()]
-    refused = [x for x in lines if x["tool"] == "synthetic_bounded_write" and not x["success"]]
-    assert len(refused) == 1
-    assert refused[0]["denied_by"] == "audit"
+    refusals = [x for x in lines if x["denied_by"] == DENIED_BY_AUDIT]
+    assert [x["tool"] for x in refusals] == ["create_vlan"]
     assert verify_lines(read_lines([path])).ok
 
 
@@ -200,3 +205,101 @@ async def test_a_full_backlog_drops_records_and_the_gap_is_visible(tmp_path: Pat
     report = verify_lines(read_lines([path]))
     assert report.broken is not None
     assert report.broken.reason.startswith("a record is missing")
+
+
+class SlowSink(FileSink):
+    """A file sink whose writes take ``delay`` seconds in their thread."""
+
+    def __init__(self, path: Path, delay: float) -> None:
+        super().__init__(path)
+        self.delay = delay
+
+    def _append(self, line: str) -> None:
+        time.sleep(self.delay)
+        super()._append(line)
+
+
+def test_a_write_cut_off_by_the_loop_ending_is_not_written_twice(tmp_path: Path) -> None:
+    """Two event loops in turn (tests, the replay CLI): no record lands twice."""
+    path = tmp_path / "a.jsonl"
+    log = AuditLog(sink=SlowSink(path, 0.3), write_bound=0.05)
+    asyncio.run(_emit(log, 1))  # the loop ends while the write is in its thread
+    time.sleep(0.4)  # the thread finishes and the line lands
+    log._sink = FileSink(path)  # type: ignore[assignment]
+    asyncio.run(_emit(log, 2))
+    assert _records(path) == [1, 2]
+
+
+async def test_shutdown_writes_the_queued_records(tmp_path: Path) -> None:
+    """Records still queued when the server stops are written, one slow write at a time."""
+    path = tmp_path / "a.jsonl"
+    log = AuditLog(sink=SlowSink(path, 0.03), write_bound=0.1)
+    audit.set_audit_log(log)
+    try:
+        # Queued, nobody waiting: the backlog (0.12s) is longer than the bound,
+        # but no single write is, so the log is slow, not stalled.
+        callers = [asyncio.ensure_future(_emit(log, i)) for i in range(4)]
+        await asyncio.sleep(0)
+        assert log.status()["backlog"] == 4
+        await audit.drain_on_shutdown()
+    finally:
+        audit.set_audit_log(None)
+    assert _records(path) == [0, 1, 2, 3]
+    assert log.status()["backlog"] == 0
+    await asyncio.gather(*callers)
+
+
+async def test_shutdown_does_not_wait_on_a_hung_write(tmp_path: Path) -> None:
+    sink = HangingSink(tmp_path / "a.jsonl")
+    log = AuditLog(sink=sink, write_bound=BOUND)
+    sink.gate.clear()
+    try:
+        await _emit(log, 0)
+        started = time.monotonic()
+        await log.aclose()
+        assert time.monotonic() - started < BOUND * 3
+    finally:
+        sink.gate.set()
+
+
+async def test_the_server_shutdown_drains_the_audit_log(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drained: list[bool] = []
+
+    async def drain() -> None:
+        drained.append(True)
+
+    monkeypatch.setattr(audit, "drain_on_shutdown", drain)
+    settings = Settings(stub_mode=True, log_format="text", auth_required=False)
+    async with Client(build_server(settings, stub=stub_state)) as client:
+        await client.call_tool("list_networks", {})
+        assert drained == []
+    assert drained == [True]
+
+
+async def test_on_written_reports_a_failure_that_comes_after_the_wait(tmp_path: Path) -> None:
+    """The caller stopped waiting; the late sink failure still reaches it."""
+
+    class LateFailure(HangingSink):
+        def _append(self, line: str) -> None:
+            self.gate.wait(timeout=30)
+            raise OSError("No space left on device")
+
+    sink = LateFailure(tmp_path / "a.jsonl")
+    log = AuditLog(sink=sink, write_bound=BOUND)
+    outcomes: list[BaseException | None] = []
+    sink.gate.clear()
+    with pytest.raises(AuditWriteTimeoutError):
+        await _emit(log, 0, raise_errors=True, on_written=outcomes.append)
+    assert outcomes == []
+    sink.gate.set()
+    await _until(lambda: outcomes)
+    assert isinstance(outcomes[0], OSError)
+
+
+def test_runtime_status_never_builds_the_log() -> None:
+    audit.set_audit_log(None)
+    assert audit.runtime_status() == {"stalled": False, "backlog": 0, "dropped": 0}
+    assert audit._AUDIT_LOG is None
+    assert audit.is_stalled() is False
