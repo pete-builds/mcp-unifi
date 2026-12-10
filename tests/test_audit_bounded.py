@@ -21,6 +21,7 @@ What these tests pin:
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from pathlib import Path
@@ -159,7 +160,7 @@ async def test_a_write_tool_is_refused_while_the_audit_log_is_stalled(
             refused = await client.call_tool("create_vlan", vlan, raise_on_error=False)
             assert time.monotonic() - started < BOUND, "a refusal waited out the bound"
             assert refused.is_error is True
-            assert "audit log is stalled" in refused.structured_content["error"]
+            assert "audit log cannot record it" in refused.structured_content["error"]
             assert "stub_mode" in refused.structured_content
             assert not any(n.get("name") == "Stalled" for n in stub_state.networks)
 
@@ -302,4 +303,74 @@ def test_runtime_status_never_builds_the_log() -> None:
     audit.set_audit_log(None)
     assert audit.runtime_status() == {"stalled": False, "backlog": 0, "dropped": 0}
     assert audit._AUDIT_LOG is None
-    assert audit.is_stalled() is False
+    assert audit.is_unavailable() is False
+
+
+async def test_a_full_backlog_refuses_writes_before_any_write_stalls(
+    tmp_path: Path, stub_state: StubState
+) -> None:
+    """A sink that keeps up per write but not with the call rate drops records."""
+    log = AuditLog(sink=SlowSink(tmp_path / "a.jsonl", 0.05), write_bound=1.0, max_backlog=2)
+    audit.set_audit_log(log)
+    settings = Settings(stub_mode=True, log_format="text", auth_required=False)
+    try:
+        queued = [asyncio.ensure_future(_emit(log, i)) for i in range(2)]
+        await asyncio.sleep(0)
+        assert log.unavailable and not log.stalled
+        result = await build_server(settings, stub=stub_state).call_tool(
+            "create_vlan", {"name": "Full", "vlan_id": 78, "subnet": "10.0.78.0/24"}
+        )
+        assert "cannot record it" in json.loads(result.content[0].text)["error"]
+        assert not any(n.get("name") == "Full" for n in stub_state.networks)
+        await asyncio.gather(*queued)
+    finally:
+        audit.set_audit_log(None)
+
+
+async def test_a_cut_off_write_leaves_on_written_unsettled(tmp_path: Path) -> None:
+    """Its line may still land from the thread, so nobody is told it failed."""
+    outcomes: list[BaseException | None] = []
+    log = AuditLog(sink=SlowSink(tmp_path / "a.jsonl", 0.2), write_bound=0.05)
+
+    async def one() -> None:
+        await _emit(log, 1, on_written=outcomes.append)
+
+    asyncio.get_running_loop()  # inside pytest's loop: run the cut-off in a fresh one
+    import threading
+
+    thread = threading.Thread(target=lambda: asyncio.run(one()))
+    thread.start()
+    thread.join()
+    time.sleep(0.3)
+    assert outcomes == []
+
+
+async def test_the_audit_gate_refuses_a_tool_it_cannot_resolve(tmp_path: Path) -> None:
+    """While the log cannot record, only a tool known to be a read goes through."""
+    from mcp_unifi.scoping import AuditStallMiddleware
+
+    class _Ctx:
+        def __init__(self) -> None:
+            self.message = type("M", (), {"name": "create_vlan", "arguments": {}})()
+            self.fastmcp_context = None
+
+    called = False
+
+    async def call_next(_ctx: Any) -> Any:
+        nonlocal called
+        called = True
+        return "SHOULD NOT HAPPEN"
+
+    sink = HangingSink(tmp_path / "a.jsonl")
+    log = AuditLog(sink=sink, write_bound=BOUND)
+    audit.set_audit_log(log)
+    sink.gate.clear()
+    try:
+        await _emit(log, 0)
+        await _until(lambda: log.stalled)
+        result = await AuditStallMiddleware(stub_mode=True).on_call_tool(_Ctx(), call_next)  # type: ignore[arg-type]
+        assert called is False
+        assert "cannot record it" in json.loads(result.content[0].text)["error"]
+    finally:
+        sink.gate.set()
+        audit.set_audit_log(None)

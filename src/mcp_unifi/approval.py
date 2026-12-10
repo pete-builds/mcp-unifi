@@ -1007,6 +1007,7 @@ class ApprovalMiddleware(Middleware):
             if not approved:
                 raise _Refused(reason)
             self._log_granted(tool_name, arguments)
+            _refuse_if_audit_unavailable(None)
             with approved_through(APPROVED_BY_ELICITATION):
                 return await call_next(context)
         except _Refused as refused:
@@ -1185,6 +1186,8 @@ class ApprovalMiddleware(Middleware):
                     operation_id=ticket.operation_id,
                 )
             return await self._execute_pending(context, pending)
+        # No audit re-check here: this retry is a new tools/call, and it has
+        # just come through the audit gate again.
         with approved_through(APPROVED_BY_ELICITATION):
             return await call_next(context)
 
@@ -1267,6 +1270,10 @@ class ApprovalMiddleware(Middleware):
                 nonlocal settled
                 settled = True
                 self.tickets.finish(nonce, recorded=outcome is None)
+                if outcome is not None:
+                    # Released after this run stopped: arm a retry, after the backoff.
+                    self._retry_after = time.time() + RECORD_RETRY_SECONDS
+                    self._schedule_sweep()
 
             try:
                 if ticket.pending_token is not None:
@@ -1354,6 +1361,7 @@ class ApprovalMiddleware(Middleware):
         confirm = await _lookup_tool(context, CONFIRM_TOOL)
         if confirm is None:
             raise _Refused("the confirm step is not available on this server", pending=pending)
+        _refuse_if_audit_unavailable(pending)
         with approved_through(APPROVED_BY_ELICITATION):
             return await confirm.run({"token": pending.token})
 
@@ -1441,6 +1449,23 @@ _SWEEP_SLACK_SECONDS: Final = 0.05
 
 #: How long the recorder waits after a failed run before trying again.
 RECORD_RETRY_SECONDS: Final = 30.0
+
+
+def _refuse_if_audit_unavailable(pending: PendingAction | None) -> None:
+    """Refuse an approved change the audit log cannot record now.
+
+    The audit gate admits a call before anyone is asked, and the sink can
+    stall while the person decides (#292). Checked again after the yes, just
+    before the change runs, on the paths where the change runs inside the
+    same tools/call that asked (the pushed-question era, and queued previews).
+    """
+    if audit.is_unavailable():
+        raise _Refused(
+            "the audit log cannot record the change now (a write to the audit sink has "
+            "stalled, or too many records are waiting); nothing was changed, ask again "
+            "once it recovers",
+            pending=pending,
+        )
 
 
 def _prompt_or_refuse(**kwargs: Any) -> str:

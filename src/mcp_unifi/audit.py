@@ -368,7 +368,8 @@ class AuditLog:
     * While one write has run longer than ``write_bound``, :attr:`stalled` is
       true: :meth:`emit` queues and returns without waiting, and
       :class:`mcp_unifi.scoping.AuditStallMiddleware` refuses every tool that
-      changes state before it reaches the controller (``denied_by:
+      changes state before it reaches the controller (also while the backlog
+      is full, :attr:`unavailable`) (``denied_by:
       "audit"``). Before this, such a call made its change and then hung
       waiting for the log, so the caller could retry a change that had
       already happened. Reads still run.
@@ -433,6 +434,16 @@ class AuditLog:
         """True while one write has run longer than the bound."""
         since = self._writing_since
         return since is not None and time.monotonic() - since >= self._write_bound
+
+    @property
+    def unavailable(self) -> bool:
+        """True when a new record may not be written: stalled, or the backlog is full.
+
+        A sink that finishes every write within the bound can still fall
+        behind the call rate; once the backlog is full a record is dropped, so
+        a change made then would have no record either.
+        """
+        return self.stalled or self._waiting >= self._max_backlog
 
     def status(self) -> dict[str, Any]:
         """Runtime state for ``/health``: stalled, records waiting, records dropped."""
@@ -550,9 +561,13 @@ class AuditLog:
                     event, done, on_written = item
                     try:
                         outcome = await self._write_one(event)
-                    except asyncio.CancelledError as exc:
+                    except asyncio.CancelledError:
+                        # The event loop is closing under a write that may still
+                        # land from its thread. Its outcome is unknown, so
+                        # ``on_written`` is not told either way: a caller that
+                        # retried would write it twice.
                         self._waiting -= 1
-                        self._settle(done, on_written, exc)
+                        self._settle(done, None, None)
                         raise
                     self._waiting -= 1
                     self._settle(done, on_written, outcome)
@@ -706,6 +721,10 @@ class AuditLog:
                 "leave no gap in the file",
                 self._waiting,
             )
+        if self._writing_since is not None:
+            # A write is still blocked in its thread. Closing the sink now could
+            # wait on the same lock (the syslog handler's), so leave it open.
+            return
         await self._sink.aclose()
 
 
@@ -825,9 +844,12 @@ def set_audit_log(audit_log: AuditLog | None) -> None:
     _AUDIT_LOG = audit_log
 
 
-def is_stalled() -> bool:
-    """Whether the process-wide log is stalled, without building it."""
-    return _AUDIT_LOG is not None and _AUDIT_LOG.stalled
+def is_unavailable() -> bool:
+    """Whether the process-wide log cannot take a record now, without building it.
+
+    See :attr:`AuditLog.unavailable`.
+    """
+    return _AUDIT_LOG is not None and _AUDIT_LOG.unavailable
 
 
 def runtime_status() -> dict[str, Any]:
@@ -945,7 +967,7 @@ __all__ = [
     "drain_on_shutdown",
     "emit",
     "get_audit_log",
-    "is_stalled",
+    "is_unavailable",
     "parse_jsonl",
     "runtime_status",
     "scrub",

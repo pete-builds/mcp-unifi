@@ -1953,6 +1953,70 @@ async def test_a_write_that_fails_after_the_wait_releases_its_ticket(tmp_path: P
 
 
 @pytest.mark.asyncio
+async def test_a_late_release_arms_the_recorder_again(tmp_path: Path) -> None:
+    """Released after the run stopped, the ticket gets a retry timer of its own."""
+    path = tmp_path / "rearm.jsonl"
+
+    class LateFailure(_GatedSink):
+        async def write(self, event: Any) -> None:
+            await self.release.wait()
+            raise OSError("No space left on device")
+
+    sink = LateFailure(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    gate._schedule_sweep()
+    assert gate._timer is None, "a claimed ticket should arm nothing yet"
+    sink.release.set()
+    await asyncio.sleep(0.05)
+    assert gate._timer is not None, "the released ticket was left with no retry"
+    gate._timer.cancel()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_change_is_refused_if_the_audit_log_stalls_meanwhile(
+    stub_state: StubState, audit_log_path: Path, era: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit gate let the call in; the sink stalled while the person decided."""
+    from mcp_unifi import audit as audit_mod
+
+    async def stall() -> None:
+        monkeypatch.setattr(audit_mod, "is_unavailable", lambda: True)
+
+    before = _vlan_count(stub_state)
+    person = Person(APPROVE, before=stall)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert "audit log cannot record" in _text(result)
+    assert _vlan_count(stub_state) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_delete_is_refused_if_the_audit_log_stalls_meanwhile(
+    stub_state: StubState, audit_log_path: Path, era: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The preview path runs the queued delete directly; it checks again too."""
+    from mcp_unifi import audit as audit_mod
+
+    async def stall() -> None:
+        monkeypatch.setattr(audit_mod, "is_unavailable", lambda: True)
+
+    target = _lab_network(stub_state)["_id"]
+    person = Person(APPROVE, before=stall)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("delete_vlan", {"network_id": target}, raise_on_error=False)
+    assert result.is_error
+    assert "audit log cannot record" in _text(result)
+    assert any(n["_id"] == target for n in stub_state.networks)
+
+
+@pytest.mark.asyncio
 async def test_a_stuck_write_is_waited_for_and_lands_once(tmp_path: Path) -> None:
     """The recorder waits on a slow sink, keeps the ticket meanwhile, and writes once.
 

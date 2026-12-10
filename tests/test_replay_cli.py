@@ -619,3 +619,29 @@ def test_main_reports_bad_configuration_without_a_traceback(
 
     assert rc == 2
     assert "Real mode requires controller config" in capsys.readouterr().err
+
+
+def test_main_writes_the_audit_queue_before_its_loop_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replayed call can return before its record is written (#292)."""
+    log = tmp_path / "audit.jsonl"
+    event = {
+        "ts": "2026-05-14T00:00:00Z",
+        "controller": "default",
+        "tool": "list_devices",
+        "args": {},
+        "result": None,
+        "success": True,
+        "latency_ms": 1.0,
+    }
+    log.write_text(json.dumps(event) + "\n", encoding="utf-8")
+    drained: list[bool] = []
+
+    async def drain() -> None:
+        drained.append(True)
+
+    monkeypatch.setattr(replay_mod.audit, "drain_on_shutdown", drain)
+    monkeypatch.setattr(replay_mod, "_build_server", lambda *, stub_mode: _StubServer())
+    assert replay_mod.main([str(log)]) == 0
+    assert drained == [True]

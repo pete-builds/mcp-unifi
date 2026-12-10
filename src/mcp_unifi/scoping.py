@@ -408,10 +408,11 @@ class WriteGateMiddleware(Middleware):
 
 
 class AuditStallMiddleware(Middleware):
-    """Refuse every tool that changes state while the audit log is stalled (#292).
+    """Refuse every tool that changes state while the audit log cannot record it (#292).
 
-    Stalled means one write to the audit sink has run past the write bound
-    (:attr:`mcp_unifi.audit.AuditLog.stalled`): an audit file on a hung mount.
+    That is while one write to the audit sink has run past the write bound (an
+    audit file on a hung mount), or the backlog is full
+    (:attr:`mcp_unifi.audit.AuditLog.unavailable`).
     A change made now would reach the controller with no record behind it, so
     it is refused before it gets there, with the same envelope, span and
     audit record as the read-only gate (the record is queued and lands in
@@ -427,17 +428,18 @@ class AuditStallMiddleware(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, Any],
     ) -> Any:
-        if not audit.is_stalled():
+        if not audit.is_unavailable():
             return await call_next(context)
         tool_name = context.message.name
         tool = await _lookup_tool(context, tool_name)
-        if tool is None or not _tool_is_mutating(tool):
+        # As the read-only gate: only a tool known to be a read goes through.
+        if tool is not None and not _tool_is_mutating(tool):
             return await call_next(context)
         message = (
-            f"{tool_name} changes state and the audit log is stalled: a write to the "
-            f"audit sink has not finished. No call was made to the controller. Read "
-            f"tools are unaffected; retry once the audit sink recovers (/health shows "
-            f"audit.stalled)."
+            f"{tool_name} changes state and the audit log cannot record it now: a write "
+            f"to the audit sink has stalled, or too many records are waiting. No call "
+            f"was made to the controller. Read tools are unaffected; retry once the "
+            f"audit sink recovers (/health shows audit.stalled and audit.backlog)."
         )
         logger.error(
             "audit log stalled: refused a tool that changes state",
