@@ -13,6 +13,12 @@ Writes and mutations are **never** retried on a 5xx. The server drives every
 change through a dry-run/confirm/rollback model, and a blindly retried
 ``POST``/``PUT``/``DELETE`` could double-apply. Only ``GET`` — the idempotent
 read verb — is eligible for the 5xx retry.
+
+A write that fails after its request may have reached the controller (a read
+timeout, a dropped or reset connection) is never reported as a plain failure:
+the error says the outcome is unknown and carries ``outcome_unknown = True``
+(:func:`mcp_unifi.clients.errors.outcome_unknown`). Only a failure to connect
+(refused, connect or pool timeout) proves nothing was sent.
 """
 
 from __future__ import annotations
@@ -38,6 +44,28 @@ MAX_5XX_RETRIES = 2
 # Exposed as a module attribute so the test suite can monkeypatch it to 0 and
 # keep 5xx-path tests fast.
 BACKOFF_BASE_SECONDS = 0.25
+
+
+#: Transport failures that prove the request never reached the controller.
+#: ``ConnectError`` is handled (and retried) before these are checked.
+_NOTHING_SENT = (httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol)
+
+
+def _outcome_unknown(
+    error_cls: type[Exception], service: str, method: str, exc: Exception
+) -> Exception:
+    """The error for a write that failed after its request may have been applied."""
+    err = error_cls(
+        f"{service} {method} failed after the request was sent, and was not retried "
+        f"({type(exc).__name__}: "
+        f"{exc or 'no detail'}). The outcome is unknown: the controller may have applied "
+        f"the change. Check with the matching list or get tool before retrying, or a "
+        f"retry could apply it twice."
+    )
+    # Every client's error class takes it: UniFiError declares the attribute,
+    # and the Protect and Access errors are plain exceptions.
+    err.outcome_unknown = True  # type: ignore[attr-defined]
+    return err
 
 
 def _is_retryable_5xx(method: str, status_code: int) -> bool:
@@ -128,12 +156,13 @@ async def request_with_retry(
                 )
                 continue
             if method.upper() != "GET":
-                raise error_cls(
-                    f"{service} connection dropped after {method} was sent; not retried "
-                    f"because the controller may already have applied it: {exc}"
-                ) from exc
+                raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} connection failed: {exc}") from exc
+        except _NOTHING_SENT as exc:
+            raise error_cls(f"{service} transport error: {exc}") from exc
         except httpx.HTTPError as exc:
+            if method.upper() != "GET":
+                raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} transport error: {exc}") from exc
 
         if _is_retryable_5xx(method, resp.status_code) and fivexx_attempt < MAX_5XX_RETRIES:

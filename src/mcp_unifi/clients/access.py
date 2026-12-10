@@ -34,6 +34,9 @@ from mcp_unifi.models import UniFiRecord
 logger = logging.getLogger("mcp_unifi.access_client")
 
 
+#: Most pages :meth:`AccessClient._get_list` follows before refusing the list.
+_MAX_PAGES = 50
+
 #: Keys a ``{"code", "msg", "data"}`` style envelope can carry beside ``data``.
 _ENVELOPE_KEYS = frozenset({"code", "msg", "message", "data", "pagination"})
 
@@ -127,7 +130,17 @@ class AccessClient:
             )
         if not resp.content:
             return None
-        return parse_json_body(resp, f"Access {method} {path}")
+        body = parse_json_body(resp, f"Access {method} {path}")
+        code = body.get("code") if isinstance(body, dict) else None
+        if isinstance(code, str) and code != "SUCCESS":
+            # The hub refused with a 200. Read as data, the ``data: null``
+            # beside it became "no credentials", and an audit came back clean.
+            msg = body.get("msg") or body.get("message")
+            raise UniFiError(
+                f"Access {method} {path} returned {resp.status_code} with code {code}"
+                + (f": {msg}" if isinstance(msg, str) and msg else "")
+            )
+        return body
 
     @staticmethod
     def _ensure_record(result: Any) -> UniFiRecord:
@@ -140,18 +153,69 @@ class AccessClient:
         return {}
 
     @staticmethod
-    def _ensure_list(result: Any) -> list[UniFiRecord]:
+    def _ensure_list(result: Any, label: str = "") -> list[UniFiRecord]:
+        """A list read's records. No body is an empty list; any other shape raises."""
+        if result is None:
+            return []
         result = _unwrap_envelope(result)
         if isinstance(result, list):
             return [item for item in result if isinstance(item, dict)]
-        return []
+        raise UniFiError(
+            f"Access GET {label} returned {type(result).__name__} where a list was expected"
+        )
+
+    async def _get_list(self, path: str, *, cap: int | None = None) -> list[UniFiRecord]:
+        """Every record of a list read, following ``pagination`` when the hub pages.
+
+        A body whose ``pagination.total`` is more than it carried is a first
+        page. The rest are asked for with ``page_num`` and ``page_size``, the
+        names the hub echoes back; not verified on a hub that pages. A hub that
+        answers a later page with the same records, or stops short of
+        ``total``, raises instead of handing back part of the list as if it
+        were all of it. ``cap`` stops early once that many records are in hand.
+        """
+        body = await self._request("GET", path)
+        records = self._ensure_list(body, path)
+        pagination = body.get("pagination") if isinstance(body, dict) else None
+        total = pagination.get("total") if isinstance(pagination, dict) else None
+        if not isinstance(total, int) or len(records) >= total:
+            return records
+        assert isinstance(pagination, dict)
+        size = pagination.get("page_size")
+        size = size if isinstance(size, int) and size > 0 else len(records)
+        page = pagination.get("page_num")
+        page = page if isinstance(page, int) else 1
+        last = records
+        sep = "&" if "?" in path else "?"
+        for _ in range(_MAX_PAGES):
+            if (cap is not None and len(records) >= cap) or len(records) >= total:
+                return records
+            page += 1
+            batch = self._ensure_list(
+                await self._request("GET", f"{path}{sep}page_num={page}&page_size={size}"), path
+            )
+            if not batch:
+                break
+            if batch == last:
+                raise UniFiError(
+                    f"Access GET {path} answered page {page} with the records of the page "
+                    f"before; it reports {total} records, so the list cannot be read whole"
+                )
+            records.extend(batch)
+            last = batch
+        if (cap is not None and len(records) >= cap) or len(records) >= total:
+            return records
+        raise UniFiError(
+            f"Access GET {path} reports {total} records but {len(records)} came back; "
+            "refusing to report part of the list as all of it"
+        )
 
     # ------------------------------------------------------------------
     # Doors
     # ------------------------------------------------------------------
 
     async def list_doors(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/doors"))
+        return await self._get_list("/doors")
 
     async def get_door(self, door_id: str) -> UniFiRecord:
         return self._ensure_record(
@@ -159,14 +223,14 @@ class AccessClient:
         )
 
     async def list_door_groups(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/door_groups"))
+        return await self._get_list("/door_groups")
 
     # ------------------------------------------------------------------
     # Access policies
     # ------------------------------------------------------------------
 
     async def list_access_policies(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/access_policies"))
+        return await self._get_list("/access_policies")
 
     async def get_access_policy(self, policy_id: str) -> UniFiRecord:
         return self._ensure_record(
@@ -178,7 +242,7 @@ class AccessClient:
     # ------------------------------------------------------------------
 
     async def list_credentials(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/credentials"))
+        return await self._get_list("/credentials")
 
     async def get_credential(self, credential_id: str) -> UniFiRecord:
         return self._ensure_record(
@@ -192,7 +256,7 @@ class AccessClient:
     # ------------------------------------------------------------------
 
     async def list_visitors(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/visitors"))
+        return await self._get_list("/visitors")
 
     async def get_visitor(self, visitor_id: str) -> UniFiRecord:
         return self._ensure_record(
@@ -223,14 +287,14 @@ class AccessClient:
         if door_id:
             parts.append(f"door_id={path_segment(door_id, 'door_id')}")
         query = "&".join(parts)
-        return self._ensure_list(await self._request("GET", f"/events?{query}"))
+        return await self._get_list(f"/events?{query}", cap=limit)
 
     # ------------------------------------------------------------------
     # Devices
     # ------------------------------------------------------------------
 
     async def list_devices(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/devices"))
+        return await self._get_list("/devices")
 
     async def get_device(self, device_id: str) -> UniFiRecord:
         return self._ensure_record(
@@ -245,7 +309,7 @@ class AccessClient:
         return self._ensure_record(await self._request("GET", "/system/info"))
 
     async def list_users(self) -> list[UniFiRecord]:
-        return self._ensure_list(await self._request("GET", "/users"))
+        return await self._get_list("/users")
 
 
 __all__ = ["AccessClient"]

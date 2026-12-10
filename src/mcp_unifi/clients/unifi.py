@@ -124,8 +124,22 @@ class UniFiClient:
             return None
         body = self._json_or_raise(resp, f"UniFi {method} {path}")
         # Legacy UniFi controller wraps payloads in {"meta": {...}, "data": [...]}.
-        if isinstance(body, dict) and "data" in body:
-            return body["data"]
+        if isinstance(body, dict):
+            meta = body.get("meta")
+            if isinstance(meta, dict) and meta.get("rc") == "error":
+                # The controller refused, whatever the status said. Read as
+                # data, the empty ``data`` next to it became "no rules" or a
+                # created record of ``{}``.
+                msg = meta.get("msg")
+                error = UniFiError(
+                    f"UniFi {method} {path} returned {resp.status_code} with rc=error"
+                    + (f": {msg}" if isinstance(msg, str) and msg else "")
+                )
+                error.status = resp.status_code
+                error.detail = msg if isinstance(msg, str) else ""
+                raise error
+            if "data" in body:
+                return body["data"]
         return body
 
     async def _v2_request(
@@ -166,6 +180,27 @@ class UniFiClient:
         if not resp.content:
             return None
         return self._json_or_raise(resp, f"UniFi {method} (v2) {path}")
+
+    @staticmethod
+    def _as_list(result: Any, label: str) -> list[UniFiRecord]:
+        """A list read's records, or an error naming the shape it got instead.
+
+        A bare list, or a ``{"data": [...]}`` wrapper, is the answer. No body
+        is an empty list. Anything else (an error object, a dict where a list
+        belongs) raises: turned into ``[]`` it read as "nothing configured",
+        and ``audit_open_ports`` reported a clean WAN off a read that failed
+        (issue #112 was the same class).
+        """
+        if result is None:
+            return []
+        if isinstance(result, dict) and "data" in result:
+            result = result["data"]
+        if isinstance(result, list):
+            return [r for r in result if isinstance(r, dict)]
+        raise UniFiError(
+            f"UniFi GET {label} returned {type(result).__name__} where a list was expected; "
+            "the controller's API may have changed"
+        )
 
     @staticmethod
     def _json_or_raise(resp: httpx.Response, label: str) -> Any:
@@ -271,7 +306,7 @@ class UniFiClient:
         taken together safely in either direction.
         """
         result = await self._v2_request("GET", "/firewall-policies")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /firewall-policies")
 
     async def list_firewall_zones(self) -> list[UniFiRecord]:
         """List Zone-Based Firewall zones via the v2 API (``/firewall/zone``).
@@ -283,7 +318,7 @@ class UniFiClient:
         behaviour on a legacy-ruleset site as :meth:`list_firewall_policies`.
         """
         result = await self._v2_request("GET", "/firewall/zone")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /firewall/zone")
 
     async def list_port_profiles(self) -> list[UniFiRecord]:
         return await self._get("/rest/portconf") or []
@@ -318,11 +353,7 @@ class UniFiClient:
             return []
         body = parse_json_body(resp, "UniFi GET apgroups")
         # v2 endpoint returns a bare list (not the legacy meta+data envelope).
-        if isinstance(body, list):
-            return body
-        if isinstance(body, dict) and "data" in body:
-            return body["data"] if isinstance(body["data"], list) else []
-        return []
+        return self._as_list(body, "(v2) /apgroups")
 
     async def list_clients(self) -> list[UniFiRecord]:
         """Return currently active wireless and wired clients on the gateway.
@@ -404,7 +435,7 @@ class UniFiClient:
         JSON list (no legacy envelope).
         """
         result = await self._v2_request("GET", "/trafficrules")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /trafficrules")
 
     async def create_traffic_rule(self, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request("POST", "/trafficrules", json=payload)
@@ -428,7 +459,7 @@ class UniFiClient:
         JSON list (no legacy envelope).
         """
         result = await self._v2_request("GET", "/trafficroutes")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /trafficroutes")
 
     async def update_traffic_route(self, route_id: str, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request(
@@ -451,7 +482,7 @@ class UniFiClient:
         and ``network_ids`` (scope), ``safe_search``, and a ``schedule`` block.
         """
         result = await self._v2_request("GET", "/content-filtering")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /content-filtering")
 
     async def update_content_filter(self, filter_id: str, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request(
@@ -1177,8 +1208,7 @@ class UniFiClient:
         ``mac`` (the affected client), and ``timestamps`` (a list of epoch-ms
         occurrence times). Returns an empty list on a clean network.
         """
-        result = await self._get("/stat/anomalies") or []
-        return result if isinstance(result, list) else []
+        return self._as_list(await self._get("/stat/anomalies"), "/stat/anomalies")
 
     # ------------------------------------------------------------------
     # Site settings (Threat Management, Honeypot, Teleport)

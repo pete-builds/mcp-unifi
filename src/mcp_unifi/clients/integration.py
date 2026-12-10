@@ -65,6 +65,10 @@ V1_WRITE_TIMEOUT_SECONDS = 60.0
 _V1_CONNECT_TIMEOUT_SECONDS = 15.0
 _V1_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
+#: Page size for v1 list reads, and the most pages :meth:`_list_all` reads.
+_PAGE_LIMIT = 200
+_MAX_PAGES = 50
+
 
 def _created_id(created: Any, what: str) -> str:
     """The ``id`` of a record the Integration API just created, or raise.
@@ -135,41 +139,26 @@ class IntegrationWrites:
     async def _request(self, method: str, path: str, json: dict[str, Any] | None = None) -> Any:
         url = f"{self.client._base}/integration/v1{path}"
         is_write = method.upper() not in _V1_READ_METHODS
-        try:
-            resp = await request_with_retry(
-                self.client._client,
-                method,
-                url,
-                logger=logger,
-                service="UniFi Integration",
-                error_cls=UniFiError,
-                json=json,
-                timeout=(
-                    httpx.Timeout(
-                        V1_WRITE_TIMEOUT_SECONDS,
-                        connect=_V1_CONNECT_TIMEOUT_SECONDS,
-                        pool=_V1_CONNECT_TIMEOUT_SECONDS,
-                    )
-                    if is_write
-                    else None
-                ),
-            )
-        except UniFiError as exc:
-            cause = exc.__cause__
-            # A ConnectTimeout or PoolTimeout means nothing reached the console,
-            # so only a timeout after the request was sent leaves the outcome unknown.
-            if (
-                is_write
-                and isinstance(cause, httpx.TimeoutException)
-                and not isinstance(cause, httpx.ConnectTimeout | httpx.PoolTimeout)
-            ):
-                raise UniFiError(
-                    f"UniFi Integration {method} {path} timed out after "
-                    f"{V1_WRITE_TIMEOUT_SECONDS:g}s. The outcome is unknown: the "
-                    f"console may have applied the change. Check with the matching "
-                    f"list or get tool before retrying, or a retry could apply it twice."
-                ) from cause
-            raise
+        # A write that fails after it was sent comes back marked outcome
+        # unknown (request_with_retry); one that never connected does not.
+        resp = await request_with_retry(
+            self.client._client,
+            method,
+            url,
+            logger=logger,
+            service=f"UniFi Integration {path}",
+            error_cls=UniFiError,
+            json=json,
+            timeout=(
+                httpx.Timeout(
+                    V1_WRITE_TIMEOUT_SECONDS,
+                    connect=_V1_CONNECT_TIMEOUT_SECONDS,
+                    pool=_V1_CONNECT_TIMEOUT_SECONDS,
+                )
+                if is_write
+                else None
+            ),
+        )
         if 400 <= resp.status_code < 500:
             # Same scrubbing as the message: ``detail`` is logged by _fallback
             # under a key the log redactor does not treat as sensitive.
@@ -475,16 +464,44 @@ class IntegrationWrites:
         return site
 
     async def _list_all(self, path: str) -> list[UniFiRecord]:
+        """Every record of a paged v1 list, or an error; never part of it as all of it.
+
+        Pages by ``offset``. Stops at ``totalCount``, or, when a body leaves
+        it out, at the first page shorter than the limit. A page that repeats
+        the one before (a console ignoring ``offset``), a body that is not a
+        page, or more than :data:`_MAX_PAGES` pages raises: a restore plans
+        creates from this list, and a policy missing from it would be created
+        twice.
+        """
         records: list[UniFiRecord] = []
         offset = 0
-        while True:
-            body = await self._request("GET", f"{path}?limit=200&offset={offset}")
-            page = body.get("data", []) if isinstance(body, dict) else []
+        previous: list[Any] | None = None
+        for _ in range(_MAX_PAGES):
+            body = await self._request("GET", f"{path}?limit={_PAGE_LIMIT}&offset={offset}")
+            page = body.get("data") if isinstance(body, dict) else None
+            if not isinstance(page, list):
+                raise UniFiError(
+                    f"UniFi Integration GET {path} returned no page of records "
+                    f"({type(body).__name__}); the console's API may have changed"
+                )
+            if page and page == previous:
+                raise UniFiError(
+                    f"UniFi Integration GET {path} answered offset {offset} with the page "
+                    "before it; the list cannot be read whole"
+                )
             records.extend(r for r in page if isinstance(r, dict))
-            total = body.get("totalCount") if isinstance(body, dict) else None
             offset += len(page)
-            if not page or not isinstance(total, int) or offset >= total:
+            total = body.get("totalCount")
+            if isinstance(total, int):
+                if not page or offset >= total:
+                    return records
+            elif len(page) < _PAGE_LIMIT:
                 return records
+            previous = page
+        raise UniFiError(
+            f"UniFi Integration GET {path} ran past {_MAX_PAGES} pages; "
+            "refusing to report part of the list as all of it"
+        )
 
     async def list_firewall_zones(self) -> list[UniFiRecord]:
         site = await self._zbf_site()

@@ -38,6 +38,20 @@ class UniFiError(RuntimeError):
 
     status: int | None = None
     detail: str = ""
+    #: True when a write failed after the request may have reached the
+    #: controller, so it may have been applied. See :func:`outcome_unknown`.
+    outcome_unknown: bool = False
+
+
+def outcome_unknown(exc: BaseException) -> bool:
+    """True when ``exc`` is a write whose request may have been applied.
+
+    Set by :func:`mcp_unifi.clients.retry.request_with_retry` on any client's
+    error class: a write that timed out or lost its connection after the
+    request was sent. The caller must not treat it as "nothing happened":
+    not retry it, and not roll back steps it may depend on.
+    """
+    return getattr(exc, "outcome_unknown", False) is True
 
 
 class UniFiUnsupportedError(UniFiError):

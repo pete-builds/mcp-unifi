@@ -85,9 +85,8 @@ PER_ITEM_STORES: dict[tuple[str, str, str], str] = {
 KNOWN_PRODUCERS: frozenset[tuple[str, str, str]] = frozenset(
     {
         ("modules/network/_common.py", "err", "make_err"),
-        ("modules/network/composites.py", "_fail", "create_iot_network"),
-        ("modules/network/composites.py", "_fail", "provision_homelab_service"),
-        ("modules/network/composites.py", "_fail", "create_guest_network"),
+        # The three composites' failure envelopes, rollback and outcome unknown.
+        ("modules/network/composites.py", "_failure", ""),
         ("modules/network/backup.py", "_execute", "restore_config"),
         ("modules/network/clients.py", "update_clients", "register"),
         ("modules/protect/__init__.py", "_fail", "provision_camera"),

@@ -1247,3 +1247,72 @@ async def test_audit_reports_a_wan_accept_rule_that_also_admits_new_connections(
     result = await _call(stub_server, "audit_open_ports")
     names = [r["name"] for r in result["wan_accept_rules"]]
     assert names == ["SSH in"]  # the seeded established/related rule stays filtered
+
+
+@respx.mock
+async def test_real_iot_network_does_not_roll_back_around_an_unknown_outcome(
+    real_server: FastMCP,
+) -> None:
+    """The WLAN POST timed out after sending: it may exist, pointing at the network.
+
+    Deleting the network would leave that SSID pointing at nothing while the
+    report said "rolled back". Nothing is undone, and the envelope names what
+    exists and what may.
+    """
+    _mock_default_apgroups()
+    _mock_lan_networks()
+    respx.post(f"{BASE}/rest/networkconf").mock(
+        return_value=httpx.Response(200, json={"data": [{"_id": "uk-net"}]})
+    )
+    respx.post(f"{BASE}/rest/wlanconf").mock(side_effect=httpx.ReadTimeout("read timed out"))
+    net_delete = respx.delete(f"{BASE}/rest/networkconf/uk-net").mock(
+        return_value=httpx.Response(200)
+    )
+    result = await _call(
+        real_server, "create_iot_network", {"name": "IoT", "vlan_id": 41, "passphrase": "pp-1"}
+    )
+    assert result["outcome_unknown"] == "wlan"
+    assert "outcome is unknown" in result["error"]
+    assert result["rolled_back"] == []
+    assert result["rollback_complete"] is False
+    assert result["partial"]["network"]["_id"] == "uk-net"
+    assert not net_delete.called
+
+
+@respx.mock
+async def test_real_iot_network_rolls_back_when_the_write_never_connected(
+    real_server: FastMCP,
+) -> None:
+    _mock_default_apgroups()
+    _mock_lan_networks()
+    respx.post(f"{BASE}/rest/networkconf").mock(
+        return_value=httpx.Response(200, json={"data": [{"_id": "ct-net"}]})
+    )
+    respx.post(f"{BASE}/rest/wlanconf").mock(side_effect=httpx.ConnectTimeout("no route"))
+    net_delete = respx.delete(f"{BASE}/rest/networkconf/ct-net").mock(
+        return_value=httpx.Response(200)
+    )
+    result = await _call(
+        real_server, "create_iot_network", {"name": "IoT", "vlan_id": 42, "passphrase": "pp-2"}
+    )
+    assert "outcome_unknown" not in result
+    assert net_delete.called
+    assert result["rollback_complete"] is True
+
+
+@respx.mock
+async def test_real_iot_network_says_when_rollback_left_something(
+    real_server: FastMCP,
+) -> None:
+    _mock_default_apgroups()
+    _mock_lan_networks()
+    respx.post(f"{BASE}/rest/networkconf").mock(
+        return_value=httpx.Response(200, json={"data": [{"_id": "lf-net"}]})
+    )
+    respx.post(f"{BASE}/rest/wlanconf").mock(return_value=httpx.Response(500, text="boom"))
+    respx.delete(f"{BASE}/rest/networkconf/lf-net").mock(return_value=httpx.Response(500))
+    result = await _call(
+        real_server, "create_iot_network", {"name": "IoT", "vlan_id": 43, "passphrase": "pp-3"}
+    )
+    assert result["rollback_complete"] is False
+    assert any(a.get("deleted") is False for a in result["rolled_back"])

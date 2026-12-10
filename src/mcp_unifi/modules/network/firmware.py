@@ -59,6 +59,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.mac import same_mac
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
@@ -395,7 +396,16 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
             try:
                 accepted = await backend.upgrade_device(step.mac)
             except UniFiError as exc:
-                accepted, step.detail = False, f"the upgrade command failed: {exc}"
+                if outcome_unknown(exc):
+                    # The command may have reached the controller. Never send
+                    # it again; watch the device, which settles it either way.
+                    logger.warning(
+                        "firmware update: command outcome unknown, watching the device",
+                        extra={"job_id": job.job_id, "mac": step.mac},
+                    )
+                    accepted = True
+                else:
+                    accepted, step.detail = False, f"the upgrade command failed: {exc}"
             except Exception as exc:  # a transport error the client did not wrap
                 accepted = False
                 step.detail = f"the upgrade command failed ({type(exc).__name__})"

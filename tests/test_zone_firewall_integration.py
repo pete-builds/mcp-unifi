@@ -439,3 +439,35 @@ async def test_iot_composite_rolls_back_a_v1_network_it_could_not_read_back(
     assert {"network": "new-net", "deleted": True} in result["rolled_back"]
     assert v1_delete.called
     assert not priv_post.called
+
+
+@respx.mock
+async def test_list_without_total_count_reads_until_a_short_page(client: UniFiClient) -> None:
+    """No totalCount used to mean "page one is all of it": 200 of 201 came back."""
+    _mock_site()
+    full = [{**POLICY, "id": f"p{i}"} for i in range(200)]
+    route = respx.get(f"{INT}/firewall/policies")
+    route.side_effect = [
+        httpx.Response(200, json={"data": full}),
+        httpx.Response(200, json={"data": [{**POLICY, "id": "last"}]}),
+    ]
+    records = await IntegrationWrites(client).list_firewall_policies()
+    assert len(records) == 201
+
+
+@respx.mock
+async def test_list_raises_when_the_console_ignores_offset(client: UniFiClient) -> None:
+    _mock_site()
+    respx.get(f"{INT}/firewall/policies").mock(return_value=_page([POLICY], total=1_000_000))
+    with pytest.raises(UniFiError, match="cannot be read whole"):
+        await IntegrationWrites(client).list_firewall_policies()
+
+
+@respx.mock
+async def test_list_raises_on_a_body_that_is_not_a_page(client: UniFiClient) -> None:
+    _mock_site()
+    respx.get(f"{INT}/firewall/policies").mock(
+        return_value=httpx.Response(200, json={"error": "nope"})
+    )
+    with pytest.raises(UniFiError, match="no page of records"):
+        await IntegrationWrites(client).list_firewall_policies()

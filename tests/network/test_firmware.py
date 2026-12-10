@@ -883,3 +883,31 @@ async def test_a_device_downgraded_before_its_turn_is_not_done(
     assert status["steps"][1]["status"] == "failed"
     assert "nothing was sent" in status["steps"][1]["detail"]
     assert _upgrade_calls(stub_state) == [AP]
+
+
+async def test_an_upgrade_command_of_unknown_outcome_is_watched_not_resent(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    """The command timed out after sending; the AP is updating anyway.
+
+    The job used to stop, saying the rest were not touched, while the AP
+    flashed. Now it watches the device, which settles the outcome, and never
+    sends the command twice.
+    """
+    _offer(stub_state, AP, "8.0.1")
+    original = stub_state.upgrade_device
+
+    def landed_then_lost(mac: str) -> Any:
+        stub_state.upgrade_device = original  # type: ignore[method-assign]
+        original(mac)
+        exc = UniFiError("UniFi POST failed after the request was sent. The outcome is unknown")
+        exc.outcome_unknown = True
+        raise exc
+
+    stub_state.upgrade_device = landed_then_lost  # type: ignore[method-assign]
+    started = await _start(stub_server)
+    await _finish(started["job_id"])
+
+    status = await _call(stub_server, "get_firmware_update_status", {"job_id": started["job_id"]})
+    assert status["status"] == "succeeded", status
+    assert _upgrade_calls(stub_state) == [AP]

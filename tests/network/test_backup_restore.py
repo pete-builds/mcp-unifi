@@ -1568,3 +1568,39 @@ async def test_restore_still_deletes_when_a_section_is_an_explicit_empty_list(
     assert {a["type"] for a in deletes} == {"port_forwards"}
     assert len(deletes) == len(fresh_state.port_forwards)
     assert not any("no section for" in w for w in dry["warnings"])
+
+
+def _landed_then_lost(state: StubState, method: str) -> None:
+    """The next ``method`` call is applied, then reported as a write of unknown outcome."""
+    original = getattr(state, method)
+
+    def once(*args: Any, **kwargs: Any) -> Any:
+        setattr(state, method, original)
+        original(*args, **kwargs)
+        exc = UniFiError("UniFi POST failed after the request was sent. The outcome is unknown")
+        exc.outcome_unknown = True
+        raise exc
+
+    setattr(state, method, once)
+
+
+async def test_an_unknown_outcome_stops_the_restore_without_rolling_back(
+    fresh_state: StubState, fresh_server: FastMCP
+) -> None:
+    envelope = await _call(fresh_server, "backup_config", {})
+    backup_json = json.dumps(envelope)
+    fresh_state.delete_wlan(fresh_state.wlans[0]["_id"])
+    fresh_state.delete_firewall_rule(fresh_state.firewall_rules[0]["_id"])
+    rule_name = envelope["resources"]["firewall_rules"][0]["name"]
+    _landed_then_lost(fresh_state, "create_firewall_rule")
+
+    result = await _restore_applying(fresh_server, backup_json)
+
+    assert result["outcome_unknown"]["type"] == "firewall_rules"
+    assert result["rolled_back"] == []
+    assert result["rollback_complete"] is False
+    assert "Nothing was rolled back" in result["error"]
+    # The WLAN created before it is still there, and listed as applied.
+    assert any(a.get("result") == "created" and a["type"] == "wlans" for a in result["partial"])
+    # The rule did land; the report says it may have.
+    assert any(r.get("name") == rule_name for r in fresh_state.firewall_rules)
