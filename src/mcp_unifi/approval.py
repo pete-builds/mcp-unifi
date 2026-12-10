@@ -144,6 +144,7 @@ from mcp_unifi.modules.network._pending import (
 )
 from mcp_unifi.redaction import REDACTED_OUTPUT, is_sensitive, redact
 from mcp_unifi.scoping import (
+    DENIED_BY_AUDIT,
     _attempted_args,
     _lookup_tool,
     record_schema_refusal,
@@ -892,11 +893,14 @@ class _Refused(Exception):
         *,
         pending: PendingAction | None = None,
         operation_id: str | None = None,
+        denied_by: str = DENIED_BY_APPROVAL,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.pending = pending
         self.operation_id = operation_id or (pending.operation_id if pending else None)
+        #: The control that refused: this gate, or the audit log (#292).
+        self.denied_by = denied_by
 
 
 # ---------------------------------------------------------------------------
@@ -1018,6 +1022,7 @@ class ApprovalMiddleware(Middleware):
                 arguments,
                 client_id=_client_id_or_none(),
                 operation_id=refused.operation_id,
+                denied_by=refused.denied_by,
             )
             return self._envelope(tool_name, refused.reason)
 
@@ -1246,19 +1251,32 @@ class ApprovalMiddleware(Middleware):
         """Record each question that expired unanswered, once, as a refusal.
 
         Runs on the recorder task, never inside a tool call. Each ticket is
-        claimed, its queued preview dropped, its record written, and only then
-        removed. A write that fails, or a recorder cancelled mid-write, leaves
-        the ticket in the store, so the next run records it; nothing is
-        shielded. The write has no time limit of its own: the file sink writes
-        in a thread no cancel can stop, so giving up on the wait would release
-        the audit lock while the record is still landing, out of chain order,
-        and the ticket would be recorded twice. The recorder is on no
-        request's path, so waiting costs no tool call more than a stuck sink
-        already does. Returns whether every due question was recorded.
+        claimed, its queued preview dropped and its record handed to the audit
+        log. The ticket stays claimed until the audit log reports what became
+        of that record (``on_written``), which can be after this run has
+        stopped waiting: the audit log writes a queued record in its place even
+        if nobody waits (issue #292). Written, the ticket is removed. Failed
+        or dropped, it is released for the next run. So a record is never
+        written twice and never lost to a write that failed late. A wait past
+        the audit log's bound, or a cancelled recorder, leaves the ticket
+        claimed for the write to settle. Returns whether every due question
+        was recorded.
         """
         while (claimed := self.tickets.claim_due()) is not None:
             nonce, ticket = claimed
-            written = False
+            settled = False
+
+            def settle(outcome: BaseException | None, nonce: str = nonce) -> None:
+                # Called by the audit log once this record's fate is known,
+                # which can be long after the wait below gave up.
+                nonlocal settled
+                settled = True
+                self.tickets.finish(nonce, recorded=outcome is None)
+                if outcome is not None:
+                    # Released after this run stopped: arm a retry, after the backoff.
+                    self._retry_after = time.time() + RECORD_RETRY_SECONDS
+                    self._schedule_sweep()
+
             try:
                 if ticket.pending_token is not None:
                     get_pending_actions().pop(ticket.pending_token)
@@ -1271,13 +1289,16 @@ class ApprovalMiddleware(Middleware):
                     client_id=ticket.client_id,
                     operation_id=ticket.operation_id,
                     strict=True,
+                    on_written=settle,
                 )
-                written = True
+            except audit.AuditWriteTimeoutError:
+                # Queued behind a stalled write. The ticket stays claimed until
+                # the write settles it; stop this run and back off.
+                return False
             except Exception:
-                written = False
-            finally:
-                self.tickets.finish(nonce, recorded=written)
-            if not written:
+                if not settled:
+                    # Failed before the record was queued.
+                    self.tickets.finish(nonce, recorded=False)
                 logger.error(
                     "an abandoned approval question could not be recorded; it stays "
                     "queued and the recorder tries again",
@@ -1342,6 +1363,7 @@ class ApprovalMiddleware(Middleware):
         confirm = await _lookup_tool(context, CONFIRM_TOOL)
         if confirm is None:
             raise _Refused("the confirm step is not available on this server", pending=pending)
+        _refuse_if_audit_unavailable(pending)
         with approved_through(APPROVED_BY_ELICITATION):
             return await confirm.run({"token": pending.token})
 
@@ -1379,8 +1401,13 @@ class ApprovalMiddleware(Middleware):
         client_id: str | None,
         operation_id: str | None,
         strict: bool = False,
+        on_written: audit.OnWritten | None = None,
+        denied_by: str = DENIED_BY_APPROVAL,
     ) -> None:
         """Record one refusal (``denied_by="approval"``): a span and an audit record.
+
+        ``denied_by`` is ``"audit"`` for an approved change the audit log could
+        no longer record when it was about to run (#292).
 
         ``strict`` re-raises a failed write, for the recorder, which must know
         whether the record landed. A tool call's refusal never raises.
@@ -1397,7 +1424,7 @@ class ApprovalMiddleware(Middleware):
                 mutates=tool_mutates(tool_name),
                 controller=controller,
                 client_id=client_id,
-                denied_by=DENIED_BY_APPROVAL,
+                denied_by=denied_by,
             ) as span:
                 span.set(telemetry.ATTR_OUTCOME, telemetry.OUTCOME_REFUSED)
             await audit.get_audit_log().emit(
@@ -1407,18 +1434,23 @@ class ApprovalMiddleware(Middleware):
                 result=None,
                 success=False,
                 latency_ms=0.0,
-                error=f"{message} Refused by the approval gate (MCP_UNIFI_APPROVAL=elicit).",
+                error=(
+                    f"{message} Refused by the approval gate (MCP_UNIFI_APPROVAL=elicit)."
+                    if denied_by == DENIED_BY_APPROVAL
+                    else message
+                ),
                 client_id=client_id,
-                denied_by=DENIED_BY_APPROVAL,
+                denied_by=denied_by,
                 operation_id=operation_id,
                 raise_errors=strict,
+                on_written=on_written,
             )
         except Exception:
             if strict:
                 raise
             logger.exception(
                 "failed to record a refused tool call in the audit log",
-                extra={"tool": tool_name, "denied_by": DENIED_BY_APPROVAL},
+                extra={"tool": tool_name, "denied_by": denied_by},
             )
 
 
@@ -1427,6 +1459,23 @@ _SWEEP_SLACK_SECONDS: Final = 0.05
 
 #: How long the recorder waits after a failed run before trying again.
 RECORD_RETRY_SECONDS: Final = 30.0
+
+
+def _refuse_if_audit_unavailable(pending: PendingAction) -> None:
+    """Refuse an approved queued change the audit log cannot record now (#292).
+
+    A queued preview runs through the confirm tool's body directly, not as a
+    tools/call, so the audit gate (which sits inside this one, beside the
+    tool) never sees it. The same check is made here, after the yes.
+    """
+    if audit.is_unavailable():
+        raise _Refused(
+            "the audit log cannot record the change now (a write to the audit sink has "
+            "stalled, or too many records are waiting); nothing was changed, ask again "
+            "once it recovers",
+            pending=pending,
+            denied_by=DENIED_BY_AUDIT,
+        )
 
 
 def _prompt_or_refuse(**kwargs: Any) -> str:

@@ -1850,7 +1850,13 @@ def _abandon(gate: ApprovalMiddleware, count: int) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -> None:
-    """Cancelled mid-batch, every unwritten ticket stays; the next run writes each once."""
+    """Cancelled mid-batch, nothing is lost and nothing is written twice.
+
+    The record being written when the cancel lands is already queued in the
+    audit log, which writes it once the sink recovers (issue #292). Its ticket
+    stays claimed until that write settles it, so no run writes it again.
+    Tickets not yet reached stay for the next run.
+    """
     path = tmp_path / "cancel.jsonl"
     sink = _GatedSink(path)
     set_audit_log(AuditLog(sink=sink))
@@ -1865,12 +1871,13 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     # Let the first record through, then block the second and cancel natively.
     real_write = sink.write
     writes = 0
+    stuck = asyncio.Event()
 
     async def write(event: Any) -> None:
         nonlocal writes
         writes += 1
         if writes == 2:
-            await asyncio.Event().wait()
+            await stuck.wait()
         await real_write(event)
 
     sink.write = write  # type: ignore[method-assign]
@@ -1880,8 +1887,12 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     with pytest.raises(asyncio.CancelledError):
         await task
     assert len(_approval_records(path)) == 1
+    # The second is queued behind the stuck write and stays claimed; the third waits.
     assert len(gate.tickets) == 2
+    stuck.set()
     sink.write = real_write  # type: ignore[method-assign]
+    await asyncio.sleep(0.05)
+    assert len(gate.tickets) == 1, "the written record did not settle its ticket"
     assert await gate.record_abandoned() is True
     records = _approval_records(path)
     assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1, 2]
@@ -1889,12 +1900,134 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+async def test_a_write_past_the_audit_bound_is_recorded_once(tmp_path: Path) -> None:
+    """A record queued behind a stalled sink is written once, and settles its ticket.
+
+    The recorder's wait gives up at the audit log's bound and the run stops to
+    back off. The record stays queued and its ticket stays claimed, so a run
+    in the meantime does not write it again; the write settles it.
+    """
+    path = tmp_path / "bounded.jsonl"
+    sink = _GatedSink(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 2)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    # A second run while the first record is stuck takes only the other ticket.
+    assert await gate.record_abandoned() is False
+    assert len(gate.tickets) == 2
+    sink.release.set()
+    await asyncio.sleep(0.1)
+    records = _approval_records(path)
+    assert sorted(r["args"]["vlan_id"] for r in records) == [0, 1]
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_fails_after_the_wait_releases_its_ticket(tmp_path: Path) -> None:
+    """The recorder stopped waiting; the sink then fails. The ticket is retried, not lost."""
+    path = tmp_path / "late.jsonl"
+
+    class LateFailure(_GatedSink):
+        async def write(self, event: Any) -> None:
+            if event.error and "nobody answered" in event.error:
+                await self.release.wait()
+                if self.block:
+                    raise OSError("No space left on device")
+            await self._file.write(event)
+
+    sink = LateFailure(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    sink.release.set()  # the write fails now, after the recorder gave up
+    await asyncio.sleep(0.05)
+    assert len(gate.tickets) == 1, "a record that never landed lost its ticket"
+    sink.block = False
+    assert await gate.record_abandoned() is True
+    assert len(_approval_records(path)) == 1
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_late_release_arms_the_recorder_again(tmp_path: Path) -> None:
+    """Released after the run stopped, the ticket gets a retry timer of its own."""
+    path = tmp_path / "rearm.jsonl"
+
+    class LateFailure(_GatedSink):
+        async def write(self, event: Any) -> None:
+            await self.release.wait()
+            raise OSError("No space left on device")
+
+    sink = LateFailure(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.1))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    gate._schedule_sweep()
+    assert gate._timer is None, "a claimed ticket should arm nothing yet"
+    sink.release.set()
+    await asyncio.sleep(0.05)
+    assert gate._timer is not None, "the released ticket was left with no retry"
+    gate._timer.cancel()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_change_is_refused_if_the_audit_log_stalls_meanwhile(
+    stub_state: StubState, audit_log_path: Path, era: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit gate let the call in; the sink stalled while the person decided."""
+    from mcp_unifi import audit as audit_mod
+
+    async def stall() -> None:
+        monkeypatch.setattr(audit_mod, "is_unavailable", lambda: True)
+
+    before = _vlan_count(stub_state)
+    person = Person(APPROVE, before=stall)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert result.is_error
+    assert "audit log cannot record" in _text(result)
+    assert _vlan_count(stub_state) == before
+    # The person said yes; the audit log is what stopped it, and the record says so.
+    refusals = [e for e in _events(audit_log_path) if e["denied_by"]]
+    assert [e["denied_by"] for e in refusals] == ["audit"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_approved_delete_is_refused_if_the_audit_log_stalls_meanwhile(
+    stub_state: StubState, audit_log_path: Path, era: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The preview path runs the queued delete directly; it checks again too."""
+    from mcp_unifi import audit as audit_mod
+
+    async def stall() -> None:
+        monkeypatch.setattr(audit_mod, "is_unavailable", lambda: True)
+
+    target = _lab_network(stub_state)["_id"]
+    person = Person(APPROVE, before=stall)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("delete_vlan", {"network_id": target}, raise_on_error=False)
+    assert result.is_error
+    assert "audit log cannot record" in _text(result)
+    assert any(n["_id"] == target for n in stub_state.networks)
+    refusals = [e for e in _events(audit_log_path) if e["denied_by"]]
+    assert [e["denied_by"] for e in refusals] == ["audit"]
+
+
+@pytest.mark.asyncio
 async def test_a_stuck_write_is_waited_for_and_lands_once(tmp_path: Path) -> None:
     """The recorder waits on a slow sink, keeps the ticket meanwhile, and writes once.
 
     That a stuck sink holds no tool call on the recorder is
-    ``test_no_tool_call_waits_for_the_recorder``; the audit log's own lock
-    still makes every audit write wait for a stuck sink, as it always has.
+    ``test_no_tool_call_waits_for_the_recorder``; that the audit log bounds
+    how long any caller waits is ``tests/test_audit_bounded.py``.
     """
     path = tmp_path / "stuck.jsonl"
     sink = _GatedSink(path)

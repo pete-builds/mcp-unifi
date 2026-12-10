@@ -210,6 +210,46 @@ async def test_audit_records_failure_and_reraises(
     assert ev["args"]["thing"] == "y"
 
 
+async def test_a_returned_error_envelope_is_recorded_as_a_failure(
+    file_sink_audit_log: tuple[Path, AuditLog],
+) -> None:
+    """A tool that returns the error envelope failed, and its record says so.
+
+    Until 0.36.0 it was recorded ``success: true`` because the body returned,
+    so a write the controller rejected read as a successful write.
+    """
+    log_path, _ = file_sink_audit_log
+
+    @audited("synthetic_rejected_tool", mutates=True, risk="medium")
+    async def rejected(controller: str = "default") -> str:
+        return json.dumps({"error": "HTTP 400: api.err.InvalidPayload", "stub_mode": False})
+
+    await rejected()
+
+    ev = _read_events(log_path)[0]
+    assert ev["success"] is False
+    assert ev["error"] == "HTTP 400: api.err.InvalidPayload"
+    assert ev["result"]["error"] == "HTTP 400: api.err.InvalidPayload"
+    assert ev["denied_by"] is None
+
+
+async def test_a_result_with_its_own_error_field_is_still_a_success(
+    file_sink_audit_log: tuple[Path, AuditLog],
+) -> None:
+    """Only the envelope (``error`` plus ``stub_mode``) marks a failure."""
+    log_path, _ = file_sink_audit_log
+
+    @audited("synthetic_error_field_tool", mutates=False, risk="low")
+    async def reads(controller: str = "default") -> str:
+        return json.dumps({"events": [], "error": "last poll timed out"})
+
+    await reads()
+
+    ev = _read_events(log_path)[0]
+    assert ev["success"] is True
+    assert ev["error"] is None
+
+
 # ---------------------------------------------------------------------------
 # Many tools => many events, in order
 # ---------------------------------------------------------------------------

@@ -22,12 +22,15 @@ Transport: Streamable HTTP via FastMCP (current MCP spec).
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
+from typing import Any
 
 import fastmcp
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+from fastmcp.server.lifespan import lifespan
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -66,6 +69,7 @@ from mcp_unifi.policy import install_policy_middleware
 from mcp_unifi.responses import AdaptiveResponseMiddleware, SimulatedDataNoticeMiddleware
 from mcp_unifi.scoping import (
     WILDCARD,
+    AuditStallMiddleware,
     SchemaRefusalAuditMiddleware,
     ScopeMiddleware,
     WriteGateMiddleware,
@@ -201,7 +205,12 @@ def build_server(
     )
 
     auth_provider = _build_auth_provider(settings)
-    mcp = FastMCP("UniFi", instructions=SERVER_INSTRUCTIONS, auth=auth_provider)
+    mcp = FastMCP(
+        "UniFi",
+        instructions=SERVER_INSTRUCTIONS,
+        auth=auth_provider,
+        lifespan=_drain_audit_on_shutdown,
+    )
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_request: Request) -> JSONResponse:
@@ -217,14 +226,17 @@ def build_server(
         Once :func:`main` has checked the audit sink, the body also carries
         ``audit``: the sink name and, for the file sink, whether it could be
         written at startup (``{"sink": "file", "writable": false}`` means tool
-        calls run but nothing is recorded). An unwritable audit log does not
-        change the status code: the server is up, and restarting it would
-        not make the path writable.
+        calls run but nothing is recorded), plus its state now: ``stalled``
+        (a write has run past the bound, so tools that change state are
+        refused), ``backlog`` and ``backlog_bytes`` (records waiting to be written) and ``dropped``
+        (records lost to a full backlog since start). Neither changes the
+        status code: the server is up, and restarting it would not make the
+        path writable or unhang the storage; it would lose the backlog.
         """
         body: dict[str, object] = {"status": "ok", "version": _resolve_version()}
         audit_state = audit.sink_status()
         if audit_state is not None:
-            body["audit"] = audit_state
+            body["audit"] = {**audit_state, **audit.runtime_status()}
         return JSONResponse(body)
 
     register_modules(mcp, settings, registry)
@@ -247,6 +259,11 @@ def build_server(
     # Inside scope, policy and read-only: a call any of them refuses never
     # prompts a person. ADR 0014.
     install_approval_gate(mcp, settings, registry)
+    # Inside the approval gate, beside the tool, so it decides as late as
+    # possible (#292): an approved retry has already used its one-time
+    # approval when this refuses it. A queued preview the approval gate runs
+    # directly is checked there. Always installed; it reads one flag.
+    mcp.add_middleware(AuditStallMiddleware(stub_mode=settings.stub_mode))
     # Below every gate, beside the tool: it records an argument the input
     # schema refused (denied_by="schema"), which never reaches @audited. A
     # call a gate refused never gets this far, and is recorded there.
@@ -256,6 +273,18 @@ def build_server(
     # text was neutralised. Changes nothing in the result. ADR 0013.
     mcp.add_middleware(UntrustedTextLogMiddleware())
     return mcp
+
+
+@lifespan
+async def _drain_audit_on_shutdown(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+    """On shutdown, write the audit records still queued, within the write bound.
+
+    A call can return before its record is written (the record waits behind
+    a slow sink, #292). Without this, records still queued when the process
+    stopped were lost and left no gap in the file.
+    """
+    yield {}
+    await audit.drain_on_shutdown()
 
 
 def _install_simulated_data_notice(mcp: FastMCP, settings: Settings) -> None:
