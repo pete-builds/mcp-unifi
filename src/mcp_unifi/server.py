@@ -256,13 +256,14 @@ def build_server(
     install_policy_middleware(mcp, settings, registry)
     # Added after the gates, so it sits closest to the tool.
     _install_write_gate_middleware(mcp, settings)
-    # After every gate that refuses on who is calling or what the server
-    # allows, before anyone is asked to approve: a change refused here was
-    # never shown to a person. Always installed; it reads one flag (#292).
-    mcp.add_middleware(AuditStallMiddleware(stub_mode=settings.stub_mode))
     # Inside scope, policy and read-only: a call any of them refuses never
     # prompts a person. ADR 0014.
     install_approval_gate(mcp, settings, registry)
+    # Inside the approval gate, beside the tool, so it decides as late as
+    # possible (#292): an approved retry has already used its one-time
+    # approval when this refuses it. A queued preview the approval gate runs
+    # directly is checked there. Always installed; it reads one flag.
+    mcp.add_middleware(AuditStallMiddleware(stub_mode=settings.stub_mode))
     # Below every gate, beside the tool: it records an argument the input
     # schema refused (denied_by="schema"), which never reaches @audited. A
     # call a gate refused never gets this far, and is recorded there.

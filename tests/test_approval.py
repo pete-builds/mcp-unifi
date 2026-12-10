@@ -1994,6 +1994,9 @@ async def test_an_approved_change_is_refused_if_the_audit_log_stalls_meanwhile(
     assert result.is_error
     assert "audit log cannot record" in _text(result)
     assert _vlan_count(stub_state) == before
+    # The person said yes; the audit log is what stopped it, and the record says so.
+    refusals = [e for e in _events(audit_log_path) if e["denied_by"]]
+    assert [e["denied_by"] for e in refusals] == ["audit"]
 
 
 @pytest.mark.asyncio
@@ -2014,6 +2017,8 @@ async def test_an_approved_delete_is_refused_if_the_audit_log_stalls_meanwhile(
     assert result.is_error
     assert "audit log cannot record" in _text(result)
     assert any(n["_id"] == target for n in stub_state.networks)
+    refusals = [e for e in _events(audit_log_path) if e["denied_by"]]
+    assert [e["denied_by"] for e in refusals] == ["audit"]
 
 
 @pytest.mark.asyncio

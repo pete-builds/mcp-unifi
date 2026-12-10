@@ -374,3 +374,38 @@ async def test_the_audit_gate_refuses_a_tool_it_cannot_resolve(tmp_path: Path) -
     finally:
         sink.gate.set()
         audit.set_audit_log(None)
+
+
+async def test_changes_are_refused_a_tenth_short_of_a_full_backlog(tmp_path: Path) -> None:
+    """Calls already running when the gate said yes still have room for their records."""
+    sink = HangingSink(tmp_path / "a.jsonl")
+    log = AuditLog(sink=sink, write_bound=10.0, max_backlog=10)
+    sink.gate.clear()
+    try:
+        queued = [asyncio.ensure_future(_emit(log, i)) for i in range(9)]
+        await asyncio.sleep(0)
+        assert not log.stalled
+        assert log.unavailable, "9 of 10 waiting should already refuse changes"
+    finally:
+        sink.gate.set()
+    await asyncio.gather(*queued)
+
+
+async def test_shutdown_drain_leaves_the_sink_open(tmp_path: Path) -> None:
+    """The process-wide log outlives one server lifespan; its sink must keep working."""
+    closed: list[bool] = []
+
+    class Tracked(FileSink):
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    log = AuditLog(sink=Tracked(tmp_path / "a.jsonl"), write_bound=BOUND)
+    audit.set_audit_log(log)
+    try:
+        await _emit(log, 0)
+        await audit.drain_on_shutdown()
+        assert closed == []
+        await _emit(log, 1)
+    finally:
+        audit.set_audit_log(None)
+    assert _records(tmp_path / "a.jsonl") == [0, 1]

@@ -441,9 +441,10 @@ class AuditLog:
 
         A sink that finishes every write within the bound can still fall
         behind the call rate; once the backlog is full a record is dropped, so
-        a change made then would have no record either.
+        a change made then would have no record either. Changes are refused
+        a tenth short of full, so calls already running can still queue theirs.
         """
-        return self.stalled or self._waiting >= self._max_backlog
+        return self.stalled or self._waiting >= self._max_backlog - self._max_backlog // 10
 
     def status(self) -> dict[str, Any]:
         """Runtime state for ``/health``: stalled, records waiting, records dropped."""
@@ -706,8 +707,8 @@ class AuditLog:
             raise outcome
         return event
 
-    async def aclose(self) -> None:
-        """Write what is queued, then close the sink.
+    async def drain(self) -> None:
+        """Write what is queued. The log stays usable.
 
         Keeps waiting while writes finish, and stops once one write runs past
         the bound: a slow sink drains, a hung one does not hold shutdown.
@@ -717,10 +718,14 @@ class AuditLog:
                 await asyncio.wait_for(asyncio.shield(writer), self._write_bound)
         if self._waiting:
             logger.error(
-                "audit log closed with %d record(s) never written; they are lost and "
-                "leave no gap in the file",
+                "audit log stopped with %d record(s) never written; if the process exits "
+                "now they are lost and leave no gap in the file",
                 self._waiting,
             )
+
+    async def aclose(self) -> None:
+        """:meth:`drain`, then close the sink unless a write is still blocked on it."""
+        await self.drain()
         if self._writing_since is not None:
             # A write is still blocked in its thread. Closing the sink now could
             # wait on the same lock (the syslog handler's), so leave it open.
@@ -865,9 +870,14 @@ def runtime_status() -> dict[str, Any]:
 
 
 async def drain_on_shutdown() -> None:
-    """Write what is queued, then close the sink (see :meth:`AuditLog.aclose`). Server shutdown."""
+    """Write what is queued (:meth:`AuditLog.drain`). Server and replay shutdown.
+
+    The sink is not closed: the process-wide log outlives one server
+    lifespan, and a closed syslog handler would silently drop every record
+    a later lifespan in the same process wrote.
+    """
     if _AUDIT_LOG is not None:
-        await _AUDIT_LOG.aclose()
+        await _AUDIT_LOG.drain()
 
 
 async def emit(
