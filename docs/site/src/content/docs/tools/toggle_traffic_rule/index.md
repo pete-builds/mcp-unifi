@@ -11,7 +11,8 @@ draft: false
 Enable or disable a traffic rule without editing its other fields.
 
 Mutates controller state (``dry_run=True`` previews): only ``enabled``
-changes, at once; a disabled BLOCK rule stops blocking.
+changes, at once: a disabled BLOCK rule stops blocking, and a disabled
+ALLOW rule stops allowing.
 
 ## Example
 

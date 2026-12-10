@@ -135,8 +135,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         still checks zone names and network ids):
         - Adds a policy from ``source_zone`` to ``destination_zone``, effective on
           the next packet; the console sets its order (``index``).
-        - Each side matches networks or addresses, not both; neither matches the
-          whole zone.
+        - Each side matches networks or addresses, not both. Passing neither
+          matches every network in that zone.
         - A site on legacy rulesets gets an error pointing at
           ``create_firewall_rule``; nothing is written.
 

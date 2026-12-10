@@ -26,7 +26,7 @@ update_traffic_route(route_id="65f...", kill_switch_enabled=True)
 |---|---|---|---|---|
 | `route_id` | `string` | yes | — | The ``_id`` from ``list_traffic_routes``. |
 | `updates` | `object | null` | no | null | Partial route to merge: ``matching_target``, ``domains``, ``ip_addresses``, ``next_hop``, ``network_id``, ``enabled``. |
-| `kill_switch_enabled` | `boolean | null` | no | null | Set the kill switch. ``None`` (default) leaves it. |
+| `kill_switch_enabled` | `boolean | null` | no | null | Set the kill switch; wins over the same key in ``updates``. ``None`` (default) leaves it. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
 | `dry_run` | `boolean` | no | false | Preview the change without applying it. |
 

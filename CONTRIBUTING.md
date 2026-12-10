@@ -5,7 +5,7 @@ Thanks for the interest. `mcp-unifi` is a personal project but PRs are welcome â
 ## Before you open a PR
 
 - For non-trivial changes, open an issue first to discuss the approach. Saves both of us time if there's a design constraint you can't see from the outside.
-- Every public tool needs a verb-first description with `Side effects:` (or `Mutates controller state (``dry_run=True`` previews):` for a write), `Rollback:` (if composite), `Example:`, and a `dry_run` reference if destructive. See existing tools in `src/mcp_unifi/modules/` for the pattern.
+- Every public tool needs a verb-first description with `Side effects:` (or, for a write, a `Mutates controller state (dry_run=True previews):` line), `Rollback:` (if composite), `Example:`, and a `dry_run` reference if destructive. See existing tools in `src/mcp_unifi/modules/` for the pattern.
 - Every client pays for every description on every session, so write for the agent about to call the tool: what it changes, what it refuses, what can be lost, and the return shape it needs. History, implementation notes and long reference text belong in the docs site. The first line is the selection summary; keep it stable. `tests/test_tool_descriptions.py` caps the length; `python scripts/measure_tool_surface.py` reports the `tools/list` cost.
 - Every destructive tool needs `dry_run` support and an audit-log entry.
 - Composite tools need a property test in `tests/property/` exercising the rollback path.

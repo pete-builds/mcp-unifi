@@ -886,10 +886,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Side effects (read the plan before applying):
         - DELETES site records the backup lacks (firewall rules, port
           forwards, WLANs, DHCP leases, port profiles, networks) for each
-          type the envelope holds, then creates what the backup has. A
-          drifted record is a delete plus a create; only zone policies are
-          updated in place. Firewall groups and zone policies are never
-          deleted.
+          type the envelope holds, then creates what the site lacks. A
+          record whose name matches is left as it is, drifted fields
+          included; only zone policies are updated in place. Firewall
+          groups and zone policies are never deleted.
         - Rollback: if a step fails, creates are deleted and updated zone
           policies put back (``partial``, ``rolled_back``). Deletes that
           already ran are NOT undone. A write with an unknown outcome stops
@@ -910,8 +910,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         - Another controller's envelope restores with a warning.
           ``schema != "1"`` is an error and nothing is done.
 
-        Full matching and ordering rules: the docs site's Backup and Restore
-        guide.
+        Full matching and ordering rules: the docs site's
+        ``/guides/backup-restore/`` page.
 
         Example: restore_config(backup_json=snapshot, dry_run=True)
 

@@ -1002,7 +1002,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``findings`` (``observed`` facts with sources, ``inferred``,
         ``confidence``, ``limitations``, ``next`` tool calls), ``not_evaluated``,
         ``checks`` and ``thresholds``. A failed read is never treated as clean:
-        its rules are not evaluated and the verdict is not healthy. Follow up
+        its rules are not evaluated and the verdict is not healthy (a route
+        this firmware lacks is exempt). Follow up
         with the granular tools named in ``next``.
 
         Side effects: None (read-only, five reads).

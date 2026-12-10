@@ -15,7 +15,9 @@ Run from the repo root::
     python scripts/measure_tool_surface.py --json > before.json
 
 Byte counts are UTF-8 bytes of compact JSON (``model_dump_json`` with
-``by_alias`` and ``exclude_none``). Tokens are not counted: the ratio depends
+``by_alias`` and ``exclude_none``), except that description bytes are the
+raw UTF-8 text: the JSON escaping of its newlines and quotes is counted under
+"other". Tokens are not counted: the ratio depends
 on the client's tokenizer, so a reader should apply their own.
 """
 

@@ -69,9 +69,11 @@ action for it and nothing under that name is created or deleted.
 2. **Creates** in the reverse order: networks, firewall groups, port profiles,
    DHCP leases, WLANs, port forwards, firewall rules, then zone policies last.
 
-There are no in-place updates except for zone policies: a record whose fields
-drifted is a delete plus a create, or stays put when names match. A type the
-envelope has no section for is left alone.
+Records are matched by identity only, so a record on the site whose name the
+backup also holds is left as it is, drifted fields included: a restore does not
+put back a changed subnet, VLAN or passphrase. Zone policies are the one
+exception, updated in place (see below). A type the envelope has no section
+for is left alone.
 
 ### References
 

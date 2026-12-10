@@ -209,7 +209,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """Enable or disable a traffic rule without editing its other fields.
 
         Mutates controller state (``dry_run=True`` previews): only ``enabled``
-        changes, at once; a disabled BLOCK rule stops blocking.
+        changes, at once: a disabled BLOCK rule stops blocking, and a disabled
+        ALLOW rule stops allowing.
 
         Example: toggle_traffic_rule(rule_id="65f...", enabled=False)
 
@@ -324,8 +325,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             route_id: The ``_id`` from ``list_traffic_routes``.
             updates: Partial route to merge: ``matching_target``, ``domains``,
                 ``ip_addresses``, ``next_hop``, ``network_id``, ``enabled``.
-            kill_switch_enabled: Set the kill switch. ``None`` (default) leaves
-                it.
+            kill_switch_enabled: Set the kill switch; wins over the same key
+                in ``updates``. ``None`` (default) leaves it.
             controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it.
         """
