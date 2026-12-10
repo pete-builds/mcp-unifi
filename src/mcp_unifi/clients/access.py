@@ -193,7 +193,7 @@ class AccessClient:
         if not isinstance(total, int) or len(records) >= total:
             return records
         size = pagination.get("page_size")
-        size = size if isinstance(size, int) and size > 0 else len(records)
+        size = size if isinstance(size, int) and size > 0 else max(len(records), 1)
         page = pagination.get("page_num")
         page = page if isinstance(page, int) else 1
         last = records

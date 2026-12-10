@@ -809,3 +809,18 @@ async def test_real_a_large_capped_read_is_not_cut_short_by_the_page_budget() ->
         await client.aclose()
     assert len(events) == 1000
     assert calls == 100
+
+
+@respx.mock
+async def test_real_an_empty_first_page_with_no_page_size_is_an_error_not_a_crash() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(
+        return_value=httpx.Response(
+            200, json={"code": "SUCCESS", "data": [], "pagination": {"total": 5}}
+        )
+    )
+    try:
+        with pytest.raises(UniFiError, match="reports 5 records"):
+            await client.list_events(0, 1, 25)
+    finally:
+        await client.aclose()

@@ -420,8 +420,8 @@ async def _run_job(job: FirmwareJob, backend: Backend) -> None:
             if problem is not None:
                 if unknown:
                     problem = (
-                        "the upgrade command's outcome was unknown (it timed out after it "
-                        f"was sent) and the device was then watched: {problem}"
+                        "the upgrade command's outcome was unknown (it failed after it was "
+                        f"sent) and the device was then watched: {problem}"
                     )
                 _stop(job, index, problem)
                 return
