@@ -81,11 +81,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per route with ``_id``, ``name``, ``type``,
-        ``static-route_network`` (destination CIDR),
-        ``static-route_nexthop`` (next-hop IP), ``static-route_distance``,
-        and ``enabled``. Empty on a gateway with no custom routes (the default
-        route is managed by the WAN config, not listed here).
+        Returns per route ``_id``, ``name``, ``type``, ``static-route_network``
+        (destination), ``static-route_nexthop``, ``static-route_distance`` and
+        ``enabled``. The default route is not listed.
 
         Example: list_routes(controller="default")
 
@@ -104,10 +102,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_route_details(route_id: str, controller: str = "default") -> str:
         """Show one static route's full record by ``_id``.
 
-        Side effects: None (read-only). Call this before ``update_route`` to
-        see the current destination, next hop, and distance.
-
-        Returns the route record, or an error envelope if no route matches.
+        Side effects: None (read-only). Read it before ``update_route``.
 
         Example: get_route_details(route_id="65f...")
 
@@ -139,32 +134,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Create a static next-hop route.
 
-        Side effects:
-        - Adds a destination-based route: traffic to ``destination`` is sent
-          to ``next_hop`` instead of following the default route. Takes effect
-          immediately on the gateway's routing table.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-
-        BLAST RADIUS: a static route changes where traffic for the
-        destination prefix is sent. A wrong next-hop can black-hole that
-        prefix. It does not affect traffic outside ``destination``.
+        Mutates controller state (``dry_run=True`` previews): traffic to
+        ``destination`` goes to ``next_hop`` at once. A wrong next hop
+        black-holes that prefix; other traffic is unaffected.
 
         Example: create_route(name="Lab via firewall", destination="10.99.0.0/24", next_hop="192.168.1.254")
 
         Args:
-            name: Display name for the route (e.g. ``"Lab via firewall"``).
-            destination: Destination network in CIDR form
-                (``"10.99.0.0/24"``). This is the prefix the route matches.
-            next_hop: Next-hop gateway IP that traffic to ``destination`` is
-                forwarded to (must be reachable on a directly-connected
-                network).
-            distance: Administrative distance (1-255). Lower wins when two
-                routes match the same destination. Defaults to ``1``.
-            enabled: ``False`` creates the route disabled for staging.
+            name: Display name for the route.
+            destination: Destination prefix in CIDR form.
+            next_hop: Gateway IP for that prefix, on a directly connected network.
+            distance: Administrative distance 1-255; lower wins. Defaults to ``1``.
+            enabled: ``False`` creates the route disabled.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         for key, value in (
             ("static-route_network", destination),
@@ -211,24 +194,18 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Patch fields on an existing static route.
 
-        Side effects:
-        - Modifies the named route in place. Only fields supplied in
-          ``updates`` change; everything else is preserved.
-        - Takes effect immediately on the gateway's routing table.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): only the keys in
+        ``updates`` change, effective at once.
 
         Example: update_route(route_id="65f...", updates={"enabled": False})
 
         Args:
             route_id: The ``_id`` from ``list_routes``.
-            updates: Partial route record. Common keys: ``name``, ``enabled``,
-                ``static-route_network`` (destination CIDR),
-                ``static-route_nexthop`` (next-hop IP),
+            updates: Partial route record: ``name``, ``enabled``,
+                ``static-route_network``, ``static-route_nexthop``,
                 ``static-route_distance``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         for key, value in updates.items():
             problem = _route_field_error(key, value)
@@ -267,31 +244,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a static route, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the route. Traffic to the destination prefix
-          falls back to the default route (or another matching route).
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
-          no token — purely informational, no commit step possible.
+        When run: traffic to the prefix falls back to the default route.
 
         Example: delete_route(route_id="65f...")
 
         Args:
             route_id: The ``_id`` from ``list_routes``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         try:
             backend = resolve_backend(registry, controller)

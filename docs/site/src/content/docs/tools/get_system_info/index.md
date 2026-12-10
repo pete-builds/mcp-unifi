@@ -12,11 +12,9 @@ Report controller/system info: version, uptime, device type.
 
 Side effects: None (read-only).
 
-Returns a single record with ``version``, ``build``,
-``previous_version``, ``hostname``, ``name``, ``uptime`` (seconds),
-``timezone``, ``ubnt_device_type``, ``udm_version``,
-``console_display_version``, and ``update_available``. Use it to check
-the firmware level and whether an update is pending.
+Returns ``version``, ``build``, ``previous_version``, ``hostname``,
+``name``, ``uptime`` (s), ``timezone``, ``ubnt_device_type``,
+``udm_version``, ``console_display_version`` and ``update_available``.
 
 ## Example
 

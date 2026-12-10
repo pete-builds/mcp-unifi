@@ -34,10 +34,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Port profiles control PoE, native VLAN, tagged VLANs, and STP per
-        switch port. Returns one record per profile with ``_id``, ``name``,
-        ``native_networkconf_id``, ``forward``, and ``poe_mode``. Use these
-        IDs when assigning ports on a switch.
+        Returns per profile ``_id``, ``name``, ``native_networkconf_id``,
+        ``forward`` and ``poe_mode``.
 
         Example: list_port_profiles(controller="default")
 
@@ -64,28 +62,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Create a switch port profile.
 
-        Side effects:
-        - Adds a new profile defining native (untagged) VLAN, tagged VLANs,
-          PoE behaviour, and forwarding mode. The profile is dormant until
-          a switch port is assigned to it (via ``set_port_state``).
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): adds a profile
+        (native and tagged VLANs, PoE, forwarding), unused until a port is
+        assigned it with ``set_port_state``.
 
         Example: create_port_profile(name="iot-trunk", native_networkconf_id="65f...", tagged_networkconf_ids=["65a...", "65b..."], poe_mode="auto")
 
         Args:
-            name: Display name for the profile (e.g. ``"iot-trunk"``).
-            native_networkconf_id: ``_id`` of the native (untagged) network.
-                Empty for trunk-only ports.
-            forward: ``"all"`` (default), ``"native"``, ``"customize"``, or
+            name: Display name for the profile.
+            native_networkconf_id: ``_id`` of the untagged network. Empty for
+                trunk-only ports.
+            forward: ``"all"`` (default), ``"native"``, ``"customize"`` or
                 ``"disabled"``.
-            poe_mode: ``"auto"`` (default), ``"passive24v"``,
-                ``"passthrough"``, or ``"off"``.
-            tagged_networkconf_ids: Optional list of network ``_id`` strings
-                carried as tagged VLANs.
+            poe_mode: ``"auto"`` (default), ``"passive24v"``, ``"passthrough"`` or
+                ``"off"``.
+            tagged_networkconf_ids: Network ``_id`` values carried tagged.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         payload: dict[str, Any] = {
             "name": name,
@@ -122,25 +115,18 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Patch fields on an existing port profile.
 
-        Side effects:
-        - Modifies the named profile in place. Every switch port currently
-          using the profile picks up the new behaviour on the next
-          provision (typically within seconds).
-        - Changing ``native_networkconf_id`` may move powered devices to a
-          different VLAN.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): every port using
+        the profile picks up the change within seconds; a new
+        ``native_networkconf_id`` can move devices to another VLAN.
 
         Example: update_port_profile(profile_id="65f...", updates={"poe_mode": "off"})
 
         Args:
             profile_id: The ``_id`` from ``list_port_profiles``.
-            updates: Partial profile record. Common keys: ``name``,
-                ``forward``, ``poe_mode``, ``native_networkconf_id``,
-                ``tagged_networkconf_ids``.
+            updates: Partial profile record: ``name``, ``forward``, ``poe_mode``,
+                ``native_networkconf_id``, ``tagged_networkconf_ids``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -177,31 +163,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a switch port profile, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the profile. The controller rejects the
-          request if any switch port still references it.
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope with
-          no token — purely informational, no commit step possible.
+        When run: the controller refuses while any switch port uses the profile.
 
         Example: delete_port_profile(profile_id="65f...")
 
         Args:
             profile_id: The ``_id`` from ``list_port_profiles``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         try:
             backend = resolve_backend(registry, controller)

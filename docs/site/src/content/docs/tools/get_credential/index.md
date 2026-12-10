@@ -12,9 +12,8 @@ Fetch one credential's full record by ID.
 
 Side effects: None (read-only).
 
-Same shape as one entry from ``list_credentials`` plus any
-type-specific fields (``pin_length`` for PIN, ``device_label`` for
-mobile). An NFC credential's ``card_id`` is present but redacted.
+A ``list_credentials`` entry plus type fields (``pin_length``,
+``device_label``); an NFC ``card_id`` is redacted.
 
 ## Example
 

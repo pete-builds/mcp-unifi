@@ -131,58 +131,46 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Create a Zone-Based Firewall policy (Integration API).
 
-        Side effects:
-        - Adds a policy from ``source_zone`` to ``destination_zone``. Takes
-          effect on the next packet. The console places it in its own
-          evaluation order (``index`` in the response).
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying. A dry run still reads zones and networks, so it
-          also reports a bad zone name or network id.
-        - Sites still on legacy rulesets get an error pointing at
+        Mutates controller state (``dry_run=True`` previews the exact body, and
+        still checks zone names and network ids):
+        - Adds a policy from ``source_zone`` to ``destination_zone``, effective on
+          the next packet; the console sets its order (``index``).
+        - Each side matches networks or addresses, not both; neither matches the
+          whole zone.
+        - A site on legacy rulesets gets an error pointing at
           ``create_firewall_rule``; nothing is written.
 
-        Written through ``/proxy/network/integration/v1`` only, with no
-        private-API fallback (ADR 0009). If the console refuses the body, the
-        error carries its own message, which names the field it wanted.
-        Returns the created v1 policy record, including its ``id``, which is
-        what ``update_firewall_policy`` and ``delete_firewall_policy`` take.
-
-        Each side matches by networks or by addresses, not both; leaving both
-        empty matches the whole zone.
+        Returns the created v1 policy record; its ``id`` is what
+        ``update_firewall_policy`` and ``delete_firewall_policy`` take. A refused
+        body returns the console's own message naming the field.
 
         Example: create_firewall_policy(name="Allow IoT to Plex", action="allow", source_zone="Internal", destination_zone="Internal", protocol="tcp", source_network_ids=["6a1240..."], destination_addresses=["192.168.86.20"], destination_ports="32400")
 
         Args:
             name: Display name for the policy.
             action: ``"allow"``, ``"block"`` or ``"reject"``.
-            source_zone: Zone name (``"Internal"``, ``"External"``,
-                ``"Hotspot"``, ``"Vpn"``, ``"Dmz"``, ``"Gateway"``, or a custom
-                zone) or its v1 id.
-            destination_zone: Zone name or v1 id, as ``source_zone``.
+            source_zone: Zone name (``"Internal"``, ``"External"``, ``"Hotspot"``,
+                ``"Vpn"``, ``"Dmz"``, ``"Gateway"`` or custom) or v1 id.
+            destination_zone: Zone name or v1 id.
             protocol: ``"all"`` (default), ``"tcp"``, ``"udp"``, ``"tcp_udp"``,
-                ``"icmp"`` (IPv4) or ``"icmpv6"`` (IPv6). A port match needs
-                tcp, udp or tcp_udp.
+                ``"icmp"`` or ``"icmpv6"``. Ports need tcp, udp or tcp_udp.
             ip_version: ``"IPV4"`` (default), ``"IPV6"`` or ``"IPV4_AND_IPV6"``.
-            source_network_ids: Private network ``_id`` values from
-                ``list_networks`` to match as the source.
-            destination_network_ids: Private network ``_id`` values to match
-                as the destination.
-            source_addresses: IPs, CIDRs or ``"a-b"`` ranges to match as the
-                source.
-            destination_addresses: IPs, CIDRs or ranges to match as the
+            source_network_ids: Network ``_id`` values to match as the source.
+            destination_network_ids: Network ``_id`` values to match as the
                 destination.
-            destination_ports: Destination port match: ``"443"``,
-                ``"80,443"`` or ``"8000-8100"``. Empty = any.
-            allow_return_traffic: For ``allow`` only: also allow the reply
-                traffic. Default ``True``.
-            connection_states: Optional connection-state match, e.g.
-                ``["NEW"]``. Empty = every state.
+            source_addresses: IPs, CIDRs or ``"a-b"`` ranges as the source.
+            destination_addresses: IPs, CIDRs or ranges as the destination.
+            destination_ports: ``"443"``, ``"80,443"`` or ``"8000-8100"``. Empty =
+                any.
+            allow_return_traffic: For ``allow`` only: also allow replies. Default
+                ``True``.
+            connection_states: Connection states to match, e.g. ``["NEW"]``.
+                Empty = all.
             logging: ``True`` logs every match.
-            enabled: ``False`` creates the policy disabled, for staging.
+            enabled: ``False`` creates the policy disabled.
             description: Optional free-text description.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                exact body that would be sent.
+            dry_run: Preview the exact body without sending it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -248,36 +236,29 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Change a Zone-Based Firewall policy you created (Integration API).
 
-        Side effects:
-        - Reads the policy, applies the changes, and PUTs the whole policy
-          back, since the v1 PUT replaces it. Takes effect on the next packet.
-        - Refuses controller-managed policies (predefined or derived return
-          traffic): only ``metadata.origin == "USER_DEFINED"`` is editable.
-        - Mutates controller state. Use dry_run=True to preview the before and
-          after bodies without applying.
+        Mutates controller state (``dry_run=True`` previews the before and after
+        bodies):
+        - Reads the policy, applies the changes and writes it back whole,
+          effective on the next packet.
+        - Only ``USER_DEFINED`` policies are editable; controller-managed ones are
+          refused.
+        - Verified write: the response carries the re-read policy and a
+          ``verification`` block (``verified``, ``persisted_fields``,
+          ``dropped_fields`` ...).
 
-        Verified write: after the PUT the policy is re-read and the response
-        carries it plus a ``verification`` block (``verified``,
-        ``persisted_fields``, ``dropped_fields`` and the rest), the same block
-        the other ``update_*`` tools return. Written through the Integration
-        API only (ADR 0009).
-
-        The named arguments cover the common edits. ``updates`` takes any
-        other top-level v1 field (``source``, ``destination``,
-        ``ipProtocolScope``, ``connectionStateFilter``, ``schedule``) in v1
-        shape, replacing that field whole; it is applied after the named
-        arguments.
+        ``updates`` replaces any other top-level v1 field whole (``source``,
+        ``destination``, ``ipProtocolScope``, ``connectionStateFilter``,
+        ``schedule``), after the named arguments.
 
         Example: update_firewall_policy(policy="Allow IoT to Plex", enabled=False)
 
         Args:
-            policy: The policy's v1 ``id`` (from ``create_firewall_policy``) or
-                its exact name. A name shared by two policies is refused.
-            name: New name. Empty keeps the current one.
-            action: New action: ``"allow"``, ``"block"`` or ``"reject"``.
-                Empty keeps the current one.
-            enabled: ``True``/``False`` to enable or disable. ``None`` keeps it.
-            logging: ``True``/``False`` to turn match logging on or off.
+            policy: The policy's v1 ``id`` or exact name; a shared name is
+                refused.
+            name: New name. Empty keeps it.
+            action: ``"allow"``, ``"block"`` or ``"reject"``. Empty keeps it.
+            enabled: ``True``/``False``. ``None`` keeps it.
+            logging: ``True``/``False`` for match logging.
             description: New description. ``None`` keeps it.
             updates: Other top-level v1 fields to replace whole.
             controller: Name of the UniFi controller to target.
@@ -361,31 +342,21 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a Zone-Based Firewall policy you created, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: removes the policy through the Integration API. Traffic
-          it matched falls through to the next policy or the zone pair's
-          default.
-        - Controller-managed policies are refused.
-        - ``dry_run=True`` returns the ``would_delete`` envelope with no token,
-          purely informational.
+        When run: traffic it matched falls through to the next policy or the zone
+        pair's default. Controller-managed policies are refused.
 
         Example: delete_firewall_policy(policy="Allow IoT to Plex")
 
         Args:
             policy: The policy's v1 ``id`` or its exact name.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the
-                ``{"dry_run": true, ...}`` envelope.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         try:
             backend = resolve_backend(registry, controller)

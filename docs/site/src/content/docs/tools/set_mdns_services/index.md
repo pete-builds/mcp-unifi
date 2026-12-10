@@ -10,33 +10,23 @@ draft: false
 
 Add or remove custom mDNS service types the gateway forwards between networks.
 
-Use it when a device advertises a service type the gateway's built-in
-list does not include (for example ``_home-assistant._tcp``) and clients on
-another network cannot discover it.
+For a service type the built-in list lacks (e.g. ``_home-assistant._tcp``)
+that clients on another network cannot discover.
 
 Side effects:
-- Every existing custom service and every predefined service is
-  kept. The custom list is recomputed from the record as it reads at
-  apply time: (current - remove) + add.
-- Custom services are only used in ``custom`` mode. In ``auto`` mode
-  an ``add`` is refused unless ``switch_to_custom=True``, which sets
-  ``mode="custom"`` and keeps every predefined service listed now.
-  ``all`` mode, or a mode this tool does not know, is refused.
-- Does not change which networks mDNS covers.
-- Defaults to ``dry_run=True``, which returns the full before and
-  after state and writes nothing. With ``dry_run=False``, by default
-  (``MCP_UNIFI_APPROVAL=token``) this returns a confirmation token for
-  ``confirm_destructive_action``; with ``MCP_UNIFI_APPROVAL=elicit``
-  (opt-in) the person is shown the change and asked through the MCP
-  client, and it is written once they approve.
-- The write is read back; a controller that answers ok without
-  storing the change yields an error with the stored state.
-
-Idempotent: adding a service already listed changes nothing.
-
-Returns, for a dry run: ``before``, ``after`` (each with ``mode``,
-``predefined_services``, ``custom_services``), ``patch`` and
-``summary``. On apply: ``applied``, ``verified`` and ``current``.
+- Keeps every predefined and existing custom service; the custom list
+  becomes (current - remove) + add, read at apply time. Network coverage
+  is unchanged.
+- Custom services only apply in ``custom`` mode. In ``auto`` mode an
+  ``add`` is refused unless ``switch_to_custom=True``; ``all`` mode is
+  refused.
+- ``dry_run`` defaults to True: returns ``before``, ``after``, ``patch``
+  and ``summary`` and writes nothing. With ``dry_run=False``, by default
+  (``MCP_UNIFI_APPROVAL=token``) it returns a token for
+  ``confirm_destructive_action``; with ``MCP_UNIFI_APPROVAL=elicit`` the
+  person is asked and it is written once they approve.
+- The write is read back (``applied``, ``verified``, ``current``); a
+  change the controller did not store is an error.
 
 ## Example
 
@@ -48,9 +38,9 @@ set_mdns_services(add=["_home-assistant._tcp"], switch_to_custom=True)
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `add` | `array | null` | no | null | Service types to forward, as ``_name._tcp`` or ``_name._udp`` (``.local`` optional). Stored as ``_name._tcp.local`` with display name ``name``. |
-| `remove` | `array | null` | no | null | Custom service types to stop forwarding, same form. Each must be in the current custom list. Predefined services are not removed by this tool. |
-| `switch_to_custom` | `boolean` | no | false | Allow changing ``mode`` from ``auto`` to ``custom`` so custom services take effect. |
+| `add` | `array | null` | no | null | Service types to forward, ``_name._tcp`` or ``_name._udp`` (``.local`` optional). |
+| `remove` | `array | null` | no | null | Custom service types to stop forwarding; each must be in the current custom list. |
+| `switch_to_custom` | `boolean` | no | false | Allow changing ``mode`` from ``auto`` to ``custom``. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
 | `dry_run` | `boolean` | no | true | Preview only (default ``True``). |
 

@@ -10,10 +10,8 @@ draft: false
 
 Kick off a UniFi speed test on the WAN link.
 
-Side effects: None on the controller's persistent state. Issues a
-one-shot WAN measurement that consumes WAN bandwidth for ~30-60
-seconds while the test runs server-side. Use
-``get_speedtest_results`` to read the result once it finishes.
+Side effects: no configuration change, but it uses WAN bandwidth for
+about 30-60 seconds. Read the result with ``get_speedtest_results``.
 
 ## Example
 

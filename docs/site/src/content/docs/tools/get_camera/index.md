@@ -12,9 +12,7 @@ Fetch a single camera's full record by ID.
 
 Side effects: None (read-only).
 
-Returns the full camera record (same shape as one entry from
-``list_cameras``) including current recording mode, motion sensitivity,
-privacy-mask state, and the most recent ``lastMotion`` timestamp.
+Same shape as a ``list_cameras`` entry, with ``lastMotion``.
 
 ## Example
 

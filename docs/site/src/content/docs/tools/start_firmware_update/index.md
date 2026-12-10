@@ -10,43 +10,30 @@ draft: false
 
 Update every AP and switch with firmware waiting, one at a time, on one approval.
 
-Builds a plan from the controller's device list: each adopted access
-point and switch whose record says ``upgradable``, access points
-first, then switches, by name. Gateways and devices of other types
-are listed under ``not_included`` with the reason (a gateway is
-updated from the UniFi app). Cameras are not covered: see
-``list_camera_firmware``.
+Plans each adopted ``upgradable`` access point, then switch, by name.
+Gateways and other types are listed under ``not_included`` with the reason;
+cameras are ``list_camera_firmware``'s.
 
 Side effects:
-- Each device reboots onto its new firmware: an access point drops its
-  Wi-Fi clients for a few minutes, a switch drops everything plugged
-  into it.
-- One device at a time. The next starts only after the last is back
-  online on a new, not older, version. The first failure, a device not
-  back within 20 minutes, or one back on an older version (a possible
-  rollback) stops the job and leaves the rest untouched.
-- The approval covers the device list, once: each device is updated
-  to whatever firmware the controller offers when its turn comes (the
-  controller's upgrade command names no version). The versions in the
-  plan are what it offers now. Before starting, the plan is checked
-  once: if a planned device is gone or no longer has an update,
-  nothing starts. A device that gains an update later is not added.
-  Each device's ``final_version`` is reported, flagged when it is not
-  the version offered at approval.
-- The update runs in the background on this server. Over HTTP it
-  survives the caller losing its connection; over stdio, closing the
-  client ends the server and the job with it (devices already
-  updating finish on their own). This call returns as soon as the job
-  starts: ``{"started": true, "job_id", "plan", "check_with"}``. Read
-  progress and the final summary with ``get_firmware_update_status``.
+- Each device reboots onto new firmware: an AP drops its Wi-Fi clients for
+  a few minutes, a switch drops everything plugged into it.
+- One device at a time; the next starts once the last is back on a newer
+  version. A failure, a device not back within 20 minutes, or one back on
+  an older version stops the job and leaves the rest untouched.
+- The approval covers the device list once; each device gets whatever
+  firmware the controller offers on its turn (``final_version`` is flagged
+  when it differs from the plan). If a planned device is gone or no longer
+  upgradable at start, nothing starts.
+- Runs in the background on this server and returns at once with
+  ``{"started": true, "job_id", "plan", "check_with"}``; follow it with
+  ``get_firmware_update_status``. Over stdio, closing the client ends the
+  job. One job at a time per server.
 - ``dry_run=True`` returns ``{"dry_run": true, "plan", "not_included",
-  "summary"}`` and changes nothing. With nothing to update, the answer
-  is ``{"nothing_to_update": true, "not_included"}`` and nothing is
-  asked. Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) this
-  returns the plan with a token, and one ``confirm_destructive_action``
-  call with it starts the whole run; with ``MCP_UNIFI_APPROVAL=elicit``
-  (opt-in) the person is shown the plan in a single prompt instead.
-- Only one update job runs at a time on this server.
+  "summary"}``. Nothing to update returns ``{"nothing_to_update": true}``.
+  Otherwise, by default (``MCP_UNIFI_APPROVAL=token``) it returns the plan
+  with a token and one ``confirm_destructive_action`` starts the whole run;
+  with ``MCP_UNIFI_APPROVAL=elicit`` the person approves the plan in a
+  single prompt.
 
 ## Example
 

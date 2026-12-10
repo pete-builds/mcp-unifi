@@ -10,12 +10,7 @@ draft: false
 
 Show one firewall group's full record by ``_id``.
 
-Side effects: None (read-only). Call this before
-``update_firewall_group`` to see the current members you are about to
-read-modify-write.
-
-Returns the group record with ``_id``, ``name``, ``group_type``, and
-``group_members``, or an error envelope if no group matches.
+Side effects: None (read-only). Read it before ``update_firewall_group``.
 
 ## Example
 

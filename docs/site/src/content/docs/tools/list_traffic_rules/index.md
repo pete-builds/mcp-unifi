@@ -12,9 +12,8 @@ List v2 traffic rules (app/domain/IP-based allow & block policies).
 
 Side effects: None (read-only).
 
-Returns one record per rule with ``_id``, ``action``
-(``BLOCK``/``ALLOW``), ``matching_target``, ``target_devices``, and
-``enabled``. Empty on a gateway with no traffic rules configured.
+Returns per rule ``_id``, ``action`` (``BLOCK``, ``ALLOW``),
+``matching_target``, ``target_devices`` and ``enabled``.
 
 ## Example
 

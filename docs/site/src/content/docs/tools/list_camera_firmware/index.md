@@ -10,23 +10,15 @@ draft: false
 
 Report each camera's firmware and whether an update is waiting.
 
-Side effects: None (read-only). This server cannot start a camera
-update: Protect installs camera firmware itself, and no Protect API
-(internal or the official Integration API) has an update call, so
-this is a report. Needs the protect module enabled
-(``MCP_UNIFI_MODULES_ENABLED`` including ``protect``).
+Side effects: None (read-only). A report only: Protect installs camera
+firmware itself and no Protect API can start an update.
 
-Returns ``{"cameras": [...], "summary", "note", "firmware_data"}``.
-Each camera has ``id``, ``name``, ``model``, ``mac``, ``state``,
-``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,
-``isUpdating`` and ``update_available``: ``true`` when the latest
-version is newer, ``false`` when it is not (a beta build ahead of it
-included), ``null`` when the
-controller did not send both. The firmware fields come from the
-internal Protect API (``protect_api="internal"``, the default); the
-Integration API carries none, so with ``protect_api="integration"``
-``firmware_data`` is ``"unavailable"`` and every ``update_available``
-is ``null``, which means unknown, not "no update".
+Returns ``{"cameras", "summary", "note", "firmware_data"}``; each camera
+has ``id``, ``name``, ``model``, ``mac``, ``state``, ``isConnected``,
+``firmwareVersion``, ``latestFirmwareVersion``, ``isUpdating`` and
+``update_available`` (``null`` = unknown, not "no update"). With
+``protect_api="integration"`` there is no firmware data
+(``firmware_data: "unavailable"``).
 
 ## Example
 

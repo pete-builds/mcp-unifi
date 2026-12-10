@@ -996,16 +996,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def diagnose_site(controller: str = "default") -> str:
         """Diagnose a whole site in one call: verdict, findings, and what to check next.
 
-        Call this FIRST for "is my network healthy?" or "what is wrong?". It
-        reads devices, site health, clients, alarms and IPS detections, runs
-        fixed rules (no AI), and returns ``verdict`` (healthy, degraded,
-        critical, unknown), ``findings`` (each with ``observed`` facts and
-        their source, ``inferred``, ``confidence``, ``limitations``, and
-        ``next`` tool calls), ``not_evaluated``, ``checks`` and
-        ``thresholds``. A failed read is never read as clean: its rules are
-        listed as not evaluated and the verdict is never healthy (only a
-        route this firmware lacks is exempt). Use the granular tools named
-        in ``next`` to investigate further.
+        Call this FIRST for "is my network healthy?" or "what is wrong?". It reads
+        devices, site health, clients, alarms and IPS detections, applies fixed
+        rules, and returns ``verdict`` (healthy, degraded, critical, unknown),
+        ``findings`` (``observed`` facts with sources, ``inferred``,
+        ``confidence``, ``limitations``, ``next`` tool calls), ``not_evaluated``,
+        ``checks`` and ``thresholds``. A failed read is never treated as clean:
+        its rules are not evaluated and the verdict is not healthy. Follow up
+        with the granular tools named in ``next``.
 
         Side effects: None (read-only, five reads).
 

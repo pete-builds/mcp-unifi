@@ -82,14 +82,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns ``{"enabled": bool, "vpn_networks": [...],
-        "clients_via_local_api": false, "notes": [...]}``. The ``enabled``
-        flag is the global Teleport listener toggle; ``vpn_networks``
-        lists the underlying wireguard-server network records (Teleport
-        rides on these for tunnel termination); ``clients_via_local_api``
-        is a hard ``false`` on UniFi Network 9.x — the client roster and
-        invitation lifecycle are only reachable via the Ubiquiti mobile
-        app pairing flow, not the local API.
+        Returns ``{"enabled", "vpn_networks", "clients_via_local_api", "notes"}``.
+        ``enabled`` is the global listener toggle; ``vpn_networks`` are the
+        WireGuard server networks it uses. ``clients_via_local_api`` is always
+        false: the client roster is only in the mobile app.
 
         Example: get_teleport_config(controller="default")
 
@@ -133,13 +129,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Toggle the Teleport VPN listener.
 
-        Side effects:
-        - Patches the ``teleport`` setting record's ``enabled`` field.
-          When ``False``, the controller tears down the listener and
-          disconnects any active sessions. Registered clients (via the
-          mobile app) remain registered and reconnect once the listener
-          is re-enabled.
-        - Mutates controller state. Use dry_run=True to preview.
+        Mutates controller state (``dry_run=True`` previews): ``False`` stops the
+        listener and drops active sessions; registered clients reconnect when it
+        is re-enabled.
 
         Example: set_teleport_enabled(enabled=True)
 

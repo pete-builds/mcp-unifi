@@ -12,10 +12,9 @@ List hubs, readers, relays, and intercoms bonded to the controller.
 
 Side effects: None (read-only).
 
-Returns one record per device with ``id``, ``type`` (``hub`` or
-``reader``), ``model``, ``name``, ``mac``, ``ip``, ``online``,
-``firmware_version``, and (for readers) the ``door_id`` and
-``hub_id`` they belong to.
+Returns per device ``id``, ``type``, ``model``, ``name``, ``mac``, ``ip``,
+``online``, ``firmware_version``, and for readers ``door_id`` and
+``hub_id``.
 
 ## Example
 

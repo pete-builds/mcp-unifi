@@ -12,23 +12,15 @@ List the controller's event log (connections, WAN changes, updates, admin activi
 
 Side effects: None (read-only).
 
-Reads the v2 system log (``POST .../v2/api/site/<site>/system-log/all``)
-in place of the legacy ``/stat/event`` route, which newer
-consoles no longer serve. Only when the v2 route is absent (an older
-controller) does it fall back to ``/stat/event``. If the log cannot be
-read, the call returns an error naming the exact path and HTTP status, never an empty
-list, so an empty ``events`` list really means nothing was logged in
-the window.
+Reads the v2 system log (``system-log/all``), falling back to
+``/stat/event`` only on older controllers without it. An unreadable log
+is an error naming the path and HTTP status, never an empty list, so an
+empty ``events`` really means nothing was logged.
 
-Returns an envelope: ``source`` (the route that answered), ``window``,
-``window_fully_read`` (false, with a ``note``, when the window was not
-read to the end), ``total`` (entries the controller holds for the
-window), ``returned``, ``more_available``, and ``events``, newest
-first. Each
-event keeps the controller's fields (``timestamp`` in ms, ``category``,
-``key``, ``severity``, ``parameters``) plus ``time`` (UTC) and a
-rendered ``message``. Stub mode returns sample events with
-``source`` saying so.
+Returns ``source``, ``window``, ``window_fully_read`` (false with a
+``note`` when cut short), ``total``, ``returned``, ``more_available`` and
+``events`` newest first, each with ``timestamp`` (ms), ``time`` (UTC),
+``category``, ``key``, ``severity``, ``parameters`` and ``message``.
 
 ## Example
 
@@ -40,7 +32,7 @@ list_events(limit=100, hours=48)
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `limit` | `integer` | no | 50 | Max number of events to return (default 50, max 1000). |
+| `limit` | `integer` | no | 50 | Max events to return (default 50, max 1000). |
 | `hours` | `integer` | no | 24 | How far back to read, in hours (default 24, max 720). |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
 

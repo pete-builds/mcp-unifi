@@ -63,11 +63,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns a single record with ``version``, ``build``,
-        ``previous_version``, ``hostname``, ``name``, ``uptime`` (seconds),
-        ``timezone``, ``ubnt_device_type``, ``udm_version``,
-        ``console_display_version``, and ``update_available``. Use it to check
-        the firmware level and whether an update is pending.
+        Returns ``version``, ``build``, ``previous_version``, ``hostname``,
+        ``name``, ``uptime`` (s), ``timezone``, ``ubnt_device_type``,
+        ``udm_version``, ``console_display_version`` and ``update_available``.
 
         Example: get_system_info(controller="default")
 
@@ -88,11 +86,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns a single record for the gateway (UCG/UDM) with ``cpu_pct``,
-        ``mem_pct``, ``temperatures`` (a list of ``{name, type, value}`` in
-        degrees C), ``uptime`` (seconds), ``tx_bytes``/``rx_bytes``,
-        ``num_sta``, ``last_wan_ip``, and ``speedtest_status``. Returns ``{}``
-        if no gateway device is adopted on this controller.
+        Returns ``cpu_pct``, ``mem_pct``, ``temperatures`` (``{name, type,
+        value}`` in C), ``uptime`` (s), ``tx_bytes``/``rx_bytes``, ``num_sta``,
+        ``last_wan_ip`` and ``speedtest_status``; ``{}`` with no gateway adopted.
 
         Example: get_gateway_stats(controller="default")
 
@@ -113,11 +109,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns a record with ``name``, ``model``, ``type``, ``state``,
-        ``uptime`` (seconds), ``cpu_pct``, ``mem_pct``, ``satisfaction``,
-        ``num_sta``, ``tx_bytes``/``rx_bytes``, and (for access points)
-        ``tx_retries``/``tx_packets``/``rx_packets``. Returns a NOT_FOUND
-        error envelope if no adopted device matches ``mac``.
+        Returns ``name``, ``model``, ``type``, ``state``, ``uptime`` (s),
+        ``cpu_pct``, ``mem_pct``, ``satisfaction``, ``num_sta``,
+        ``tx_bytes``/``rx_bytes``, and for APs ``tx_retries``/``tx_packets``/
+        ``rx_packets``. NOT_FOUND error if no adopted device matches.
 
         Example: get_device_stats(mac="f4:e2:c6:00:00:02")
 
@@ -142,13 +137,11 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns a record with ``hostname``, ``name``, ``ip``, ``is_wired``,
-        ``network``, ``essid``, ``uptime``, ``first_seen``/``last_seen``,
-        ``signal``/``rssi``/``satisfaction`` (wireless), ``tx_rate``/``rx_rate``,
-        ``tx_bytes``/``rx_bytes``, ``tx_retries``, ``anomalies``, and the wired
-        ``wired_rate_mbps``/``wired_tx_bytes``/``wired_rx_bytes`` fields when
-        present. Returns a NOT_FOUND error envelope if the client is not
-        currently connected.
+        Returns ``hostname``, ``name``, ``ip``, ``is_wired``, ``network``,
+        ``essid``, ``uptime``, ``first_seen``/``last_seen``, wireless
+        ``signal``/``rssi``/``satisfaction``, ``tx_rate``/``rx_rate``,
+        ``tx_bytes``/``rx_bytes``, ``tx_retries``, ``anomalies`` and wired
+        ``wired_*`` fields. NOT_FOUND error if the client is not connected.
 
         Example: get_client_stats(mac="aa:bb:cc:00:00:01")
 
@@ -178,19 +171,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per association, newest first, with ``mac``,
-        ``hostname``, ``name``, ``ip``, ``assoc_time`` (epoch seconds),
-        ``duration`` (seconds), ``rx_bytes``/``tx_bytes``, ``is_wired``,
-        ``is_guest``, ``ap_mac``, and ``satisfaction``. Pass ``mac`` to scope
-        to one client; omit it for every client's sessions in the window.
+        Returns per association, newest first, ``mac``, ``hostname``, ``name``,
+        ``ip``, ``assoc_time`` (epoch s), ``duration`` (s), ``rx_bytes``/
+        ``tx_bytes``, ``is_wired``, ``is_guest``, ``ap_mac`` and
+        ``satisfaction``.
 
         Example: get_client_sessions(mac="aa:bb:cc:00:00:01", hours=48, limit=20)
 
         Args:
-            mac: MAC address to filter to one client. Empty (default) returns
-                sessions for all clients.
-            hours: Look-back window in hours (default 24, max 720 = 30 days).
-            limit: Max number of sessions to return (default 50, max 1000).
+            mac: One client's MAC. Empty (default) returns every client.
+            hours: Look-back window in hours (default 24, max 720).
+            limit: Max sessions to return (default 50, max 1000).
             controller: Name of the UniFi controller to target.
         """
         if not 1 <= hours <= 720:
@@ -213,10 +204,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per anomaly with ``anomaly`` (an enum string such
-        as ``USER_HIGH_TCP_LATENCY`` or ``USER_DNS_LATENCY``), ``mac`` (the
-        affected client), and ``timestamps`` (a list of epoch-ms occurrence
-        times). Returns an empty list on a clean network.
+        Returns per anomaly ``anomaly`` (e.g. ``USER_HIGH_TCP_LATENCY``), ``mac``
+        (the client) and ``timestamps`` (epoch ms).
 
         Example: get_anomalies(controller="default")
 

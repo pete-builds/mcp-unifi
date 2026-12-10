@@ -38,8 +38,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per subsystem with ``subsystem``, ``status``, and
-        subsystem-specific metrics (e.g. WAN throughput, LAN client counts).
+        Returns per subsystem ``subsystem``, ``status`` and its metrics.
 
         Example: get_site_health(controller="default")
 
@@ -60,9 +59,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Convenience wrapper around ``get_site_health`` that returns just the
-        WAN subsystem record. Returns ``{"subsystem": "wan", "status":
-        "unknown"}`` if the controller does not report WAN.
+        The WAN record from ``get_site_health``; ``{"subsystem": "wan",
+        "status": "unknown"}`` when the controller reports none.
 
         Example: get_wan_status(controller="default")
 
@@ -85,28 +83,20 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Reads the v2 system log (``POST .../v2/api/site/<site>/system-log/all``)
-        in place of the legacy ``/stat/event`` route, which newer
-        consoles no longer serve. Only when the v2 route is absent (an older
-        controller) does it fall back to ``/stat/event``. If the log cannot be
-        read, the call returns an error naming the exact path and HTTP status, never an empty
-        list, so an empty ``events`` list really means nothing was logged in
-        the window.
+        Reads the v2 system log (``system-log/all``), falling back to
+        ``/stat/event`` only on older controllers without it. An unreadable log
+        is an error naming the path and HTTP status, never an empty list, so an
+        empty ``events`` really means nothing was logged.
 
-        Returns an envelope: ``source`` (the route that answered), ``window``,
-        ``window_fully_read`` (false, with a ``note``, when the window was not
-        read to the end), ``total`` (entries the controller holds for the
-        window), ``returned``, ``more_available``, and ``events``, newest
-        first. Each
-        event keeps the controller's fields (``timestamp`` in ms, ``category``,
-        ``key``, ``severity``, ``parameters``) plus ``time`` (UTC) and a
-        rendered ``message``. Stub mode returns sample events with
-        ``source`` saying so.
+        Returns ``source``, ``window``, ``window_fully_read`` (false with a
+        ``note`` when cut short), ``total``, ``returned``, ``more_available`` and
+        ``events`` newest first, each with ``timestamp`` (ms), ``time`` (UTC),
+        ``category``, ``key``, ``severity``, ``parameters`` and ``message``.
 
         Example: list_events(limit=100, hours=48)
 
         Args:
-            limit: Max number of events to return (default 50, max 1000).
+            limit: Max events to return (default 50, max 1000).
             hours: How far back to read, in hours (default 24, max 720).
             controller: Name of the UniFi controller to target.
         """
@@ -133,28 +123,21 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Active alarms (``archived=False``) come from the v2 critical system log
-        (``POST .../v2/api/site/<site>/system-log/critical``) in place of the
-        legacy ``/list/alarm`` route, which newer consoles no
-        longer serve; the
-        legacy route is tried only when the v2 one is absent. The v2 log has no
-        archived state, so ``archived=True`` reads the legacy route alone and
-        returns an error where that route is gone. Any failure is an error
-        naming the exact path and HTTP status, never an empty list.
+        Active alarms come from the v2 critical system log
+        (``system-log/critical``), falling back to ``/list/alarm`` only where the
+        v2 route is absent. ``archived=True`` reads the legacy route alone and
+        errors where it is gone. Any failure is an error naming the path and HTTP
+        status, never an empty list.
 
-        Returns an envelope: ``source``, ``window``, ``window_fully_read``,
-        ``total``, ``returned``, ``more_available``, and ``alarms``, newest
-        first. Stub mode returns
-        sample alarms with ``source`` saying so.
+        Returns ``source``, ``window``, ``window_fully_read``, ``total``,
+        ``returned``, ``more_available`` and ``alarms`` newest first.
 
         Example: list_alarms(limit=20, hours=72)
 
         Args:
-            limit: Max number of alarms to return (default 50, max 1000).
-            archived: ``True`` lists dismissed/archived alarms (legacy
-                controllers only); ``False`` (default) lists the critical log.
-            hours: How far back to read the critical log, in hours (default
-                24, max 720). Not used for archived alarms.
+            limit: Max alarms to return (default 50, max 1000).
+            archived: ``True`` lists archived alarms (legacy controllers only).
+            hours: How far back to read the critical log (default 24, max 720).
             controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
@@ -180,29 +163,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Reads two v2 sources and merges them: intrusion-prevention matches from
-        ``POST .../v2/api/site/<site>/traffic-flows`` (ports, protocol,
-        signature, action) and ``POST .../system-log/threat-alert`` (the
-        console's alerts, including honeypot hits; no ports or signature).
-        Each detection has ``time``, ``action`` (``blocked``, ``alerted`` or
-        ``unknown``), ``src_ip``, ``src_port``, ``dst_ip``, ``dst_port``,
-        ``protocol``, ``signature``, ``category``, ``severity``,
-        ``client_name`` when the controller knows it, and ``source``.
+        Merges IPS matches (``traffic-flows``) with console alerts including
+        honeypot hits (``system-log/threat-alert``). Each detection has ``time``,
+        ``action`` (``blocked``, ``alerted``, ``unknown``), ``src_ip``,
+        ``src_port``, ``dst_ip``, ``dst_port``, ``protocol``, ``signature``,
+        ``category``, ``severity``, ``client_name`` and ``source``.
 
-        If both sources fail the call returns an error naming each path and
-        HTTP status. If one fails, or the window holds more rows than one call
-        reads, the envelope opens with ``warning`` and ``complete: false``,
-        because a partial list is not proof nothing was blocked. ``sources`` reports what each route returned. Use
-        ``get_threat_management`` for the IPS settings themselves.
+        Both sources failing is an error naming each path and HTTP status. One
+        failing, or more rows than one call reads, gives ``warning`` and
+        ``complete: false``: a partial list is not proof nothing was blocked.
+        IPS settings are ``get_threat_management``'s.
 
         Example: list_threat_detections(hours=24, client="192.0.2.20")
 
         Args:
             hours: How far back to read, in hours (default 24, max 720).
-            client: Keep only detections with this IP or MAC at either end.
-                A honeypot hit that names the device by MAC alone matches
-                only a MAC. Empty (default) returns every detection.
-            limit: Max number of detections to return (default 100, max 1000).
+            client: Keep detections with this IP or MAC at either end (a
+                honeypot hit naming only a MAC matches only a MAC). Empty = all.
+            limit: Max detections to return (default 100, max 1000).
             controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
@@ -229,10 +207,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def trigger_speedtest(controller: str = "default") -> str:
         """Kick off a UniFi speed test on the WAN link.
 
-        Side effects: None on the controller's persistent state. Issues a
-        one-shot WAN measurement that consumes WAN bandwidth for ~30-60
-        seconds while the test runs server-side. Use
-        ``get_speedtest_results`` to read the result once it finishes.
+        Side effects: no configuration change, but it uses WAN bandwidth for
+        about 30-60 seconds. Read the result with ``get_speedtest_results``.
 
         Example: trigger_speedtest(controller="default")
 
@@ -253,13 +229,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per test with ``time``, ``xput_up``,
-        ``xput_download``, ``latency``, and ``server``.
+        Returns per test ``time``, ``xput_up``, ``xput_download``, ``latency``
+        and ``server``.
 
         Example: get_speedtest_results(limit=10)
 
         Args:
-            limit: Max number of results to return (default 10, max 1000).
+            limit: Max results to return (default 10, max 1000).
             controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:
@@ -278,16 +254,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Ranks the clients connected right now by bytes sent plus received
-        since each one connected, so it is not a per-day or per-month total
-        and a client that has left is not listed. Returns one record per
-        client, highest ``total_bytes`` first, with ``mac``, ``hostname``,
-        ``ip``, ``tx_bytes``, ``rx_bytes``, and ``total_bytes``.
+        Ranks clients connected now by bytes since they connected (not a daily
+        total; departed clients are absent). Returns, highest ``total_bytes``
+        first, ``mac``, ``hostname``, ``ip``, ``tx_bytes``, ``rx_bytes`` and
+        ``total_bytes``.
 
         Example: list_top_talkers(limit=10)
 
         Args:
-            limit: Max number of clients to return (default 10, max 1000).
+            limit: Max clients to return (default 10, max 1000).
             controller: Name of the UniFi controller to target.
         """
         if not 1 <= limit <= 1000:

@@ -12,14 +12,10 @@ Return Teleport VPN state and any wireguard-server networks.
 
 Side effects: None (read-only).
 
-Returns ``{"enabled": bool, "vpn_networks": [...],
-"clients_via_local_api": false, "notes": [...]}``. The ``enabled``
-flag is the global Teleport listener toggle; ``vpn_networks``
-lists the underlying wireguard-server network records (Teleport
-rides on these for tunnel termination); ``clients_via_local_api``
-is a hard ``false`` on UniFi Network 9.x — the client roster and
-invitation lifecycle are only reachable via the Ubiquiti mobile
-app pairing flow, not the local API.
+Returns ``{"enabled", "vpn_networks", "clients_via_local_api", "notes"}``.
+``enabled`` is the global listener toggle; ``vpn_networks`` are the
+WireGuard server networks it uses. ``clients_via_local_api`` is always
+false: the client roster is only in the mobile app.
 
 ## Example
 

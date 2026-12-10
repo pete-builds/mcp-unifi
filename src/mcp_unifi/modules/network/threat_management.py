@@ -78,13 +78,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Reads the controller's ``ips`` setting record and projects it to the
-        operator view: ``enabled`` (true when mode is ``ids`` or ``ips``),
-        ``mode`` (one of ``off`` / ``ids`` / ``ips``),
-        ``enabled_signature_categories`` (the IDS/IPS Emerging Threats rule
-        groups that are turned on), ``enabled_networks`` (network IDs the
-        engine inspects), plus the adjacent booleans for endpoint scanning,
-        ad blocking, DNS filtering, and honeypot.
+        Returns ``enabled``, ``mode`` (``off``, ``ids``, ``ips``),
+        ``enabled_signature_categories``, ``enabled_networks``, and the endpoint
+        scanning, ad blocking, DNS filtering and honeypot toggles.
 
         Example: get_threat_management(controller="default")
 
@@ -110,39 +106,25 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Update Threat Management (IDS/IPS) configuration.
 
-        Side effects:
-        - Patches the controller's ``ips`` setting record. When
-          ``enabled=False`` the mode is forced to ``off``; the controller
-          then disables packet inspection on every network. When
-          ``enabled=True``, ``mode`` selects detection-only (``ids``) or
-          inline blocking (``ips``). With no ``mode``, a site already on
-          ``ids`` or ``ips`` keeps its mode, so changing only the categories
-          never downgrades IPS to IDS; a site that was off comes on as
-          ``ids``.
-        - Untouched fields (signature categories, network bindings, ad
-          blocking, DNS filtering) are preserved by the controller's merge
-          semantics. Supplying ``signature_categories`` replaces the active
-          list wholesale; ``None`` leaves it unchanged.
-        - Mutates controller state. Use dry_run=True to preview the change;
-          the preview shows the current and resulting mode and categories.
+        Mutates controller state (``dry_run=True`` previews the current and
+        resulting mode and categories):
+        - ``enabled=False`` sets mode ``off``: no inspection on any network.
+        - ``enabled=True`` with ``mode`` picks ``ids`` (detect) or ``ips``
+          (block). Without ``mode`` the current mode is kept (never IPS down to
+          IDS); a site that was off comes on as ``ids``.
+        - ``signature_categories`` REPLACES the active list; other settings are
+          kept.
 
         Example: set_threat_management(enabled=True, mode="ips")
 
         Args:
-            enabled: ``True`` activates inspection; ``False`` sets ``mode=off``
-                and overrides any ``mode`` argument.
-            mode: When ``enabled=True``, one of ``"ids"`` (detection-only)
-                or ``"ips"`` (inline blocking). Empty (default) keeps the
-                current mode, or ``"ids"`` if inspection is off. Ignored
-                when ``enabled=False``.
-            signature_categories: Optional replacement list of UniFi
-                signature-category strings (e.g. ``["emerging-malware",
-                "tor", "dshield"]``). Pass ``None`` to leave the active
-                categories untouched.
+            enabled: ``True`` activates inspection; ``False`` sets ``mode=off``.
+            mode: ``"ids"`` or ``"ips"`` when enabled. Empty keeps the current
+                mode.
+            signature_categories: Full replacement category list (e.g.
+                ``["emerging-malware", "tor"]``). ``None`` leaves it.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted patch plus the current (``before``) and resulting
-                (``after``) mode and categories.
+            dry_run: Preview the change without applying it.
         """
         if enabled and mode and (mode not in _ALLOWED_MODES or mode == "off"):
             return err(

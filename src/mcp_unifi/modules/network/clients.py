@@ -229,19 +229,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Mirrors the controller's Insights → Clients view. By default each
-        record keeps: mac, name, hostname, oui, ip, network, network_id,
-        is_guest, is_wired, essid, ap_mac, radio, channel, signal,
-        satisfaction, sw_mac, sw_port, uptime, last_seen, blocked,
-        use_fixedip, fixed_ip, note, tx_bytes, rx_bytes (a field the
-        controller did not send is left out).
+        Each record keeps: mac, name, hostname, oui, ip, network, network_id,
+        is_guest, is_wired, essid, ap_mac, radio, channel, signal, satisfaction,
+        sw_mac, sw_port, uptime, last_seen, blocked, use_fixedip, fixed_ip, note,
+        tx_bytes, rx_bytes (fields the controller did not send are left out).
 
         Example: list_clients(controller="default")
 
         Args:
             controller: Name of the UniFi controller to target.
-            compact: ``False`` returns the full controller record per client
-                (packet and retry counters, rate tables, radio internals).
+            compact: ``False`` returns the full controller record per client.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -262,21 +259,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Block a client by MAC so it cannot rejoin until unblocked.
 
-        Side effects:
-        - Adds the MAC to the controller's user-block list. The client is
-          immediately disconnected and prevented from re-associating on any
-          SSID until ``unblock_client`` is called.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews, with
+        ``client_known``): the client is disconnected at once and cannot rejoin
+        any SSID until ``unblock_client``.
 
         Example: block_client(mac="aa:bb:cc:00:00:01")
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set plus ``client_known``, and a ``note``
-                when the controller does not know the MAC.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -307,20 +299,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Unblock a previously-blocked client by MAC.
 
-        Side effects:
-        - Removes the MAC from the controller's user-block list. The client
-          can re-associate immediately.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews, with
+        ``client_known``): the client can rejoin at once.
 
         Example: unblock_client(mac="aa:bb:cc:00:00:01")
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set plus ``client_known``, and a ``note``
-                when the controller does not know the MAC.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -353,22 +340,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Force a client to reconnect (kick-sta).
 
-        Side effects:
-        - Issues a deauthentication frame for ``mac`` on its current AP. The
-          client immediately disconnects and most clients re-associate
-          automatically within seconds.
-        - The block-list is not modified; this is a transient nudge.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews, with
+        ``client_known``): the client is deauthenticated and usually rejoins in
+        seconds. The block list is not changed.
 
         Example: reconnect_client(mac="aa:bb:cc:00:00:01")
 
         Args:
             mac: Client MAC address (e.g. ``"aa:bb:cc:00:00:01"``).
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set plus ``client_known``, and a ``note``
-                when the controller does not know the MAC.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -399,41 +380,26 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set or clear the display name and note of one or more clients by MAC.
 
-        Cosmetic only: no IP reservation, network, AP or group is touched.
-        To pin an IP use ``update_static_dhcp_lease`` instead; that tool
-        always sets ``use_fixedip``, so renaming through it reserves an IP.
+        Cosmetic only: no IP reservation, network, AP or group changes. To pin an
+        IP use ``update_static_dhcp_lease``.
 
-        Side effects:
-        - For each client whose name or note differs, sends one partial
-          ``PUT /rest/user/{_id}`` carrying only the changed fields, plus
-          ``noted`` when it has to flip (it is true exactly when the client
-          has a name or a note, as a UI rename sets it). A client whose
-          values already match gets no write.
-        - A clear is sent as an empty string, which the long-standing
-          Art-of-WiFi client documents as removing the name. Applying a
-          clear through this REST endpoint is not live-verified.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - The same MAC twice in one call is refused before anything is
-          written. One client failing does not stop the others; each MAC
-          gets its own ``status``. If no client was updated or already
-          matched, the response is an error envelope that still carries
-          every per-MAC result.
+        Mutates controller state (``dry_run=True`` previews each MAC's
+        ``{old, new}``):
+        - Writes only clients whose name or note differs, and only the changed
+          fields. Clearing (``""``) is not live-verified.
+        - A MAC repeated in one call is refused before any write. Each MAC gets
+          its own ``status``; one failing does not stop the others. If none was
+          updated or already matched, the response is an error carrying every
+          result.
 
         Example: update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Pete's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}])
 
         Args:
-            updates: 1 to 100 items, each ``{"mac": ..., "name": ...,
-                "note": ...}``. ``mac`` is required. Leave a field out (or
-                send ``null``) to keep it; send ``""`` to clear it. Each
-                item must set at least one of ``name`` (max 128) or ``note``
-                (max 1024). Surrounding whitespace is stripped, control
-                characters are refused, other keys are refused.
+            updates: 1 to 100 items ``{"mac", "name", "note"}``. ``mac`` is
+                required plus ``name`` (max 128) or ``note`` (max 1024). Omit or
+                ``null`` keeps a field, ``""`` clears it. Other keys are refused.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns, per
-                MAC, the ``{old, new}`` value of each field that would
-                change (``noted`` marked ``dependent``), and flags MACs the
-                controller has no record of.
+            dry_run: Preview the change without applying it.
         """
         # Record the updates as plain dicts (a clear as ``""``, a kept field
         # absent). The pydantic items would otherwise reach the audit sink as

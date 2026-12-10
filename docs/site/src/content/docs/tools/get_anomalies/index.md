@@ -12,10 +12,8 @@ List client-impacting anomalies the controller has detected.
 
 Side effects: None (read-only).
 
-Returns one record per anomaly with ``anomaly`` (an enum string such
-as ``USER_HIGH_TCP_LATENCY`` or ``USER_DNS_LATENCY``), ``mac`` (the
-affected client), and ``timestamps`` (a list of epoch-ms occurrence
-times). Returns an empty list on a clean network.
+Returns per anomaly ``anomaly`` (e.g. ``USER_HIGH_TCP_LATENCY``), ``mac``
+(the client) and ``timestamps`` (epoch ms).
 
 ## Example
 

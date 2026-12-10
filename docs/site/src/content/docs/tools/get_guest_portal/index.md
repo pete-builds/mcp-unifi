@@ -10,19 +10,15 @@ draft: false
 
 Show the guest captive-portal configuration for the site.
 
-The portal is a **site setting** (``guest_access``), not a property of
-any WLAN. Turning a WLAN off "Hotspot" mode does not disable the
-portal — check and change it here.
+The portal is a site setting (``guest_access``), not a WLAN property:
+turning off a WLAN's hotspot mode does not disable it.
 
 Side effects: None (read-only).
 
-Returns ``portal_enabled`` (the click-through page toggle), ``auth``
-(``"none"`` means a bare Connect button with no credential),
-``expire``/``expire_number``/``expire_unit`` (how long an authorised
-guest session lasts before the page reappears), ``redirect_enabled``
-and ``redirect_url``, the ``restricted_subnet_*`` entries, and the
-payment/voucher/Facebook toggles. ``portal_enabled`` and ``auth`` are
-independent axes.
+Returns ``portal_enabled``, ``auth`` (``"none"`` is a bare Connect button),
+``expire``/``expire_number``/``expire_unit`` (guest session length),
+``redirect_enabled``, ``redirect_url``, the ``restricted_subnet_*``
+entries, and the payment, voucher and Facebook toggles.
 
 ## Example
 
