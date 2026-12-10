@@ -138,6 +138,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY
 from mcp_unifi.backends import Backend
 from mcp_unifi.clients import zone_policy as zp
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -1272,6 +1273,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             # rollback can put each back.
             updated_for_rollback: list[tuple[str, dict[str, Any]]] = []
             applied: list[dict[str, Any]] = []
+            #: The action being written when the apply stopped.
+            in_flight: dict[str, Any] | None = None
 
             async def _rollback() -> list[dict[str, Any]]:
                 actions: list[dict[str, Any]] = []
@@ -1319,6 +1322,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
             try:
                 for action in plan:
+                    in_flight = action
                     if action["action"] in ("skip", "blocked"):
                         applied.append(action)
                         continue
@@ -1421,6 +1425,29 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
             except UniFiError as exc:
                 logger.exception("restore_config: apply failed")
+                if outcome_unknown(exc) and in_flight is not None:
+                    # The write may have landed. Undoing the rest around it
+                    # could leave it on its own (a WLAN whose restored network
+                    # was deleted), so stop and say exactly what is known.
+                    return format_json(
+                        {
+                            "error": (
+                                f"restore_config stopped: {exc} Nothing was rolled back: "
+                                f"the {in_flight['action']} of {in_flight['type']} "
+                                f"{in_flight.get('name')!r} may have been applied. Each "
+                                "action in partial carries its result (created, updated, "
+                                "deleted, refused, skipped); check that one with the matching "
+                                "list tool, then run restore_config again."
+                            ),
+                            "stub_mode": settings.stub_mode,
+                            "controller": controller,
+                            "warnings": warnings,
+                            "partial": applied,
+                            "outcome_unknown": in_flight,
+                            "rolled_back": [],
+                            "rollback_complete": False,
+                        }
+                    )
                 rolled_back = await _rollback()
                 return format_json(
                     {
@@ -1430,6 +1457,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                         "warnings": warnings,
                         "partial": applied,
                         "rolled_back": rolled_back,
+                        # Deletes have no undo (no copy is kept), so a restore
+                        # that deleted anything is never fully rolled back.
+                        "rollback_complete": all(
+                            a.get("deleted", a.get("reverted")) is True for a in rolled_back
+                        )
+                        and not any(a.get("result") == "deleted" for a in applied),
                     }
                 )
 

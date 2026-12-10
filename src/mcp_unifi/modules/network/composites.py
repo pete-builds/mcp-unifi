@@ -28,10 +28,12 @@ from __future__ import annotations
 import copy
 import ipaddress
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import CREATE, DESTRUCTIVE, READ_ONLY
 from mcp_unifi.backends import Backend
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.integration import CreatedButUnreadError
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.clients.zone_policy import PolicyBodyError
@@ -125,6 +127,8 @@ async def _undo_create(
     resource_id = record.get("_id")
     external_id = record.get("external_id")
     if not resource_id and not isinstance(external_id, str):
+        if record.get("unaddressable"):
+            return {kind: None, "deleted": False, "reason": "the controller returned no id"}
         return None
     if not resource_id:
         lister = backend.list_networks if kind == "network" else backend.list_wlans
@@ -142,6 +146,64 @@ async def _undo_create(
             return {kind: None, "external_id": external_id, "deleted": False}
     ok = await _delete_resource(backend, kind, str(resource_id))
     return {kind: resource_id, "deleted": ok}
+
+
+def _rollback_complete(actions: list[dict[str, Any]]) -> bool:
+    """True when every rollback action undid what it set out to undo."""
+    return all(
+        a.get("deleted", a.get("restored")) is True and not a.get("not_restored") for a in actions
+    )
+
+
+async def _failure(
+    tool: str,
+    step: str,
+    exc: Exception,
+    *,
+    partial: Any,
+    rollback: Callable[[str], Awaitable[list[dict[str, Any]]]],
+    stub_mode: bool,
+) -> str:
+    """The error envelope for a composite that failed at ``step``.
+
+    A step whose write may have landed (``outcome_unknown``: a timeout or a
+    dropped connection after the request was sent) is not rolled back around.
+    Undoing the steps before it would leave that change, if it landed, on its
+    own and unlisted: an SSID pointing at a deleted network, a port forward with
+    no firewall rule. The controller is left in a state this envelope can name
+    instead. Otherwise the completed steps are rolled back, and
+    ``rollback_complete`` says whether every one of them was undone.
+    """
+    if outcome_unknown(exc):
+        logger.warning(
+            "%s stopped with the outcome of %s unknown; nothing was rolled back", tool, step
+        )
+        return format_json(
+            {
+                "error": (
+                    f"{tool} stopped at {step}: {exc} Nothing was rolled back: the {step} "
+                    f"may have been applied, and undoing the steps around it would leave it "
+                    f"behind unlisted. Everything in partial exists on the controller, and "
+                    f"the {step} may too. Check with the matching list tools, then remove "
+                    f"what you do not want."
+                ),
+                "stub_mode": stub_mode,
+                "partial": partial,
+                "outcome_unknown": step,
+                "rolled_back": [],
+                "rollback_complete": False,
+            }
+        )
+    rolled_back = await rollback(step)
+    return format_json(
+        {
+            "error": f"{tool} failed at {step}: {exc}",
+            "stub_mode": stub_mode,
+            "partial": partial,
+            "rolled_back": rolled_back,
+            "rollback_complete": _rollback_complete(rolled_back),
+        }
+    )
 
 
 #: User-record keys ``provision_homelab_service`` writes, and so may restore.
@@ -444,16 +506,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return actions
 
         async def _fail(step: str, exc: Exception) -> str:
-            rolled_back = await _rollback(step)
-            return format_json(
-                {
-                    "error": f"create_iot_network failed at {step}: {exc}",
-                    "stub_mode": settings.stub_mode,
-                    # ``partial`` holds whatever the controller already
-                    # created, WLAN record and passphrase included.
-                    "partial": redact(created),
-                    "rolled_back": rolled_back,
-                }
+            # ``partial`` holds whatever the controller already created,
+            # WLAN record and passphrase included.
+            return await _failure(
+                "create_iot_network",
+                step,
+                exc,
+                partial=redact(created),
+                rollback=_rollback,
+                stub_mode=settings.stub_mode,
             )
 
         # Step 1: VLAN
@@ -468,6 +529,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         net_id = (created["network"] or {}).get("_id")
         if not net_id:
+            # It landed but cannot be addressed: rollback must say it is left.
+            created["network"] = {**(created["network"] or {}), "unaddressable": True}
             return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
 
         # Step 2: SSID
@@ -727,14 +790,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return actions
 
         async def _fail(step: str, exc: Exception) -> str:
-            rolled_back = await _rollback(step)
-            return format_json(
-                {
-                    "error": f"provision_homelab_service failed at {step}: {exc}",
-                    "stub_mode": settings.stub_mode,
-                    "partial": created,
-                    "rolled_back": rolled_back,
-                }
+            return await _failure(
+                "provision_homelab_service",
+                step,
+                exc,
+                partial=created,
+                rollback=_rollback,
+                stub_mode=settings.stub_mode,
             )
 
         # Step 1: lease. A known client (anything that ever connected) has a
@@ -1053,16 +1115,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return actions
 
         async def _fail(step: str, exc: Exception) -> str:
-            rolled_back = await _rollback(step)
-            return format_json(
-                {
-                    "error": f"create_guest_network failed at {step}: {exc}",
-                    "stub_mode": settings.stub_mode,
-                    # ``partial`` holds whatever the controller already
-                    # created, WLAN record and passphrase included.
-                    "partial": redact(created),
-                    "rolled_back": rolled_back,
-                }
+            # ``partial`` holds whatever the controller already created,
+            # WLAN record and passphrase included.
+            return await _failure(
+                "create_guest_network",
+                step,
+                exc,
+                partial=redact(created),
+                rollback=_rollback,
+                stub_mode=settings.stub_mode,
             )
 
         # VLAN — guest purpose
@@ -1075,6 +1136,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         net_id = (created["network"] or {}).get("_id")
         if not net_id:
+            # It landed but cannot be addressed: rollback must say it is left.
+            created["network"] = {**(created["network"] or {}), "unaddressable": True}
             return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
 
         # Guest WLAN

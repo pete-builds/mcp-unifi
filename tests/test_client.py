@@ -464,3 +464,163 @@ async def test_update_user_raises_on_a_refused_put(client: UniFiClient) -> None:
 async def test_update_user_refuses_a_path_shaped_id(client: UniFiClient) -> None:
     with pytest.raises(UniFiError):
         await client.update_user("../wlanconf/x", {"name": "x"})
+
+
+# ---------------------------------------------------------------------------
+# Truthful outcomes: writes whose result is unknown, refusals sent with a 200,
+# and list reads that answered something other than a list
+# ---------------------------------------------------------------------------
+
+
+@respx.mock
+async def test_a_write_that_times_out_after_sending_is_outcome_unknown(client: UniFiClient) -> None:
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.post(f"{BASE}/rest/firewallrule").mock(side_effect=httpx.ReadTimeout("read timed out"))
+    with pytest.raises(UniFiError) as caught:
+        await client.create_firewall_rule({"name": "x"})
+    assert outcome_unknown(caught.value)
+    assert "outcome is unknown" in str(caught.value)
+
+
+@respx.mock
+async def test_a_write_that_never_connected_is_a_plain_failure(client: UniFiClient) -> None:
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.post(f"{BASE}/rest/firewallrule").mock(side_effect=httpx.ConnectTimeout("no route"))
+    with pytest.raises(UniFiError) as caught:
+        await client.create_firewall_rule({"name": "x"})
+    assert not outcome_unknown(caught.value)
+
+
+@respx.mock
+async def test_a_read_that_times_out_is_not_outcome_unknown(client: UniFiClient) -> None:
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.get(f"{BASE}/rest/firewallrule").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(UniFiError) as caught:
+        await client.list_firewall_rules()
+    assert not outcome_unknown(caught.value)
+
+
+@respx.mock
+async def test_rc_error_with_a_200_raises_on_a_read(client: UniFiClient) -> None:
+    respx.get(f"{BASE}/rest/firewallrule").mock(
+        return_value=httpx.Response(
+            200, json={"meta": {"rc": "error", "msg": "api.err.NoPermission"}, "data": []}
+        )
+    )
+    with pytest.raises(UniFiError, match=r"api\.err\.NoPermission"):
+        await client.list_firewall_rules()
+
+
+@respx.mock
+async def test_rc_error_with_a_200_raises_on_a_write(client: UniFiClient) -> None:
+    respx.post(f"{BASE}/rest/firewallrule").mock(
+        return_value=httpx.Response(
+            200, json={"meta": {"rc": "error", "msg": "api.err.InvalidPayload"}, "data": []}
+        )
+    )
+    with pytest.raises(UniFiError, match="rc=error"):
+        await client.create_firewall_rule({"name": "x"})
+
+
+V2 = "https://gateway.test:443/proxy/network/v2/api/site/default"
+
+
+@respx.mock
+async def test_a_v2_list_read_answering_an_object_raises(client: UniFiClient) -> None:
+    respx.get(f"{V2}/firewall-policies").mock(
+        return_value=httpx.Response(200, json={"code": "api.err.Unknown", "message": "nope"})
+    )
+    with pytest.raises(UniFiError, match="where a list was expected"):
+        await client.list_firewall_policies()
+
+
+@respx.mock
+async def test_a_v2_list_read_wrapped_in_data_is_read(client: UniFiClient) -> None:
+    respx.get(f"{V2}/firewall-policies").mock(
+        return_value=httpx.Response(200, json={"data": [{"_id": "p1", "action": "ALLOW"}]})
+    )
+    assert [p["_id"] for p in await client.list_firewall_policies()] == ["p1"]
+
+
+@respx.mock
+async def test_an_rc_error_refusal_never_echoes_a_sent_secret(client: UniFiClient) -> None:
+    secret = "hunter2-wifi-passphrase"
+    respx.post(f"{BASE}/rest/wlanconf").mock(
+        return_value=httpx.Response(
+            200,
+            json={"meta": {"rc": "error", "msg": f"bad x_passphrase {secret}"}, "data": []},
+        )
+    )
+    with pytest.raises(UniFiError) as caught:
+        await client.create_wlan({"name": "w", "x_passphrase": secret})
+    assert secret not in str(caught.value)
+    assert secret not in caught.value.detail
+
+
+@respx.mock
+async def test_a_query_sent_as_post_that_times_out_is_a_failed_read(client: UniFiClient) -> None:
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.post(f"{BASE}/stat/session").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(UniFiError) as caught:
+        await client.get_client_sessions("aa:bb:cc:dd:ee:ff", 0, 1, 10)
+    assert not outcome_unknown(caught.value)
+    assert "outcome is unknown" not in str(caught.value)
+
+
+@respx.mock
+async def test_a_v2_list_with_entries_that_are_not_records_raises(client: UniFiClient) -> None:
+    respx.get(f"{V2}/firewall-policies").mock(return_value=httpx.Response(200, json=["p1", "p2"]))
+    with pytest.raises(UniFiError, match="not records"):
+        await client.list_firewall_policies()
+
+
+@respx.mock
+async def test_a_v2_wrapper_carrying_rc_error_raises(client: UniFiClient) -> None:
+    respx.get(f"{V2}/firewall-policies").mock(
+        return_value=httpx.Response(200, json={"meta": {"rc": "error"}, "data": []})
+    )
+    with pytest.raises(UniFiError, match="rc=error"):
+        await client.list_firewall_policies()
+
+
+@pytest.mark.parametrize(("status", "unknown"), [(502, True), (504, True), (500, False)])
+@respx.mock
+async def test_a_gateway_error_on_a_write_is_outcome_unknown(
+    client: UniFiClient, status: int, unknown: bool
+) -> None:
+    """UniFi OS's proxy answers 502/504 when the request may have reached the app."""
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.post(f"{BASE}/rest/firewallrule").mock(return_value=httpx.Response(status))
+    with pytest.raises(UniFiError) as caught:
+        await client.create_firewall_rule({"name": "x"})
+    assert outcome_unknown(caught.value) is unknown
+    assert ("outcome is unknown" in str(caught.value)) is unknown
+
+
+@respx.mock
+async def test_a_gateway_error_on_a_read_is_a_failed_read(
+    client: UniFiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcp_unifi.clients import retry
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    monkeypatch.setattr(retry, "BACKOFF_BASE_SECONDS", 0)
+    respx.get(f"{BASE}/rest/firewallrule").mock(return_value=httpx.Response(504))
+    with pytest.raises(UniFiError) as caught:
+        await client.list_firewall_rules()
+    assert not outcome_unknown(caught.value)
+
+
+@respx.mock
+async def test_a_proxy_failure_on_a_write_sent_nothing(client: UniFiClient) -> None:
+    from mcp_unifi.clients.errors import outcome_unknown
+
+    respx.post(f"{BASE}/rest/firewallrule").mock(side_effect=httpx.ProxyError("tunnel refused"))
+    with pytest.raises(UniFiError) as caught:
+        await client.create_firewall_rule({"name": "x"})
+    assert not outcome_unknown(caught.value)

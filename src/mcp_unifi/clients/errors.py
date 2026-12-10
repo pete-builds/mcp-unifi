@@ -38,6 +38,38 @@ class UniFiError(RuntimeError):
 
     status: int | None = None
     detail: str = ""
+    #: True when a write failed after the request may have reached the
+    #: controller, so it may have been applied. See :func:`outcome_unknown`.
+    outcome_unknown: bool = False
+
+
+#: Statuses a proxy in front of the Network application (UniFi OS's) answers
+#: when the request may already have reached it: a bad gateway, a timeout.
+GATEWAY_AMBIGUOUS_STATUSES = frozenset({502, 504})
+
+#: Appended to the message of a write whose outcome is unknown.
+OUTCOME_UNKNOWN_ADVICE = (
+    " The outcome is unknown: the controller may have applied the change. Check with "
+    "the matching list or get tool before retrying, or a retry could apply it twice."
+)
+
+
+def mark_gateway_ambiguous(error: UniFiError, method: str, status: int, *, read: bool) -> None:
+    """Mark a write answered 502 or 504 by the proxy as one of unknown outcome."""
+    if not read and method.upper() != "GET" and status in GATEWAY_AMBIGUOUS_STATUSES:
+        error.outcome_unknown = True
+        error.args = (str(error) + OUTCOME_UNKNOWN_ADVICE,)
+
+
+def outcome_unknown(exc: BaseException) -> bool:
+    """True when ``exc`` is a write whose request may have been applied.
+
+    Set by :func:`mcp_unifi.clients.retry.request_with_retry` on any client's
+    error class: a write that timed out or lost its connection after the
+    request was sent. The caller must not treat it as "nothing happened":
+    not retry it, and not roll back steps it may depend on.
+    """
+    return getattr(exc, "outcome_unknown", False) is True
 
 
 class UniFiUnsupportedError(UniFiError):
