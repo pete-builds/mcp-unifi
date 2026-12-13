@@ -12,10 +12,9 @@ List every camera bonded to the Protect controller.
 
 Side effects: None (read-only).
 
-Returns one record per camera with ``id``, ``name``, ``model``,
-``mac``, ``host``, ``state``, ``isConnected``, ``isDoorbell``, plus
-the nested ``recordingSettings``, ``motionSettings``, ``privacyMask``,
-and ``stats`` blocks the UniFi Protect API surfaces.
+Returns per camera ``id``, ``name``, ``model``, ``mac``, ``host``,
+``state``, ``isConnected``, ``isDoorbell``, ``recordingSettings``,
+``motionSettings``, ``privacyMask`` and ``stats``.
 
 ## Example
 

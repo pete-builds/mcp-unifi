@@ -12,10 +12,9 @@ List v2 traffic routes (policy-based routing, e.g. VPN-client routes).
 
 Side effects: None (read-only).
 
-Returns one record per route with ``_id``, ``matching_target``,
-``next_hop`` / ``network_id`` (the interface or VPN the matched
-traffic is sent out), ``kill_switch_enabled``, and ``enabled``. Empty
-on a gateway with no policy routes configured.
+Returns per route ``_id``, ``matching_target``, ``next_hop`` /
+``network_id`` (where matched traffic goes), ``kill_switch_enabled`` and
+``enabled``.
 
 ## Example
 

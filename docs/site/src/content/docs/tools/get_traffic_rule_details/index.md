@@ -10,11 +10,8 @@ draft: false
 
 Show one traffic rule's full record by ``_id``.
 
-Side effects: None (read-only). Call this before
-``update_traffic_rule`` or ``toggle_traffic_rule`` to see the rule's
-current matching target and action.
-
-Returns the rule record, or an error envelope if no rule matches.
+Side effects: None (read-only). Read it before ``update_traffic_rule`` or
+``toggle_traffic_rule``.
 
 ## Example
 

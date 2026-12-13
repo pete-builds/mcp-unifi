@@ -410,33 +410,18 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_console_health(controller: str = "default") -> str:
         """Diagnose the gateway's two layers separately: UniFi OS and Network.
 
-        Start here when anything UniFi-related is failing. Every other tool in
-        this server talks to the UniFi Network *application*; this one also
-        checks the UniFi OS *console* underneath it, so it can tell you whether
-        the box is down, the application is down, or your credentials are wrong
-        — three very different problems that otherwise look identical.
+        Start here when anything UniFi is failing: it tells a down console, a down
+        Network application and bad credentials apart.
 
         Side effects: None (read-only, two GET probes).
 
-        Returns a record with:
-        - ``state``: one of ``healthy``, ``network_app_starting``,
-          ``network_app_down``, ``credentials_invalid``,
-          ``console_unreachable``, ``unknown``.
-        - ``unifi_os`` / ``network_app``: per-layer status words.
-        - ``summary``: plain-language explanation of what is wrong.
-        - ``next_step``: the recommended action, or ``null`` when healthy.
-        - ``checks``: the raw probe results (path + HTTP status) behind the
-          verdict, so the reasoning is auditable.
-        - ``network_app_version``: the Network app version, when it reported one.
-
-        ``unknown`` also covers a status endpoint that looked fine while the
-        live Network API call meant to confirm it timed out or returned a 4xx.
-        That is reported as inconclusive, with the probe's error in
-        ``summary``, never as an outage.
-
-        Note on the ``network_app_down`` verdict: UniFi OS handles routing, so
-        the Network application being down does **not** mean the internet is
-        down. It means configuration and monitoring are unavailable.
+        Returns ``state`` (``healthy``, ``network_app_starting``,
+        ``network_app_down``, ``credentials_invalid``, ``console_unreachable``,
+        ``unknown``), ``unifi_os`` and ``network_app`` status words, ``summary``,
+        ``next_step`` (null when healthy), the raw ``checks`` behind the verdict,
+        and ``network_app_version`` when reported. ``unknown`` means inconclusive,
+        never an outage. ``network_app_down`` does not mean the internet is down:
+        routing continues, only configuration and monitoring are unavailable.
 
         Example: get_console_health(controller="default")
 
@@ -480,21 +465,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_console_info(controller: str = "default") -> str:
         """Show UniFi OS console identity and connectivity, independent of Network.
 
-        Answers from the UniFi OS layer, so it keeps working while the UniFi
-        Network application is down. Useful for confirming the box itself is
-        alive, which model it is, and whether it still has internet and cloud
-        connectivity.
+        Works while the Network application is down.
 
         Side effects: None (read-only).
 
-        Returns ``model`` (hardware short name), ``name``, ``mac``,
-        ``device_state``, ``device_error_code``, ``has_internet``,
-        ``cloud_connected``, ``remote_access_enabled``, ``sso_enabled``, and
-        ``installed_apps`` (application inventory reported by the console).
-
-        This firmware's UniFi OS API exposes **no CPU, memory, or disk
-        metrics** — those fields are absent by design here rather than
-        fabricated. Read storage from the console UI if you need it.
+        Returns ``model``, ``name``, ``mac``, ``device_state``,
+        ``device_error_code``, ``has_internet``, ``cloud_connected``,
+        ``remote_access_enabled``, ``sso_enabled`` and ``installed_apps``. No CPU,
+        memory or disk metrics: this API does not expose them.
 
         Example: get_console_info(controller="default")
 
@@ -570,21 +548,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_console_firmware(controller: str = "default") -> str:
         """Show UniFi OS firmware and available-update state.
 
-        Requires a **console session**, not the Network API key: UniFi OS's own
-        endpoints do not accept ``X-API-Key``. Set ``UNIFI_OS_USERNAME`` and
-        ``UNIFI_OS_PASSWORD`` to enable this tool. Without them it returns a
-        clear configuration error rather than a bare 401.
-
-        UNVERIFIED RESPONSE SHAPE: the endpoint is confirmed to exist on
-        UCG-Fiber / UniFi OS 5.1.19 (it answers 401 rather than 404 without a
-        session), but its response body has not been observed — no console
-        credentials were available when this tool was written. The raw body is
-        passed through untransformed rather than reshaped against a guessed
-        schema.
+        Needs ``UNIFI_OS_USERNAME`` and ``UNIFI_OS_PASSWORD`` (a console session,
+        not the API key); without them it returns a configuration error. The
+        response body has not been observed on real hardware, so it is passed
+        through unchanged under ``firmware``.
 
         Side effects: None (read-only, plus a login if no session is active).
-
-        Returns the console's raw firmware/update record under ``firmware``.
 
         Example: get_console_firmware(controller="default")
 

@@ -10,13 +10,7 @@ draft: false
 
 Show one content-filtering profile's full record by ``_id``.
 
-Side effects: None (read-only). Call this before
-``update_content_filter`` to see the profile's current categories,
-allow/block lists, and scope (the values you are about to
-read-modify-write).
-
-Returns the profile record, or an error envelope if no profile
-matches.
+Side effects: None (read-only). Read it before ``update_content_filter``.
 
 ## Example
 

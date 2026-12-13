@@ -214,15 +214,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per device (gateway, AP, switch). By default each
-        record keeps ``_id``, ``name``, ``mac``, ``model``, ``type``, ``ip``,
-        ``state``, ``adopted``, ``version``, ``upgradable``,
-        ``upgrade_to_firmware``, ``uptime``, ``num_sta`` and ``satisfaction``
-        (a field the controller did not send is left out), which answers
-        inventory, "which AP is that" and firmware questions at any fleet
-        size. CPU and memory are in ``get_device_stats``. ``compact=False``
-        returns the full controller record (port tables, radio tables, stats:
-        roughly 35 KB per device).
+        Returns one record per gateway, AP or switch with ``_id``, ``name``,
+        ``mac``, ``model``, ``type``, ``ip``, ``state``, ``adopted``, ``version``,
+        ``upgradable``, ``upgrade_to_firmware``, ``uptime``, ``num_sta`` and
+        ``satisfaction`` (fields the controller did not send are left out). CPU
+        and memory are in ``get_device_stats``.
+        ``compact=False`` returns the full controller record (about 35 KB each).
 
         Example: list_devices(controller="default")
 
@@ -256,22 +253,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Restart an adopted UniFi device (gateway, AP, or switch).
 
-        Side effects:
-        - Issues a soft reboot. The device is unreachable for ~60 seconds.
-        - Wireless clients on a restarted AP will be disconnected and must
-          re-associate.
-        - Restarting a gateway interrupts WAN/LAN traffic for the duration
-          of the reboot.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): a soft reboot, about
+        60 seconds offline. An AP's wireless clients disconnect; a gateway
+        restart interrupts WAN and LAN traffic.
 
         Example: restart_device(mac="aa:bb:cc:00:00:01")
 
         Args:
             mac: Device MAC address (from ``list_devices``).
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -313,13 +304,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Toggle the LED locate beacon on a device.
 
-        Side effects:
-        - The physical device flashes its status LED until ``on=False`` is
-          sent (or it reboots). Helpful for finding which physical AP or
-          switch maps to a controller record.
-        - No traffic impact.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): the device flashes
+        its LED until ``on=False`` or a reboot. No traffic impact.
 
         Example: locate_device(mac="aa:bb:cc:00:00:01", on=True)
 
@@ -327,8 +313,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             mac: Device MAC address (from ``list_devices``).
             on: ``True`` (default) starts the flash; ``False`` stops it.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         try:
             backend = resolve_backend(registry, controller)
@@ -368,30 +353,25 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Override settings on a single switch port.
 
-        Side effects:
-        - Modifies one port's ``enable``, ``poe_mode``, and/or
-          ``portconf_id`` on the named switch without touching the others.
-        - Disabling a port immediately drops the link; powered devices on
-          that port (PoE cameras, APs) will go offline.
-        - Refused when ``port_idx`` is not in the device's own port table
-          (``port_table`` from ``list_devices``), dry run included.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews):
+        - Changes one port's ``enable``, ``poe_mode`` and/or ``portconf_id``;
+          other ports are untouched.
+        - Disabling a port drops the link at once; PoE devices on it (cameras,
+          APs) go offline.
+        - Refused when ``port_idx`` is not in the device's ``port_table``.
 
         Example: set_port_state(device_mac="aa:bb:cc:00:00:01", port_idx=5, enable=True, poe_mode="auto")
 
         Args:
             device_mac: Switch MAC address (from ``list_devices``).
             port_idx: 1-based port index.
-            enable: ``True`` to bring the port up, ``False`` to disable.
-                ``None`` (default) leaves it unchanged.
-            poe_mode: ``"auto"``, ``"passive24v"``, ``"passthrough"``,
-                ``"off"``, or empty to leave unchanged.
-            portconf_id: ``_id`` of a port profile to apply, or empty to
-                leave unchanged.
+            enable: ``True`` brings the port up, ``False`` disables it. ``None``
+                (default) leaves it unchanged.
+            poe_mode: ``"auto"``, ``"passive24v"``, ``"passthrough"``, ``"off"``,
+                or empty to leave unchanged.
+            portconf_id: ``_id`` of a port profile to apply, or empty.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if enable is None and not poe_mode and not portconf_id:
             return err("set_port_state requires at least one of enable, poe_mode, portconf_id")
@@ -444,16 +424,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def get_device_radios(device_mac: str, controller: str = "default") -> str:
         """Show per-radio RF settings for an access point.
 
-        Side effects: None (read-only). Use this before any
-        ``set_radio_*`` call to see the current values you are about to
-        change.
+        Side effects: None (read-only). Read it before any ``set_radio_*`` call.
 
-        Returns the device identity plus one record per radio with
-        ``radio`` (UniFi id: ``ng``=2.4GHz, ``na``=5GHz, ``6e``=6GHz), the
-        friendly ``band``, ``channel``, ``ht`` (channel width MHz),
-        ``tx_power_mode`` (``auto`` when unset), ``tx_power``,
-        ``min_rssi_enabled``, ``min_rssi``, and the hardware
-        ``min_txpower``/``max_txpower`` bounds.
+        Returns the device identity plus per radio: ``radio`` (``ng`` 2.4GHz,
+        ``na`` 5GHz, ``6e`` 6GHz), ``band``, ``channel``, ``ht`` (width MHz),
+        ``tx_power_mode``, ``tx_power``, ``min_rssi_enabled``, ``min_rssi``, and
+        the ``min_txpower``/``max_txpower`` bounds.
 
         Example: get_device_radios(device_mac="aa:bb:cc:00:00:02")
 
@@ -570,33 +546,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set the transmit power mode of one radio on an access point.
 
-        Side effects:
-        - Changes the AP's RF footprint. Lowering TX power shrinks coverage;
-          clients at the cell edge may roam to another AP or drop to a lower
-          PHY rate. The radio applies the change within seconds (brief
-          client re-association possible).
-        - Only the targeted radio changes; the device's other radios and
-          settings are read first and written back unchanged.
-        - Mutates controller state. Use dry_run=True to preview the change
-          (including the current value) without applying.
-
-        Read first: call ``get_device_radios`` to see the current mode and
-        the radio's supported dBm range before changing it.
+        Mutates controller state (``dry_run=True`` previews, with the current
+        value):
+        - Lower power shrinks coverage; edge clients may roam or slow down.
+          Brief re-association is possible.
+        - Only this radio changes; the rest of the device is written back as read.
+        - Read ``get_device_radios`` first for the current mode and dBm range.
 
         Example: set_radio_tx_power(device_mac="aa:bb:cc:00:00:02", band="5g", mode="medium")
 
         Args:
             device_mac: AP MAC address (from ``list_devices``).
-            band: ``"2g"``, ``"5g"``, or ``"6g"`` (raw UniFi ids ``ng``,
-                ``na``, ``6e`` also accepted).
-            mode: ``"auto"``, ``"high"``, ``"medium"``, ``"low"``, or
-                ``"custom"`` (requires ``power_dbm``).
-            power_dbm: Exact transmit power in dBm, only used with
-                ``mode="custom"``. Validated against the radio's
-                ``min_txpower``/``max_txpower`` bounds.
+            band: ``"2g"``, ``"5g"`` or ``"6g"`` (``ng``, ``na``, ``6e`` accepted).
+            mode: ``"auto"``, ``"high"``, ``"medium"``, ``"low"``, or ``"custom"``
+                (requires ``power_dbm``).
+            power_dbm: Transmit power in dBm for ``mode="custom"``, within the
+                radio's bounds.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         mode_key = mode.strip().lower()
         if mode_key not in _TX_POWER_MODES:
@@ -622,32 +589,23 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Enable, tune, or disable minimum RSSI on one radio of an AP.
 
-        Side effects:
-        - With min-RSSI enabled, the AP kicks clients whose signal drops
-          below the threshold, forcing them to roam to a closer AP. A
-          threshold set too aggressive (e.g. -60) causes disconnect loops
-          for legitimately distant clients.
-        - Only the targeted radio changes; everything else on the device is
-          read first and written back unchanged.
-        - Mutates controller state. Use dry_run=True to preview the change
-          (including the current value) without applying.
-
-        Read first: call ``get_device_radios`` to see the current state.
-        Typical sticky-client thresholds are -75 to -70 dBm.
+        Mutates controller state (``dry_run=True`` previews, with the current
+        value):
+        - The AP kicks clients below the threshold so they roam. Too aggressive
+          (e.g. -60) causes disconnect loops for distant clients; -75 to -70 dBm
+          is typical.
+        - Only this radio changes; the rest of the device is written back as read.
+        - Read ``get_device_radios`` first.
 
         Example: set_radio_min_rssi(device_mac="aa:bb:cc:00:00:02", band="5g", enabled=True, rssi_dbm=-75)
 
         Args:
             device_mac: AP MAC address (from ``list_devices``).
-            band: ``"2g"``, ``"5g"``, or ``"6g"`` (raw UniFi ids ``ng``,
-                ``na``, ``6e`` also accepted).
-            enabled: ``True`` enforces the threshold; ``False`` turns
-                min-RSSI off for this radio.
-            rssi_dbm: Threshold in dBm (negative, e.g. ``-75``). Required
-                when ``enabled=True``.
+            band: ``"2g"``, ``"5g"`` or ``"6g"`` (``ng``, ``na``, ``6e`` accepted).
+            enabled: ``True`` enforces the threshold; ``False`` turns it off.
+            rssi_dbm: Threshold in dBm (negative). Required when ``enabled``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         patch: dict[str, Any] = {"min_rssi_enabled": enabled}
         if enabled:
@@ -672,37 +630,26 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set the channel and/or channel width of one radio on an AP.
 
-        Side effects:
-        - The radio retunes immediately; wireless clients on that band
-          briefly disconnect and re-associate.
-        - On 5GHz, DFS channels (52-144) may add a radar-scan delay before
-          the radio starts serving clients.
-        - Only the targeted radio changes; everything else on the device is
-          read first and written back unchanged.
-        - Mutates controller state. Use dry_run=True to preview the change
-          (including the current value) without applying.
-
-        Read first: call ``get_device_radios`` to see the current channel
-        and width.
-
-        Channel numbers are checked against the band's standard 20 MHz
-        channels (2g: 1-14; 5g: 36-64, 100-144, 149-165; 6g: 1-233 in steps
-        of 4) and widths against the band (2g: 20 or 40; 320 is 6g only).
-        Which of those the site's country allows is left to the controller.
+        Mutates controller state (``dry_run=True`` previews, with the current
+        value):
+        - The radio retunes at once; clients on that band briefly reconnect. 5GHz
+          DFS channels (52-144) can add a radar-scan delay.
+        - Only this radio changes; the rest of the device is written back as read.
+        - Channels are checked against the band's 20 MHz channels and widths
+          against the band (2g: 20 or 40; 320 is 6g only); country rules are left
+          to the controller. Read ``get_device_radios`` first.
 
         Example: set_radio_channel(device_mac="aa:bb:cc:00:00:02", band="5g", channel="36", width_mhz=80)
 
         Args:
             device_mac: AP MAC address (from ``list_devices``).
-            band: ``"2g"``, ``"5g"``, or ``"6g"`` (raw UniFi ids ``ng``,
-                ``na``, ``6e`` also accepted).
-            channel: ``"auto"`` or a channel number as a string (e.g.
-                ``"36"``). Empty (default) leaves the channel unchanged.
-            width_mhz: Channel width: 20, 40, 80, 160, 240, or 320.
-                ``0`` (default) leaves the width unchanged.
+            band: ``"2g"``, ``"5g"`` or ``"6g"`` (``ng``, ``na``, ``6e`` accepted).
+            channel: ``"auto"`` or a channel number as a string. Empty (default)
+                leaves it unchanged.
+            width_mhz: 20, 40, 80, 160, 240 or 320. ``0`` (default) leaves it
+                unchanged.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if not channel and width_mhz == 0:
             return err("set_radio_channel requires at least one of channel, width_mhz")
@@ -751,11 +698,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Rename an adopted UniFi device (AP, switch, or gateway).
 
-        Side effects:
-        - Cosmetic only: changes the display name in the controller and in
-          tool output. No RF or traffic impact, no client disconnects.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): display name only,
+        no RF or traffic impact.
 
         Example: rename_device(device_mac="aa:bb:cc:00:00:02", name="Bedroom AP")
 
@@ -763,8 +707,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             device_mac: Device MAC address (from ``list_devices``).
             name: New display name. Must be non-empty.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         new_name = name.strip()
         if not new_name:

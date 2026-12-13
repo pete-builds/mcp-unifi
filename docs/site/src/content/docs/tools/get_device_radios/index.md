@@ -10,16 +10,12 @@ draft: false
 
 Show per-radio RF settings for an access point.
 
-Side effects: None (read-only). Use this before any
-``set_radio_*`` call to see the current values you are about to
-change.
+Side effects: None (read-only). Read it before any ``set_radio_*`` call.
 
-Returns the device identity plus one record per radio with
-``radio`` (UniFi id: ``ng``=2.4GHz, ``na``=5GHz, ``6e``=6GHz), the
-friendly ``band``, ``channel``, ``ht`` (channel width MHz),
-``tx_power_mode`` (``auto`` when unset), ``tx_power``,
-``min_rssi_enabled``, ``min_rssi``, and the hardware
-``min_txpower``/``max_txpower`` bounds.
+Returns the device identity plus per radio: ``radio`` (``ng`` 2.4GHz,
+``na`` 5GHz, ``6e`` 6GHz), ``band``, ``channel``, ``ht`` (width MHz),
+``tx_power_mode``, ``tx_power``, ``min_rssi_enabled``, ``min_rssi``, and
+the ``min_txpower``/``max_txpower`` bounds.
 
 ## Example
 

@@ -391,16 +391,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"replay: {exc}", file=sys.stderr)
         return 2
 
-    try:
-        results = asyncio.run(
-            replay_events(
+    async def replay_then_drain() -> list[ReplayResult]:
+        try:
+            return await replay_events(
                 events,
                 stub_mode=stub_mode,
                 target_controller=args.target_controller,
                 i_mean_it=args.i_mean_it,
                 server=server,
             )
-        )
+        finally:
+            # A call can return before its record is written (#292); write
+            # the queue before the event loop closes.
+            await audit.drain_on_shutdown()
+
+    try:
+        results = asyncio.run(replay_then_drain())
     except RuntimeError as exc:
         print(f"replay: {exc}", file=sys.stderr)
         return 2

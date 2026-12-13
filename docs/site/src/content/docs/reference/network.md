@@ -195,6 +195,8 @@ These tools chain primitive operations into one call and roll back on partial fa
 
 ## Drift, backup, restore
 
+The full restore plan (matching, order, references, zone policies, rollback) is in the [Backup and Restore guide](/mcp-unifi/guides/backup-restore/).
+
 | Tool | Type | dry_run | Description |
 |---|---|---|---|
 | `audit_network_drift` | read | — | Compare current controller state to a declared YAML spec; returns structured diff. Anything in the spec it cannot compare (an unknown section or key) is listed in `not_compared`, and `in_sync` is `true` only when that list is empty too. A name the controller holds twice is reported as a duplicate. |

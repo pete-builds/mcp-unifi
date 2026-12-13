@@ -12,9 +12,8 @@ List Protect recordings for one camera over the last ``hours_back`` hours.
 
 Side effects: None (read-only).
 
-Returns one record per stored clip segment with ``id``, ``start``,
-``end``, ``type``, and ``size`` (bytes). Useful for finding the
-recording window around a specific motion event.
+Returns per clip segment ``id``, ``start``, ``end``, ``type`` and ``size``
+(bytes).
 
 ## Example
 

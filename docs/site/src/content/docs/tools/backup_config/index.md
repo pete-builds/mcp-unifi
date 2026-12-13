@@ -12,34 +12,17 @@ Snapshot every persistent resource on the controller into one envelope.
 
 Side effects: None (read-only).
 
-Captures networks/VLANs, firewall groups, WLANs, legacy firewall
-rules, port profiles, static DHCP reservations, port forwards, and
-the Zone-Based Firewall into one versioned JSON envelope.
-``firewall_policies`` holds every policy an operator created
-(controller-managed ones, including port-forward mirrors, are left
-out), with zones and networks named rather than referenced by id and
-runtime counters such as ``hits`` dropped; ``firewall_zones`` holds
-the zones those policies use, by name, with the networks in each
-(and a count of members it could not name). A zone-wide policy is
-backed up but ``restore_config`` will not restore it. A site on
-legacy rulesets gets two empty sections. It does NOT capture
-static routes, traffic rules and routes, content filters, dynamic
-DNS, AP groups, or site settings; the envelope's ``not_included``
-field lists each, so a backup is never mistaken for a whole-site
-snapshot. Transient state (clients, devices, observability) is
-excluded by design.
+Covers networks, firewall groups, WLANs, legacy firewall rules, port
+profiles, static DHCP leases, port forwards, and operator-created
+Zone-Based Firewall policies with their zones, by name. Not covered,
+and listed in ``not_included``: static routes, traffic rules and
+routes, content filters, dynamic DNS, AP groups, site settings.
+Secrets (WLAN passphrases, VPN keys, RADIUS secrets) become
+``<redacted-on-backup>`` and ``secrets_stripped`` is set;
+``restore_config`` writes such records disabled.
 
-Secret handling: every sensitive field on a WLAN or network record
-is replaced with the sentinel ``<redacted-on-backup>`` — WLAN
-``x_passphrase`` and the network VPN keys
-(``x_ipsec_pre_shared_key``, ``x_private_key``, ``x_preshared_key``,
-RADIUS ``x_secret``). The envelope flag ``secrets_stripped: true``
-warns ``restore_config`` to force any restored WLAN or network still
-carrying the sentinel to ``enabled=False``.
-
-Returns the JSON envelope ``{"schema": "1", "controller": str,
-"ts": iso8601, "secrets_stripped": bool, "not_included": {...},
-"resources": {...}}``.
+Returns ``{"schema": "1", "controller", "ts", "secrets_stripped",
+"not_included", "resources"}``.
 
 ## Example
 

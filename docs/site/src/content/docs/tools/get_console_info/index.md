@@ -10,21 +10,14 @@ draft: false
 
 Show UniFi OS console identity and connectivity, independent of Network.
 
-Answers from the UniFi OS layer, so it keeps working while the UniFi
-Network application is down. Useful for confirming the box itself is
-alive, which model it is, and whether it still has internet and cloud
-connectivity.
+Works while the Network application is down.
 
 Side effects: None (read-only).
 
-Returns ``model`` (hardware short name), ``name``, ``mac``,
-``device_state``, ``device_error_code``, ``has_internet``,
-``cloud_connected``, ``remote_access_enabled``, ``sso_enabled``, and
-``installed_apps`` (application inventory reported by the console).
-
-This firmware's UniFi OS API exposes **no CPU, memory, or disk
-metrics** — those fields are absent by design here rather than
-fabricated. Read storage from the console UI if you need it.
+Returns ``model``, ``name``, ``mac``, ``device_state``,
+``device_error_code``, ``has_internet``, ``cloud_connected``,
+``remote_access_enabled``, ``sso_enabled`` and ``installed_apps``. No CPU,
+memory or disk metrics: this API does not expose them.
 
 ## Example
 

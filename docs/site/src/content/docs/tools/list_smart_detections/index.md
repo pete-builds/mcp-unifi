@@ -12,11 +12,6 @@ List smart-detection events (person, vehicle, animal, package).
 
 Side effects: None (read-only).
 
-Filters Protect's event stream to ``type == "smartDetectZone"`` and
-narrows to entries whose ``smartDetectTypes`` contain
-``detection_type``. Empty ``camera_id`` returns detections across all
-cameras.
-
 ## Example
 
 ```python
@@ -27,9 +22,9 @@ list_smart_detections(detection_type="person", hours_back=12)
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `detection_type` | `string` | no | "person" | One of ``"person"``, ``"vehicle"``, ``"animal"``, ``"package"``. Defaults to ``"person"``. |
-| `camera_id` | `string` | no | "" | Protect camera ``id``. Empty (default) returns matches across all cameras. |
-| `limit` | `integer` | no | 20 | Maximum number of events returned, newest first (1 to 1000). Defaults to 20. |
+| `detection_type` | `string` | no | "person" | ``"person"`` (default), ``"vehicle"``, ``"animal"`` or ``"package"``. |
+| `camera_id` | `string` | no | "" | Protect camera ``id``. Empty (default) = every camera. |
+| `limit` | `integer` | no | 20 | Max events, newest first (1 to 1000). Defaults to 20. |
 | `hours_back` | `integer` | no | 24 | Look-back window in hours (1 to 720). Defaults to 24. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
 

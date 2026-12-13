@@ -10,12 +10,8 @@ draft: false
 
 Show one Dynamic DNS config's full record by ``_id``.
 
-Side effects: None (read-only). Call this before
-``update_dynamic_dns`` to see the current provider, hostname, and
-tracked interface.
-
-Returns the DDNS record (with ``x_password`` redacted), or an error
-envelope if no config matches.
+Side effects: None (read-only). Read it before ``update_dynamic_dns``;
+``x_password`` is redacted.
 
 ## Example
 

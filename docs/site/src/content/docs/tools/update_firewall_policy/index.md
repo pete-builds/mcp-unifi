@@ -10,25 +10,19 @@ draft: false
 
 Change a Zone-Based Firewall policy you created (Integration API).
 
-Side effects:
-- Reads the policy, applies the changes, and PUTs the whole policy
-  back, since the v1 PUT replaces it. Takes effect on the next packet.
-- Refuses controller-managed policies (predefined or derived return
-  traffic): only ``metadata.origin == "USER_DEFINED"`` is editable.
-- Mutates controller state. Use dry_run=True to preview the before and
-  after bodies without applying.
+Mutates controller state (``dry_run=True`` previews the before and after
+bodies):
+- Reads the policy, applies the changes and writes it back whole,
+  effective on the next packet.
+- Only ``USER_DEFINED`` policies are editable; controller-managed ones are
+  refused.
+- Verified write: the response carries the re-read policy and a
+  ``verification`` block (``verified``, ``persisted_fields``,
+  ``dropped_fields`` ...).
 
-Verified write: after the PUT the policy is re-read and the response
-carries it plus a ``verification`` block (``verified``,
-``persisted_fields``, ``dropped_fields`` and the rest), the same block
-the other ``update_*`` tools return. Written through the Integration
-API only (ADR 0009).
-
-The named arguments cover the common edits. ``updates`` takes any
-other top-level v1 field (``source``, ``destination``,
-``ipProtocolScope``, ``connectionStateFilter``, ``schedule``) in v1
-shape, replacing that field whole; it is applied after the named
-arguments.
+``updates`` replaces any other top-level v1 field whole (``source``,
+``destination``, ``ipProtocolScope``, ``connectionStateFilter``,
+``schedule``), after the named arguments.
 
 ## Example
 
@@ -40,11 +34,11 @@ update_firewall_policy(policy="Allow IoT to Plex", enabled=False)
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `policy` | `string` | yes | — | The policy's v1 ``id`` (from ``create_firewall_policy``) or its exact name. A name shared by two policies is refused. |
-| `name` | `string` | no | "" | New name. Empty keeps the current one. |
-| `action` | `string` | no | "" | New action: ``"allow"``, ``"block"`` or ``"reject"``. Empty keeps the current one. |
-| `enabled` | `boolean | null` | no | null | ``True``/``False`` to enable or disable. ``None`` keeps it. |
-| `logging` | `boolean | null` | no | null | ``True``/``False`` to turn match logging on or off. |
+| `policy` | `string` | yes | — | The policy's v1 ``id`` or exact name; a shared name is refused. |
+| `name` | `string` | no | "" | New name. Empty keeps it. |
+| `action` | `string` | no | "" | ``"allow"``, ``"block"`` or ``"reject"``. Empty keeps it. |
+| `enabled` | `boolean | null` | no | null | ``True``/``False``. ``None`` keeps it. |
+| `logging` | `boolean | null` | no | null | ``True``/``False`` for match logging. |
 | `description` | `string | null` | no | null | New description. ``None`` keeps it. |
 | `updates` | `object | null` | no | null | Other top-level v1 fields to replace whole. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |

@@ -10,11 +10,8 @@ draft: false
 
 Show one traffic route's full record by ``_id``.
 
-Side effects: None (read-only). Call this before
-``update_traffic_route`` or ``toggle_traffic_route`` to see the route's
-current matching target, next hop, and kill-switch state.
-
-Returns the route record, or an error envelope if no route matches.
+Side effects: None (read-only). Read it before ``update_traffic_route``
+or ``toggle_traffic_route``.
 
 ## Example
 

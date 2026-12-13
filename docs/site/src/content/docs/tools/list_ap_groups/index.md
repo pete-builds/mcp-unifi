@@ -12,13 +12,9 @@ List access-point groups configured on the controller.
 
 Side effects: None (read-only).
 
-Returns one record per AP group with ``_id``, ``name``,
-``attr_hidden_id`` (the built-in "default" group carries
-``"default"`` here), ``device_macs``, and ``site_id``.
-
-Used by ``create_wlan`` to auto-resolve the default AP group when no
-explicit ``ap_group_ids`` is supplied. Call this directly to inspect
-which groups exist before creating per-AP-group WLANs.
+Returns per group ``_id``, ``name``, ``attr_hidden_id`` (``"default"`` on
+the built-in group), ``device_macs`` and ``site_id``. ``create_wlan``
+uses the default group when given no ``ap_group_ids``.
 
 ## Example
 

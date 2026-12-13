@@ -12,20 +12,15 @@ List every Zone-Based Firewall policy on the controller (v2 API).
 
 Side effects: None (read-only).
 
-UniFi Network 11.0.97 and later put every site on the Zone-Based
-Firewall, so the policy lives here, not in the legacy rulesets that
-``list_firewall_rules`` reads. A console older than 11.0.97 that has
-not been moved to zones returns ``[]`` from this tool and its rules
-from ``list_firewall_rules``; ``audit_open_ports`` reads both.
+Network 11.0.97 and later keep the firewall here; an older console still on
+legacy rulesets returns ``[]`` (see ``list_firewall_rules``).
 
-Returns one record per policy with ``_id``, ``name``, ``action``
-(``ALLOW``/``BLOCK``/``REJECT``), ``enabled``, ``predefined``
-(controller-managed, not user-created), ``index``, ``protocol``,
-``ip_version``, and ``source`` / ``destination`` objects whose
-``zone_id`` refers to a record from ``list_firewall_zones``. To
-write zone policies use ``create_firewall_policy``,
-``update_firewall_policy`` and ``delete_firewall_policy``, which go
-through the Integration API and address policies by v1 id or name.
+Returns per policy ``_id``, ``name``, ``action`` (``ALLOW``, ``BLOCK``,
+``REJECT``), ``enabled``, ``predefined`` (controller-managed), ``index``,
+``protocol``, ``ip_version``, and ``source``/``destination`` whose
+``zone_id`` is a ``list_firewall_zones`` record. Write policies with
+``create_firewall_policy``, ``update_firewall_policy`` and
+``delete_firewall_policy``.
 
 ## Example
 

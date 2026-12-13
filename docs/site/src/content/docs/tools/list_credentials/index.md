@@ -12,10 +12,9 @@ List every credential enrolled in the Access controller.
 
 Side effects: None (read-only).
 
-Returns one record per credential with ``id``, ``type`` (``nfc``,
-``pin``, or ``mobile``), ``label``, ``user_id``, ``status``,
-``issued_at`` (ms), and ``expires_at`` (ms or null for non-expiring
-mobile credentials).
+Returns per credential ``id``, ``type`` (``nfc``, ``pin``, ``mobile``),
+``label``, ``user_id``, ``status``, ``issued_at`` and ``expires_at`` (ms,
+or null when it never expires).
 
 ## Example
 

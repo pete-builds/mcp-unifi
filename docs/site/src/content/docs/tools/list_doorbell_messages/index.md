@@ -12,10 +12,7 @@ List doorbell cameras (those with ``isDoorbell=True``).
 
 Side effects: None (read-only).
 
-Returns the subset of cameras that are doorbells. Useful as a
-pre-step before configuring chime / message tools (future Phase 3.x
-work). Each entry includes the camera's ``id``, ``name``, and
-``isConnected``.
+Returns each doorbell's ``id``, ``name`` and ``isConnected``.
 
 ## Example
 

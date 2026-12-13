@@ -13,6 +13,12 @@ Writes and mutations are **never** retried on a 5xx. The server drives every
 change through a dry-run/confirm/rollback model, and a blindly retried
 ``POST``/``PUT``/``DELETE`` could double-apply. Only ``GET`` — the idempotent
 read verb — is eligible for the 5xx retry.
+
+A write that fails after its request may have reached the controller (a read
+timeout, a dropped or reset connection) is never reported as a plain failure:
+the error says the outcome is unknown and carries ``outcome_unknown = True``
+(:func:`mcp_unifi.clients.errors.outcome_unknown`). Only a failure to connect
+(refused, connect or pool timeout) proves nothing was sent.
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ from typing import Any
 import httpx
 
 from mcp_unifi import tls
+from mcp_unifi.clients.errors import OUTCOME_UNKNOWN_ADVICE
 
 # The only HTTP method whose 5xx responses are safe to replay: an idempotent
 # read. Writes go through the dry-run/confirm/rollback path and are never
@@ -38,6 +45,31 @@ MAX_5XX_RETRIES = 2
 # Exposed as a module attribute so the test suite can monkeypatch it to 0 and
 # keep 5xx-path tests fast.
 BACKOFF_BASE_SECONDS = 0.25
+
+
+#: Transport failures that prove the request never reached the controller.
+#: ``ConnectError`` is handled (and retried) before these are checked.
+_NOTHING_SENT = (
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.UnsupportedProtocol,
+    httpx.ProxyError,  # the CONNECT tunnel failed: no request went through it
+    httpx.LocalProtocolError,  # refused by our own HTTP layer before sending
+)
+
+
+def _outcome_unknown(
+    error_cls: type[Exception], service: str, method: str, exc: Exception
+) -> Exception:
+    """The error for a write that failed after its request may have been applied."""
+    err = error_cls(
+        f"{service} {method} failed after the request was sent, and was not retried "
+        f"({type(exc).__name__}: {exc or 'no detail'})." + OUTCOME_UNKNOWN_ADVICE
+    )
+    # Every client's error class takes it: UniFiError declares the attribute,
+    # and the Protect and Access errors are plain exceptions.
+    err.outcome_unknown = True  # type: ignore[attr-defined]
+    return err
 
 
 def _is_retryable_5xx(method: str, status_code: int) -> bool:
@@ -55,6 +87,7 @@ async def request_with_retry(
     error_cls: type[Exception],
     json: dict[str, Any] | None = None,
     timeout: float | httpx.Timeout | None = None,
+    read: bool = False,
 ) -> httpx.Response:
     """Issue an HTTP request, retrying only transient, safe-to-repeat failures.
 
@@ -87,6 +120,10 @@ async def request_with_retry(
         timeout: Optional per-request timeout that overrides the client's own.
             Left as ``None`` the client default applies, so existing callers
             are unchanged.
+        read: The request changes nothing even though its verb is not
+            ``GET`` (a query sent as a ``POST`` body). A failure after sending
+            is then a failed read, never "outcome unknown". The retry policy
+            still follows the verb.
 
     Example:
         resp = await request_with_retry(
@@ -96,6 +133,8 @@ async def request_with_retry(
     """
     connect_retried = False
     fivexx_attempt = 0
+    # Whether a failure after sending can have changed something.
+    writes = method.upper() != "GET" and not read
     # Only forward a timeout when one was given, so callers that pass none
     # reach the transport exactly as before.
     extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
@@ -127,13 +166,14 @@ async def request_with_retry(
                     extra={"method": method, "url": url, "error": str(exc)},
                 )
                 continue
-            if method.upper() != "GET":
-                raise error_cls(
-                    f"{service} connection dropped after {method} was sent; not retried "
-                    f"because the controller may already have applied it: {exc}"
-                ) from exc
+            if writes:
+                raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} connection failed: {exc}") from exc
+        except _NOTHING_SENT as exc:
+            raise error_cls(f"{service} transport error: {exc}") from exc
         except httpx.HTTPError as exc:
+            if writes:
+                raise _outcome_unknown(error_cls, service, method, exc) from exc
             raise error_cls(f"{service} transport error: {exc}") from exc
 
         if _is_retryable_5xx(method, resp.status_code) and fivexx_attempt < MAX_5XX_RETRIES:

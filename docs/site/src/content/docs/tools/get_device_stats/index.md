@@ -12,11 +12,10 @@ Report per-device stats for one UniFi device by MAC.
 
 Side effects: None (read-only).
 
-Returns a record with ``name``, ``model``, ``type``, ``state``,
-``uptime`` (seconds), ``cpu_pct``, ``mem_pct``, ``satisfaction``,
-``num_sta``, ``tx_bytes``/``rx_bytes``, and (for access points)
-``tx_retries``/``tx_packets``/``rx_packets``. Returns a NOT_FOUND
-error envelope if no adopted device matches ``mac``.
+Returns ``name``, ``model``, ``type``, ``state``, ``uptime`` (s),
+``cpu_pct``, ``mem_pct``, ``satisfaction``, ``num_sta``,
+``tx_bytes``/``rx_bytes``, and for APs ``tx_retries``/``tx_packets``/
+``rx_packets``. NOT_FOUND error if no adopted device matches.
 
 ## Example
 

@@ -10,13 +10,9 @@ draft: false
 
 Toggle the Teleport VPN listener.
 
-Side effects:
-- Patches the ``teleport`` setting record's ``enabled`` field.
-  When ``False``, the controller tears down the listener and
-  disconnects any active sessions. Registered clients (via the
-  mobile app) remain registered and reconnect once the listener
-  is re-enabled.
-- Mutates controller state. Use dry_run=True to preview.
+Mutates controller state (``dry_run=True`` previews): ``False`` stops the
+listener and drops active sessions; registered clients reconnect when it
+is re-enabled.
 
 ## Example
 

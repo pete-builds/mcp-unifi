@@ -128,10 +128,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns ``{"enabled": bool, "honeypots": [...]}`` where each entry
-        carries ``id`` (synthesised ``network_id:ip``), ``network_id``,
-        ``network_name`` (looked up from ``list_networks``), ``ip``, and
-        ``version`` (always ``v4`` on UniFi 9.x).
+        Returns ``{"enabled", "honeypots"}``; each has ``id`` (``network_id:ip``),
+        ``network_id``, ``network_name``, ``ip`` and ``version``.
 
         Example: list_honeypots(controller="default")
 
@@ -164,26 +162,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Add a honeypot trap to a network.
 
-        Side effects:
-        - Reads the current ``ips`` setting, appends a new entry
-          ``{"network_id": ..., "ip_address": ..., "version": "v4"}``,
-          and writes the updated list back via ``POST /set/setting/ips``.
-        - Sets ``honeypot_enabled=true`` on the controller (the toggle
-          tracks list non-emptiness).
-        - Mutates controller state. Use dry_run=True to preview.
-
-        Refuses to write if the (network_id, ip) pair is already a
-        honeypot, if ``ip`` is not a valid LAN IPv4 address, or if ``ip`` is
-        outside the network's subnet or is its gateway, network or
-        broadcast address.
+        Mutates controller state (``dry_run=True`` previews): appends the entry to
+        the ``ips`` setting and sets ``honeypot_enabled=true``. Refused when the
+        pair already exists, or ``ip`` is not a LAN IPv4 inside the network's
+        subnet, or is its gateway, network or broadcast address.
 
         Example: create_honeypot(network_id="65f...", ip="10.0.50.2")
 
         Args:
-            network_id: The ``_id`` (or ``legacy_id``) from
-                ``list_networks`` for the VLAN the honeypot should live on.
-                Written into the entry as given.
-            ip: Unallocated IPv4 address inside the target network.
+            network_id: The network's ``_id`` (or ``legacy_id``) from
+                ``list_networks``.
+            ip: Unallocated IPv4 address inside that network.
             controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it.
         """
@@ -254,34 +243,21 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Delete a honeypot entry, after the person approves or a token is confirmed.
 
-        With ``MCP_UNIFI_APPROVAL=elicit`` (opt-in) the server shows the person
-        the resolved target, asks them through the MCP client, and deletes in
-        this same call once they approve; any other answer returns an error and
-        deletes nothing. By default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
-        and returns a preview envelope with a ``token``; call
-        ``confirm_destructive_action(token)`` to commit (tokens expire after 5
-        minutes).
+        Approval: by default (``MCP_UNIFI_APPROVAL=token``) it deletes nothing
+        and returns a preview ``token`` for ``confirm_destructive_action``
+        (expires in 5 minutes). With ``MCP_UNIFI_APPROVAL=elicit`` the server
+        asks the person and deletes in this call only once they approve.
+        ``dry_run=True`` returns ``would_delete`` with no token.
 
-        Side effects:
-        - Nothing changes until ``confirm_destructive_action`` runs the
-          token (the default), or until the person approves (elicit mode).
-        - When run: re-reads the ``ips`` setting, rewrites its
-          ``honeypot`` list with only this entry removed (honeypots added
-          since the preview are kept), and sets ``honeypot_enabled`` based
-          on whether the resulting list is empty.
-        - ``dry_run=True`` returns the legacy ``would_delete`` envelope
-          with no token (informational only).
+        When run: removes only this entry (others added since the preview stay)
+        and turns ``honeypot_enabled`` off when none are left.
 
         Example: delete_honeypot(id="65f...:10.0.50.2")
 
         Args:
-            id: The synthesised honeypot id from ``list_honeypots`` in
-                ``{network_id}:{ip}`` form.
+            id: The ``{network_id}:{ip}`` id from ``list_honeypots``.
             controller: Name of the UniFi controller to target.
-            dry_run: ``True`` skips token generation and returns the legacy
-                ``{"dry_run": true, ...}`` envelope. ``False`` (default)
-                returns a preview token to confirm (the default), or
-                deletes once the person approves in elicit mode.
+            dry_run: True returns ``would_delete`` only, with no token.
         """
         if dry_run:
             return format_json(

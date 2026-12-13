@@ -161,7 +161,14 @@ def test_health_reports_an_unwritable_audit_log_without_failing(
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["audit"] == {"sink": "file", "writable": False}
+    assert body["audit"] == {
+        "sink": "file",
+        "writable": False,
+        "stalled": False,
+        "backlog": 0,
+        "backlog_bytes": 0,
+        "dropped": 0,
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -60,18 +60,18 @@ meaningless in a backend that mixed them.
 ### Three outcomes, not two
 
 `outcome=refused` is separate from `outcome=error` on purpose. A refusal is not
-a failure: the server worked correctly and declined. The audit log conflates
-them under `success: false` for backward compatibility with logs already on
-disk, and that asymmetry is deliberate and documented in the audit module. A
-span has no history to preserve, so it splits them, and the SLOs below depend on
-the split: refusals must not consume an availability error budget.
+a failure: the server worked correctly and declined. The audit log records both
+as `success: false` for backward compatibility with logs already on disk, and
+tells them apart with `denied_by`. A span has no history to preserve, so it
+splits them, and the SLOs below depend on the split: refusals must not consume
+an availability error budget.
 
-`outcome=ok` follows the audit log's `success` semantics exactly: it means the
-tool body returned, which includes returning a formatted error envelope because
-the controller rejected the request. A trace showing `outcome=ok` is saying
-"the server did its job", not "the change was applied". If you want "did the
-controller accept it", that is in the response body and the audit record, not
-on the span.
+`outcome=ok` follows the audit log's `success` exactly: the tool returned a
+result. `outcome=error` means it raised or returned the error envelope (the
+controller rejected the request, a composite step failed, an id was not found),
+the same calls whose MCP result says `isError: true`. Before 0.36.0 a returned
+error envelope was `outcome=ok`. Both kinds of `outcome=error` still count as
+served for SLO 1: the caller got a response.
 
 ### What is deliberately not on a span
 

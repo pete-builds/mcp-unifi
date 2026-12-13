@@ -10,18 +10,10 @@ draft: false
 
 Add a honeypot trap to a network.
 
-Side effects:
-- Reads the current ``ips`` setting, appends a new entry
-  ``{"network_id": ..., "ip_address": ..., "version": "v4"}``,
-  and writes the updated list back via ``POST /set/setting/ips``.
-- Sets ``honeypot_enabled=true`` on the controller (the toggle
-  tracks list non-emptiness).
-- Mutates controller state. Use dry_run=True to preview.
-
-Refuses to write if the (network_id, ip) pair is already a
-honeypot, if ``ip`` is not a valid LAN IPv4 address, or if ``ip`` is
-outside the network's subnet or is its gateway, network or
-broadcast address.
+Mutates controller state (``dry_run=True`` previews): appends the entry to
+the ``ips`` setting and sets ``honeypot_enabled=true``. Refused when the
+pair already exists, or ``ip`` is not a LAN IPv4 inside the network's
+subnet, or is its gateway, network or broadcast address.
 
 ## Example
 
@@ -33,8 +25,8 @@ create_honeypot(network_id="65f...", ip="10.0.50.2")
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `network_id` | `string` | yes | — | The ``_id`` (or ``legacy_id``) from ``list_networks`` for the VLAN the honeypot should live on. Written into the entry as given. |
-| `ip` | `string` | yes | — | Unallocated IPv4 address inside the target network. |
+| `network_id` | `string` | yes | — | The network's ``_id`` (or ``legacy_id``) from ``list_networks``. |
+| `ip` | `string` | yes | — | Unallocated IPv4 address inside that network. |
 | `controller` | `string` | no | "default" | Name of the UniFi controller to target. |
 | `dry_run` | `boolean` | no | false | Preview the change without applying it. |
 

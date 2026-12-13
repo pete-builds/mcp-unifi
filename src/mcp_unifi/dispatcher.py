@@ -18,6 +18,7 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+from mcp_unifi._fastmcp_compat import registered_tools
 from mcp_unifi.backends import (
     AccessBackend,
     AccessRealBackend,
@@ -464,22 +465,8 @@ def register_modules(
 
 
 def _iter_registered_tools(mcp: FastMCP) -> list[Any]:
-    """Return the currently-registered tool objects.
-
-    Reads from ``_local_provider._components``, which FastMCP 3.4 keys by
-    ``"tool:<name>@..."``. Falls back to an empty list if the shape
-    changes across versions — tagging is best-effort and must not break
-    server construction.
-    """
-    provider = getattr(mcp, "_local_provider", None)
-    if provider is None:
-        return []
-    components = getattr(provider, "_components", None)
-    if components is None:
-        return []
-    return [
-        obj for key, obj in components.items() if isinstance(key, str) and key.startswith("tool:")
-    ]
+    """Return the currently-registered tool objects (:func:`registered_tools`)."""
+    return registered_tools(mcp)
 
 
 def _tool_names(mcp: FastMCP) -> set[str]:

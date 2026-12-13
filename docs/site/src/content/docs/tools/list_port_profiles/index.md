@@ -12,10 +12,8 @@ List switch port profiles configured on the controller.
 
 Side effects: None (read-only).
 
-Port profiles control PoE, native VLAN, tagged VLANs, and STP per
-switch port. Returns one record per profile with ``_id``, ``name``,
-``native_networkconf_id``, ``forward``, and ``poe_mode``. Use these
-IDs when assigning ports on a switch.
+Returns per profile ``_id``, ``name``, ``native_networkconf_id``,
+``forward`` and ``poe_mode``.
 
 ## Example
 

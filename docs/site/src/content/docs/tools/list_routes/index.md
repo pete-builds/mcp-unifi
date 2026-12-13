@@ -12,11 +12,9 @@ List user-defined static (next-hop) routes on the controller.
 
 Side effects: None (read-only).
 
-Returns one record per route with ``_id``, ``name``, ``type``,
-``static-route_network`` (destination CIDR),
-``static-route_nexthop`` (next-hop IP), ``static-route_distance``,
-and ``enabled``. Empty on a gateway with no custom routes (the default
-route is managed by the WAN config, not listed here).
+Returns per route ``_id``, ``name``, ``type``, ``static-route_network``
+(destination), ``static-route_nexthop``, ``static-route_distance`` and
+``enabled``. The default route is not listed.
 
 ## Example
 

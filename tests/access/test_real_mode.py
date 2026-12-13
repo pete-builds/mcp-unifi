@@ -679,3 +679,148 @@ async def test_bare_list_and_empty_envelope_still_read_correctly() -> None:
         assert await client.list_visitors() == []
     finally:
         await client.aclose()
+
+
+@respx.mock
+async def test_real_a_refusal_sent_with_a_200_is_an_error(real_access_server: FastMCP) -> None:
+    """An audit over a refused read must not come back clean."""
+    respx.get(f"{ACCESS_BASE}/credentials").mock(
+        return_value=httpx.Response(
+            200, json={"code": "CODE_AUTH_FAILED", "msg": "token expired", "data": None}
+        )
+    )
+    result = await _call(real_access_server, "audit_expiring_credentials", {})
+    assert "CODE_AUTH_FAILED" in result["error"]
+
+
+@respx.mock
+async def test_real_a_paged_list_is_read_whole() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    route = respx.get(f"{ACCESS_BASE}/credentials")
+    route.side_effect = [
+        httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": [{"id": "c1"}, {"id": "c2"}],
+                "pagination": {"page_num": 1, "page_size": 2, "total": 3},
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": [{"id": "c3"}],
+                "pagination": {"page_num": 2, "page_size": 2, "total": 3},
+            },
+        ),
+    ]
+    try:
+        records = await client.list_credentials()
+    finally:
+        await client.aclose()
+    assert [r["id"] for r in records] == ["c1", "c2", "c3"]
+    assert route.calls[1].request.url.params["page_num"] == "2"
+
+
+@respx.mock
+async def test_real_a_hub_that_ignores_paging_is_an_error_not_a_short_list() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    page = {
+        "code": "SUCCESS",
+        "data": [{"id": "c1"}],
+        "pagination": {"page_num": 1, "page_size": 1, "total": 2},
+    }
+    respx.get(f"{ACCESS_BASE}/credentials").mock(return_value=httpx.Response(200, json=page))
+    try:
+        with pytest.raises(UniFiError, match="cannot be read whole"):
+            await client.list_credentials()
+    finally:
+        await client.aclose()
+
+
+@respx.mock
+async def test_real_events_stop_at_the_limit_across_pages() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+
+    def page(n: int) -> httpx.Response:
+        rows = [{"id": f"e{n}-{i}"} for i in range(20)]
+        return httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": rows,
+                "pagination": {"page_num": n, "page_size": 20, "total": 100},
+            },
+        )
+
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(side_effect=[page(1), page(2)])
+    try:
+        events = await client.list_events(0, 1, 25)
+    finally:
+        await client.aclose()
+    assert len(events) == 25
+
+
+@respx.mock
+async def test_real_a_record_with_its_own_code_field_is_read(real_access_server: FastMCP) -> None:
+    respx.get(f"{ACCESS_BASE}/doors/d1").mock(
+        return_value=httpx.Response(200, json={"id": "d1", "name": "Front", "code": "D-01"})
+    )
+    result = await _call(real_access_server, "get_door", {"door_id": "d1"})
+    assert result["id"] == "d1"
+
+
+@respx.mock
+async def test_real_an_empty_list_sent_as_null_is_empty() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    respx.get(f"{ACCESS_BASE}/visitors").mock(
+        return_value=httpx.Response(200, json={"code": "SUCCESS", "msg": "ok", "data": None})
+    )
+    try:
+        assert await client.list_visitors() == []
+    finally:
+        await client.aclose()
+
+
+@respx.mock
+async def test_real_a_large_capped_read_is_not_cut_short_by_the_page_budget() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    calls = 0
+
+    def page(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        n = int(request.url.params.get("page_num", "1"))
+        rows = [{"id": f"e{n}-{i}"} for i in range(10)]
+        return httpx.Response(
+            200,
+            json={
+                "code": "SUCCESS",
+                "data": rows,
+                "pagination": {"page_num": n, "page_size": 10, "total": 5000},
+            },
+        )
+
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(side_effect=page)
+    try:
+        events = await client.list_events(0, 1, 1000)
+    finally:
+        await client.aclose()
+    assert len(events) == 1000
+    assert calls == 100
+
+
+@respx.mock
+async def test_real_an_empty_first_page_with_no_page_size_is_an_error_not_a_crash() -> None:
+    client = AccessClient(host="access.test", api_key="k", port=12445)
+    respx.get(url__startswith=f"{ACCESS_BASE}/events").mock(
+        return_value=httpx.Response(
+            200, json={"code": "SUCCESS", "data": [], "pagination": {"total": 5}}
+        )
+    )
+    try:
+        with pytest.raises(UniFiError, match="reports 5 records"):
+            await client.list_events(0, 1, 25)
+    finally:
+        await client.aclose()

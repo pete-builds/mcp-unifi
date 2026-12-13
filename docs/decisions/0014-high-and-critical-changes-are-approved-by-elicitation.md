@@ -277,8 +277,8 @@ record (`preview: true` in `result`, which in this mode carries
 `approval: "elicitation"` in place of `confirm_with`), written before the
 question; a call whose result carries an error, such as `delete_vlan` on an id
 that does not exist, where the preview body returned the error envelope before
-anything was queued, nobody was asked and nothing changed (the record can
-still read `success: true`); or a change that ran after the person approved
+anything was queued, nobody was asked and nothing changed (the record reads
+`success: false` from 0.36.0, `success: true` before); or a change that ran after the person approved
 it, which for a preview tool is filed under `confirm_destructive_action` with
 the preview's `operation_id`. Only that last kind carries `approved_by`.
 

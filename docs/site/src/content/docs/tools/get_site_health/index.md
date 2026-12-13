@@ -12,8 +12,7 @@ Report per-subsystem health (wan, lan, wlan, www, vpn).
 
 Side effects: None (read-only).
 
-Returns one record per subsystem with ``subsystem``, ``status``, and
-subsystem-specific metrics (e.g. WAN throughput, LAN client counts).
+Returns per subsystem ``subsystem``, ``status`` and its metrics.
 
 ## Example
 

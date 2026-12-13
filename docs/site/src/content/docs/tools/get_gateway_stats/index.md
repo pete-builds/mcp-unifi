@@ -12,11 +12,9 @@ Report gateway resource stats: CPU, memory, temperature, throughput.
 
 Side effects: None (read-only).
 
-Returns a single record for the gateway (UCG/UDM) with ``cpu_pct``,
-``mem_pct``, ``temperatures`` (a list of ``{name, type, value}`` in
-degrees C), ``uptime`` (seconds), ``tx_bytes``/``rx_bytes``,
-``num_sta``, ``last_wan_ip``, and ``speedtest_status``. Returns ``{}``
-if no gateway device is adopted on this controller.
+Returns ``cpu_pct``, ``mem_pct``, ``temperatures`` (``{name, type,
+value}`` in C), ``uptime`` (s), ``tx_bytes``/``rx_bytes``, ``num_sta``,
+``last_wan_ip`` and ``speedtest_status``; ``{}`` with no gateway adopted.
 
 ## Example
 

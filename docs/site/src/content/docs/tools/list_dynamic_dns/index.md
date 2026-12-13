@@ -12,12 +12,8 @@ List Dynamic DNS update configurations on the controller.
 
 Side effects: None (read-only).
 
-Returns one record per DDNS config with ``_id``, ``service``
-(provider), ``host_name`` (the FQDN kept updated), ``login``,
-``server`` (custom update-URL host, if any), ``interface`` (tracked
-WAN), and ``enabled``. The provider password (``x_password``) is
-write-only and comes back redacted. Empty on a gateway with no DDNS
-configured.
+Returns per config ``_id``, ``service``, ``host_name``, ``login``,
+``server``, ``interface`` and ``enabled``; ``x_password`` is redacted.
 
 ## Example
 

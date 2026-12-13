@@ -10,10 +10,7 @@ draft: false
 
 Show one static route's full record by ``_id``.
 
-Side effects: None (read-only). Call this before ``update_route`` to
-see the current destination, next hop, and distance.
-
-Returns the route record, or an error envelope if no route matches.
+Side effects: None (read-only). Read it before ``update_route``.
 
 ## Example
 

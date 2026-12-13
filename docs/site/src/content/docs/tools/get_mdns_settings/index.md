@@ -12,19 +12,13 @@ Show the gateway's mDNS proxy (Multicast DNS reflector) settings.
 
 Side effects: None (read-only).
 
-Returns ``mode`` (``auto``, ``all`` or ``custom``) with
-``mode_meaning``, ``custom_services_in_effect`` (true only in
-``custom`` mode), ``predefined_services`` (codes such as
-``apple_airPlay``, ``google_chromecast``, ``printers``),
-``custom_services`` (``{"name", "address"}`` entries such as
-``_home-assistant._tcp.local``), and ``networks``: the coverage as the v2
-global network config (``global_config``, null on controllers
-without it), the setting's own mirror (``setting_mirror``) and each
-LAN's ``mdns_enabled`` flag (``per_network_flags``) report it, with
-``sources_agree`` (``null`` when coverage cannot be compared) and a
-``note`` when they disagree.
-
-Use ``set_mdns_services`` to add or remove a custom service type.
+Returns ``mode`` (``auto``, ``all``, ``custom``) with ``mode_meaning``,
+``custom_services_in_effect`` (true only in ``custom`` mode),
+``predefined_services``, ``custom_services`` (``{"name", "address"}``),
+and ``networks``: coverage per source (``global_config``,
+``setting_mirror``, ``per_network_flags``) with ``sources_agree`` and a
+``note`` when they disagree. Change custom services with
+``set_mdns_services``.
 
 ## Example
 

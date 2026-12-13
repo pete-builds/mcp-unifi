@@ -181,10 +181,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per camera with ``id``, ``name``, ``model``,
-        ``mac``, ``host``, ``state``, ``isConnected``, ``isDoorbell``, plus
-        the nested ``recordingSettings``, ``motionSettings``, ``privacyMask``,
-        and ``stats`` blocks the UniFi Protect API surfaces.
+        Returns per camera ``id``, ``name``, ``model``, ``mac``, ``host``,
+        ``state``, ``isConnected``, ``isDoorbell``, ``recordingSettings``,
+        ``motionSettings``, ``privacyMask`` and ``stats``.
 
         Example: list_cameras(controller="default")
 
@@ -205,9 +204,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns the full camera record (same shape as one entry from
-        ``list_cameras``) including current recording mode, motion sensitivity,
-        privacy-mask state, and the most recent ``lastMotion`` timestamp.
+        Same shape as a ``list_cameras`` entry, with ``lastMotion``.
 
         Example: get_camera(camera_id="65f...", controller="default")
 
@@ -230,23 +227,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     async def list_camera_firmware(controller: str = "default") -> str:
         """Report each camera's firmware and whether an update is waiting.
 
-        Side effects: None (read-only). This server cannot start a camera
-        update: Protect installs camera firmware itself, and no Protect API
-        (internal or the official Integration API) has an update call, so
-        this is a report. Needs the protect module enabled
-        (``MCP_UNIFI_MODULES_ENABLED`` including ``protect``).
+        Side effects: None (read-only). A report only: Protect installs camera
+        firmware itself and no Protect API can start an update.
 
-        Returns ``{"cameras": [...], "summary", "note", "firmware_data"}``.
-        Each camera has ``id``, ``name``, ``model``, ``mac``, ``state``,
-        ``isConnected``, ``firmwareVersion``, ``latestFirmwareVersion``,
-        ``isUpdating`` and ``update_available``: ``true`` when the latest
-        version is newer, ``false`` when it is not (a beta build ahead of it
-        included), ``null`` when the
-        controller did not send both. The firmware fields come from the
-        internal Protect API (``protect_api="internal"``, the default); the
-        Integration API carries none, so with ``protect_api="integration"``
-        ``firmware_data`` is ``"unavailable"`` and every ``update_available``
-        is ``null``, which means unknown, not "no update".
+        Returns ``{"cameras", "summary", "note", "firmware_data"}``; each camera
+        has ``id``, ``name``, ``model``, ``mac``, ``state``, ``isConnected``,
+        ``firmwareVersion``, ``latestFirmwareVersion``, ``isUpdating`` and
+        ``update_available`` (``null`` = unknown, not "no update"). With
+        ``protect_api="integration"`` there is no firmware data
+        (``firmware_data: "unavailable"``).
 
         Example: list_camera_firmware(controller="default")
 
@@ -324,19 +313,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Filters Protect's event stream to entries with ``type == "motion"``
-        within the requested window. ``camera_id`` narrows the result set to
-        one camera; an empty string returns motion across every bonded camera.
-
         Example: list_motion_events(camera_id="65f...", limit=20, hours_back=6)
 
         Args:
-            camera_id: Protect camera ``id``. Empty (default) returns motion
-                across all cameras.
-            limit: Maximum number of events returned, newest first (1 to
-                1000). Defaults to 50.
-            hours_back: Look-back window in hours from now (1 to 720).
-                Defaults to 24.
+            camera_id: Protect camera ``id``. Empty (default) = every camera.
+            limit: Max events, newest first (1 to 1000). Defaults to 50.
+            hours_back: Look-back window in hours (1 to 720). Defaults to 24.
             controller: Name of the UniFi controller to target.
         """
         if msg := _bounds_error(hours_back=hours_back, limit=limit):
@@ -369,20 +351,13 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Filters Protect's event stream to ``type == "smartDetectZone"`` and
-        narrows to entries whose ``smartDetectTypes`` contain
-        ``detection_type``. Empty ``camera_id`` returns detections across all
-        cameras.
-
         Example: list_smart_detections(detection_type="person", hours_back=12)
 
         Args:
-            detection_type: One of ``"person"``, ``"vehicle"``, ``"animal"``,
-                ``"package"``. Defaults to ``"person"``.
-            camera_id: Protect camera ``id``. Empty (default) returns matches
-                across all cameras.
-            limit: Maximum number of events returned, newest first (1 to
-                1000). Defaults to 20.
+            detection_type: ``"person"`` (default), ``"vehicle"``, ``"animal"`` or
+                ``"package"``.
+            camera_id: Protect camera ``id``. Empty (default) = every camera.
+            limit: Max events, newest first (1 to 1000). Defaults to 20.
             hours_back: Look-back window in hours (1 to 720). Defaults to 24.
             controller: Name of the UniFi controller to target.
         """
@@ -412,11 +387,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns ``{"camera_id": ..., "format": "jpeg", "data": "<base64>",
-        "size_bytes": ...}``. The JPEG payload is base64-encoded so it can
-        ride inside the JSON envelope all MCP tools return; decode with
-        ``base64.b64decode`` to get the raw image bytes. A body that is not
-        a JPEG, or is over 4 MiB, comes back as an error instead.
+        Returns ``{"camera_id", "format": "jpeg", "data": "<base64>",
+        "size_bytes"}``. A body that is not a JPEG or is over 4 MiB is an error.
 
         Example: get_snapshot(camera_id="65f...", controller="default")
 
@@ -449,15 +421,12 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Same response shape as ``get_snapshot``, but keyed on the event
-        instead of the camera. Useful for previewing a motion or
-        smart-detection trigger without pulling the full clip. A body that
-        is not a JPEG, or is over 4 MiB, comes back as an error instead.
+        Same shape and limits as ``get_snapshot``, keyed on the event.
 
         Example: get_event_thumbnail(event_id="evt123", controller="default")
 
         Args:
-            event_id: Protect event ``id`` from ``list_motion_events`` or
+            event_id: Event ``id`` from ``list_motion_events`` or
                 ``list_smart_detections``.
             controller: Name of the UniFi controller to target.
         """
@@ -490,9 +459,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns one record per stored clip segment with ``id``, ``start``,
-        ``end``, ``type``, and ``size`` (bytes). Useful for finding the
-        recording window around a specific motion event.
+        Returns per clip segment ``id``, ``start``, ``end``, ``type`` and ``size``
+        (bytes).
 
         Example: list_recordings(camera_id="65f...", hours_back=6)
 
@@ -521,20 +489,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set a camera's recording mode (``always``, ``motion``, or ``never``).
 
-        Side effects:
-        - PATCHes ``recordingSettings.mode`` on the camera. Takes effect
-          immediately; ``never`` halts new clip writes.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): effective at once;
+        ``never`` stops recording new clips.
 
         Example: set_camera_recording_mode(camera_id="65f...", mode="motion")
 
         Args:
             camera_id: Protect camera ``id``.
-            mode: One of ``"always"``, ``"motion"``, ``"never"``.
+            mode: ``"always"``, ``"motion"`` or ``"never"``.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if mode not in RECORDING_MODES:
             return err(f"mode {mode!r} not in {sorted(RECORDING_MODES)}")
@@ -568,21 +532,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Toggle a camera's privacy mask (lens cover) on or off.
 
-        Side effects:
-        - PATCHes ``privacyMask.enabled`` on the camera. When ``True``, the
-          camera stops capturing video; clips are not recorded.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): ``True`` stops the
+        camera capturing; nothing is recorded.
 
         Example: set_camera_privacy_mode(camera_id="65f...", enabled=True)
 
         Args:
             camera_id: Protect camera ``id``.
-            enabled: ``True`` to engage the privacy mask, ``False`` to release
-                it.
+            enabled: ``True`` engages the mask, ``False`` releases it.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         patch = {"privacyMask": {"enabled": enabled}}
         if dry_run:
@@ -617,21 +576,16 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Set a camera's motion sensitivity (0-100).
 
-        Side effects:
-        - PATCHes ``motionSettings.sensitivity``. Higher values trigger more
-          motion events; 0 effectively disables motion-based recording even
-          when ``recordingSettings.mode`` is ``"motion"``.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
+        Mutates controller state (``dry_run=True`` previews): higher means more
+        motion events; 0 effectively stops motion recording.
 
         Example: set_motion_sensitivity(camera_id="65f...", sensitivity=60)
 
         Args:
             camera_id: Protect camera ``id``.
-            sensitivity: Integer 0-100. Out-of-range values are rejected.
+            sensitivity: Integer 0-100.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                predicted change set.
+            dry_run: Preview the change without applying it.
         """
         if not 0 <= sensitivity <= 100:
             return err(f"sensitivity {sensitivity} out of range (0-100)")
@@ -664,10 +618,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         Side effects: None (read-only).
 
-        Returns the subset of cameras that are doorbells. Useful as a
-        pre-step before configuring chime / message tools (future Phase 3.x
-        work). Each entry includes the camera's ``id``, ``name``, and
-        ``isConnected``.
+        Returns each doorbell's ``id``, ``name`` and ``isConnected``.
 
         Example: list_doorbell_messages(controller="default")
 
@@ -704,48 +655,29 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
     ) -> str:
         """Configure a camera end-to-end: recording mode + sensitivity + privacy.
 
-        Only the settings you pass are changed. A setting you leave out keeps
-        the camera's current value, so passing just ``sensitivity=60`` does
-        not touch the recording mode, retention or privacy mask. At least one
-        setting is required. ``dry_run=True`` reads the camera and returns the
-        current ("before") and requested ("after") value of each setting it
-        would change.
+        Only the settings you pass change (at least one is required).
 
-        Side effects:
-        - Step 1 (when ``recording_mode`` or ``retention_days`` is given):
-          PATCHes ``recordingSettings.mode`` and/or
-          ``recordingSettings.retentionDurationMs`` (computed from
-          ``retention_days`` * 86400000).
-        - Step 2 (when ``sensitivity`` is given): PATCHes
-          ``motionSettings.sensitivity``.
-        - Step 3 (when ``privacy_enabled`` is given): PATCHes
-          ``privacyMask.enabled``.
-        - Mutates controller state. Use dry_run=True to preview the change
-          without applying.
-        - Rollback: a step fails when it raises an error or when the
-          controller returns no camera record for it. The failing call stops
-          the run, and the steps that already applied are restored from the
-          pre-call snapshot (a step that returned no record is restored too,
-          since it may have applied). The response then has an ``error``
-          naming ``failed_step``, plus ``rolled_back`` and ``partial`` keys
-          describing what was applied and what was reverted.
+        Mutates controller state (``dry_run=True`` returns each setting's
+        before and after):
+        - Applies recording mode and retention, then sensitivity, then the
+          privacy mask.
+        - Rollback: a step that errors or returns no camera record stops the run,
+          and the applied steps are restored from the pre-call snapshot. The
+          response has ``error`` naming ``failed_step``, ``rolled_back`` and
+          ``partial``.
 
         Example: provision_camera(camera_id="65f...", recording_mode="motion", sensitivity=60, retention_days=14)
 
         Args:
             camera_id: Protect camera ``id``.
-            recording_mode: One of ``"always"``, ``"motion"``, ``"never"``.
-                Omit to leave the recording mode unchanged.
-            sensitivity: Motion sensitivity 0-100. Omit to leave it unchanged.
-            retention_days: Clip retention in days. Multiplied by 86,400,000
-                to derive ``retentionDurationMs``. Omit to leave retention
-                unchanged.
-            privacy_enabled: ``True`` engages the privacy mask after the
-                recording / sensitivity steps, ``False`` releases it. Omit to
-                leave the privacy mask unchanged.
+            recording_mode: ``"always"``, ``"motion"`` or ``"never"``. Omit to
+                keep.
+            sensitivity: Motion sensitivity 0-100. Omit to keep.
+            retention_days: Clip retention in days. Omit to keep.
+            privacy_enabled: ``True`` engages the privacy mask, ``False`` releases
+                it. Omit to keep.
             controller: Name of the UniFi controller to target.
-            dry_run: Preview the change without applying it. Returns the
-                before and after value of each setting.
+            dry_run: Preview the before and after of each setting.
         """
         if recording_mode is not None and recording_mode not in RECORDING_MODES:
             return err(f"recording_mode {recording_mode!r} not in {sorted(RECORDING_MODES)}")

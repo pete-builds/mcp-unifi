@@ -22,6 +22,7 @@ from mcp_unifi.clients.errors import (
     UniFiError,
     UniFiUnsupportedError,
     describe_error_body,
+    mark_gateway_ambiguous,
     parse_json_body,
 )
 from mcp_unifi.clients.ids import path_segment
@@ -103,6 +104,8 @@ class UniFiClient:
         method: str,
         path: str,
         json: dict[str, Any] | None = None,
+        *,
+        read: bool = False,
     ) -> Any:
         url = f"{self._base}{path}"
         resp = await request_with_retry(
@@ -113,19 +116,37 @@ class UniFiClient:
             service="UniFi",
             error_cls=UniFiError,
             json=json,
+            read=read,
         )
         if resp.status_code >= 400:
             detail = describe_error_body(resp, json)
             error = UniFiError(f"UniFi {method} {path} returned {resp.status_code}{detail}")
             error.status = resp.status_code
             error.detail = detail
+            mark_gateway_ambiguous(error, method, resp.status_code, read=read)
             raise error
         if not resp.content:
             return None
         body = self._json_or_raise(resp, f"UniFi {method} {path}")
         # Legacy UniFi controller wraps payloads in {"meta": {...}, "data": [...]}.
-        if isinstance(body, dict) and "data" in body:
-            return body["data"]
+        if isinstance(body, dict):
+            meta = body.get("meta")
+            if isinstance(meta, dict) and meta.get("rc") == "error":
+                # The controller refused, whatever the status said. Read as
+                # data, the empty ``data`` next to it became "no rules" or a
+                # created record of ``{}``.
+                # Described like any refusal: a controller can echo what it
+                # was sent, a passphrase included, and that must not reach
+                # tool output or the logs.
+                detail = describe_error_body(resp, json)
+                error = UniFiError(
+                    f"UniFi {method} {path} returned {resp.status_code} with rc=error{detail}"
+                )
+                error.status = resp.status_code
+                error.detail = detail
+                raise error
+            if "data" in body:
+                return body["data"]
         return body
 
     async def _v2_request(
@@ -133,6 +154,8 @@ class UniFiClient:
         method: str,
         path: str,
         json: dict[str, Any] | None = None,
+        *,
+        read: bool = False,
     ) -> Any:
         """Issue a request against the v2 controller API and normalise the body.
 
@@ -156,16 +179,47 @@ class UniFiClient:
             service="UniFi v2",
             error_cls=UniFiError,
             json=json,
+            read=read,
         )
         if resp.status_code >= 400:
             detail = describe_error_body(resp, json)
             error = UniFiError(f"UniFi {method} (v2) {path} returned {resp.status_code}{detail}")
             error.status = resp.status_code
             error.detail = detail
+            mark_gateway_ambiguous(error, method, resp.status_code, read=read)
             raise error
         if not resp.content:
             return None
         return self._json_or_raise(resp, f"UniFi {method} (v2) {path}")
+
+    @staticmethod
+    def _as_list(result: Any, label: str) -> list[UniFiRecord]:
+        """A list read's records, or an error naming the shape it got instead.
+
+        A bare list, or a ``{"data": [...]}`` wrapper, is the answer. No body
+        is an empty list. Anything else (an error object, a dict where a list
+        belongs) raises: turned into ``[]`` it read as "nothing configured",
+        and ``audit_open_ports`` reported a clean WAN off a read that failed
+        (issue #112 was the same class).
+        """
+        if result is None:
+            return []
+        if isinstance(result, dict) and "data" in result:
+            meta = result.get("meta")
+            if isinstance(meta, dict) and meta.get("rc") == "error":
+                raise UniFiError(f"UniFi GET {label} answered rc=error")
+            result = result["data"]
+        if isinstance(result, list):
+            if all(isinstance(r, dict) for r in result):
+                return result
+            raise UniFiError(
+                f"UniFi GET {label} returned a list with entries that are not records; "
+                "the controller's API may have changed"
+            )
+        raise UniFiError(
+            f"UniFi GET {label} returned {type(result).__name__} where a list was expected; "
+            "the controller's API may have changed"
+        )
 
     @staticmethod
     def _json_or_raise(resp: httpx.Response, label: str) -> Any:
@@ -189,8 +243,8 @@ class UniFiClient:
     async def _get(self, path: str) -> Any:
         return await self._request("GET", f"{self._site_path}{path}")
 
-    async def _post(self, path: str, payload: dict[str, Any]) -> Any:
-        return await self._request("POST", f"{self._site_path}{path}", json=payload)
+    async def _post(self, path: str, payload: dict[str, Any], *, read: bool = False) -> Any:
+        return await self._request("POST", f"{self._site_path}{path}", json=payload, read=read)
 
     async def _put(self, path: str, payload: dict[str, Any]) -> Any:
         return await self._request("PUT", f"{self._site_path}{path}", json=payload)
@@ -271,7 +325,7 @@ class UniFiClient:
         taken together safely in either direction.
         """
         result = await self._v2_request("GET", "/firewall-policies")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /firewall-policies")
 
     async def list_firewall_zones(self) -> list[UniFiRecord]:
         """List Zone-Based Firewall zones via the v2 API (``/firewall/zone``).
@@ -283,7 +337,7 @@ class UniFiClient:
         behaviour on a legacy-ruleset site as :meth:`list_firewall_policies`.
         """
         result = await self._v2_request("GET", "/firewall/zone")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /firewall/zone")
 
     async def list_port_profiles(self) -> list[UniFiRecord]:
         return await self._get("/rest/portconf") or []
@@ -318,11 +372,7 @@ class UniFiClient:
             return []
         body = parse_json_body(resp, "UniFi GET apgroups")
         # v2 endpoint returns a bare list (not the legacy meta+data envelope).
-        if isinstance(body, list):
-            return body
-        if isinstance(body, dict) and "data" in body:
-            return body["data"] if isinstance(body["data"], list) else []
-        return []
+        return self._as_list(body, "(v2) /apgroups")
 
     async def list_clients(self) -> list[UniFiRecord]:
         """Return currently active wireless and wired clients on the gateway.
@@ -404,7 +454,7 @@ class UniFiClient:
         JSON list (no legacy envelope).
         """
         result = await self._v2_request("GET", "/trafficrules")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /trafficrules")
 
     async def create_traffic_rule(self, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request("POST", "/trafficrules", json=payload)
@@ -428,7 +478,7 @@ class UniFiClient:
         JSON list (no legacy envelope).
         """
         result = await self._v2_request("GET", "/trafficroutes")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /trafficroutes")
 
     async def update_traffic_route(self, route_id: str, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request(
@@ -451,7 +501,7 @@ class UniFiClient:
         and ``network_ids`` (scope), ``safe_search``, and a ``schedule`` block.
         """
         result = await self._v2_request("GET", "/content-filtering")
-        return result if isinstance(result, list) else []
+        return self._as_list(result, "(v2) /content-filtering")
 
     async def update_content_filter(self, filter_id: str, payload: dict[str, Any]) -> UniFiRecord:
         result = await self._v2_request(
@@ -763,7 +813,7 @@ class UniFiClient:
         for page in range(_MAX_PAGES):
             request = make_body(page)
             page_size = int(request.get("pageSize") or 0)
-            body = await self._v2_request("POST", path, json=request)
+            body = await self._v2_request("POST", path, json=request, read=True)
             page_rows, page_total, claimed = parse_page(body, label)
             full_page = bool(page_size) and len(page_rows) >= page_size
             if isinstance(body, list):
@@ -1081,7 +1131,7 @@ class UniFiClient:
         """
         attrs = ["time", "xput_upload", "xput_download", "latency", "server"]
         payload: dict[str, Any] = {"attrs": attrs, "limit": limit}
-        records = await self._post("/stat/report/archive.speedtest", payload) or []
+        records = await self._post("/stat/report/archive.speedtest", payload, read=True) or []
         # The controller does not promise order or honour ``limit`` for us, so
         # both are applied here (newest first, then cut).
         return shape_speedtest_results(records, limit)
@@ -1158,7 +1208,7 @@ class UniFiClient:
         body: dict[str, Any] = {"type": "all", "start": start, "end": end}
         if mac:
             body["mac"] = normalize_mac(mac)
-        records = await self._post("/stat/session", body) or []
+        records = await self._post("/stat/session", body, read=True) or []
         if not isinstance(records, list):
             return []
         ordered = sorted(
@@ -1177,8 +1227,7 @@ class UniFiClient:
         ``mac`` (the affected client), and ``timestamps`` (a list of epoch-ms
         occurrence times). Returns an empty list on a clean network.
         """
-        result = await self._get("/stat/anomalies") or []
-        return result if isinstance(result, list) else []
+        return self._as_list(await self._get("/stat/anomalies"), "/stat/anomalies")
 
     # ------------------------------------------------------------------
     # Site settings (Threat Management, Honeypot, Teleport)

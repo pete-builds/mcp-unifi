@@ -12,8 +12,8 @@ List every port-forward (DNAT) rule on the controller.
 
 Side effects: None (read-only).
 
-Returns one record per forward with ``_id``, ``name``, ``enabled``,
-``proto``, ``src``, ``fwd``, ``fwd_port``, and ``dst_port``.
+Returns per forward ``_id``, ``name``, ``enabled``, ``proto``, ``src``,
+``fwd``, ``fwd_port`` and ``dst_port``.
 
 ## Example
 

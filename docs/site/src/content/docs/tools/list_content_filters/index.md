@@ -12,11 +12,9 @@ List DNS content-filtering profiles (category blocking, safe-search).
 
 Side effects: None (read-only).
 
-Returns one record per profile with ``_id``, ``name``, ``enabled``,
-``categories`` (blocked DNS-category enum list), ``allow_list`` /
-``block_list`` (per-domain overrides), ``client_macs`` and
-``network_ids`` (the scope the profile applies to), ``safe_search``,
-and ``schedule``. Empty on a gateway with no filtering profiles.
+Returns per profile ``_id``, ``name``, ``enabled``, ``categories``,
+``allow_list``, ``block_list``, ``client_macs`` and ``network_ids`` (its
+scope), ``safe_search`` and ``schedule``.
 
 ## Example
 
