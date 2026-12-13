@@ -437,9 +437,9 @@ cryptography==50.0.2 \
     #   -r requirements.in
     #   joserfc
     #   pyjwt
-cyclopts==5.7.3 \
-    --hash=sha256:c0bdfca229446ebb3e1d1e14b2bb05fd804ed19f0cb897d62435e19ec5dfc0e7 \
-    --hash=sha256:c73c75ebabc27b1d609eb544a804d6a222d932e6759ac13442a2b3fa1b4ea74f
+cyclopts==5.7.6 \
+    --hash=sha256:15ac2481bf797fe04f0fcd6d28fff48932586818c9e1fb80feaf31ea03950105 \
+    --hash=sha256:739ee42152431ec39e1611e3d36f75338a4a217fd78891c0aed95985a62eea7b
     # via fastmcp-slim
 dnspython==2.9.2 \
     --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
@@ -581,9 +581,9 @@ hypothesis==6.170.26 \
     --hash=sha256:f7d416c4b16ef209b4b8168a7fadd8c5ad7c409d7f36b9a021177efb50e941d7 \
     --hash=sha256:ff47a5e717899e661c6c76a4ba0df658960f7e6e19da070fd49871aad235edc2
     # via -r requirements-dev.in
-idna==3.21 \
-    --hash=sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb \
-    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+idna==3.22 \
+    --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
     # via
     #   anyio
     #   email-validator
@@ -1326,9 +1326,9 @@ sortedcontainers==2.4.0 \
     --hash=sha256:25caa5a06cc30b6b83d11423433f65d1f9d76c4c6a0c90e3379eaa43b9bfdb88 \
     --hash=sha256:a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0
     # via hypothesis
-sse-starlette==3.7.1 \
-    --hash=sha256:9a8256e3e80a0fdc8d1dec14f2bb0b3f304c99f23a6d4d26c61ff50145761597 \
-    --hash=sha256:c1bb3af0508c6c24cd4ab6257047654bbec01456a424bed36b36e8020cd7a37f
+sse-starlette==3.8.0 \
+    --hash=sha256:c368af8b8ce94ec2d61fd4ac0fb9203c4278ca963db27f1d084906dea9b771f0 \
+    --hash=sha256:cc5261ce8a4bb397131ea72b41cdc23b570c5aee279b66e08ee5e2a324094b65
     # via mcp
 starlette==1.10.0 \
     --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4 \
@@ -1369,9 +1369,9 @@ typing-inspection==0.4.5 \
     #   mcp
     #   pydantic
     #   pydantic-settings
-uncalled-for==0.6.4 \
-    --hash=sha256:41967c9b51d67f50e98331fe137fe4d7d6143498c0da666c4b76e1f1a90fdcd4 \
-    --hash=sha256:c8ec1b04e44711f8ff3470ef145e99b9284226390310f88be5523c265e0540fd
+uncalled-for==0.7.0 \
+    --hash=sha256:4ab3b32a9467a947597ca1435636b1238e658b6c7a61639e1a2c11f9b3130070 \
+    --hash=sha256:9fd20178d7b485c753b2ea72387e10c23256feefd852ac7e6474d53bd01d718d
     # via fastmcp-slim
 uvicorn==0.55.0 \
     --hash=sha256:b65ae5f0f30cdcbc26a104b93d7d19723aa5f46fec3915a6c247d5795449331c \
