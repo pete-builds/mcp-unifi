@@ -723,6 +723,14 @@ class Settings(BaseSettings):
                         f"use the two-part form 'client_id:token' for "
                         f"wildcard access."
                     )
+            # No message below may quote parsed text: with the wrong
+            # separator, what reads as a name or a scope is a token.
+            # A client name may hold spaces; a token may not.
+            if len(item.splitlines()) > 1 or any(ch.isspace() for ch in token):
+                raise ValueError(
+                    f"MCP_UNIFI_AUTH_TOKENS entry {idx} holds a line break, or a space "
+                    f"in its token. Entries are separated by commas."
+                )
             if not token:
                 raise ValueError(f"MCP_UNIFI_AUTH_TOKENS entry {idx} is missing a token value")
             if not client_id:
@@ -740,12 +748,12 @@ class Settings(BaseSettings):
                 )
             if client_id in seen_client_ids:
                 raise ValueError(
-                    f"MCP_UNIFI_AUTH_TOKENS entry {idx} reuses client_id={client_id!r}"
+                    f"MCP_UNIFI_AUTH_TOKENS entry {idx} reuses client_id of an earlier entry"
                 )
             if token in out:
                 raise ValueError(
-                    f"MCP_UNIFI_AUTH_TOKENS entry {idx} reuses a token already "
-                    f"assigned to client_id={out[token]['client_id']!r}"
+                    f"MCP_UNIFI_AUTH_TOKENS entry {idx} reuses a token already assigned "
+                    f"to an earlier entry"
                 )
             allowed = {m.strip() for m in scope_str.split("|") if m.strip()}
             if "*" in allowed:
@@ -759,8 +767,8 @@ class Settings(BaseSettings):
                 unknown = allowed - _KNOWN_MODULE_SCOPES
                 if unknown:
                     raise ValueError(
-                        f"MCP_UNIFI_AUTH_TOKENS entry {idx}: unknown "
-                        f"module scope(s) {sorted(unknown)!r}. Known: "
+                        f"MCP_UNIFI_AUTH_TOKENS entry {idx}: {len(unknown)} unknown "
+                        f"module scope(s). Known: "
                         f"{sorted(_KNOWN_MODULE_SCOPES)!r} or '*'."
                     )
             out[token] = {

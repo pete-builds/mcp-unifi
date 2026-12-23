@@ -795,6 +795,8 @@ SERVER_LINES = [
     r"refuses the call\.",
     r"Argument backup_json \(\d+ characters, SHA-256 [0-9a-f]{16}; the plan below is what "
     r"it changes\)",
+    r"A name or note there is only a label and can be changed without approval\. "
+    r"Check the addresses and ids\.",
 ]
 
 
@@ -2499,3 +2501,15 @@ def test_the_approval_mark_ends_with_its_block_even_on_an_error() -> None:
         assert audit_marks._APPROVED_BY.get() == "elicitation"
         raise RuntimeError("the approved run failed")
     assert audit_marks._APPROVED_BY.get() is None
+
+
+def test_the_prompt_says_a_target_name_is_only_a_label() -> None:
+    prompt = build_approval_prompt(
+        tool_name="delete_vlan",
+        tier="critical",
+        arguments={},
+        target={"name": "printer", "mac": "aa:bb:cc:00:00:01"},
+    )
+    assert "can be changed without approval" in prompt
+    without = build_approval_prompt(tool_name="delete_vlan", tier="critical", arguments={})
+    assert "can be changed without approval" not in without

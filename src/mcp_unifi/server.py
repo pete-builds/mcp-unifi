@@ -31,6 +31,7 @@ import fastmcp
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp.server.lifespan import lifespan
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -65,6 +66,7 @@ from mcp_unifi.config import (
 from mcp_unifi.dispatcher import build_registry, register_modules
 from mcp_unifi.logging_setup import configure_logging
 from mcp_unifi.modules.network._pending import TOKEN_TTL_SECONDS
+from mcp_unifi.origin_guard import BrowserOriginGuard
 from mcp_unifi.policy import install_policy_middleware
 from mcp_unifi.responses import AdaptiveResponseMiddleware, SimulatedDataNoticeMiddleware
 from mcp_unifi.scoping import (
@@ -401,6 +403,17 @@ def _build_auth_provider(settings: Settings) -> StaticTokenVerifier | None:
     return StaticTokenVerifier(tokens=tokens)
 
 
+def http_middleware(settings: Settings) -> list[Middleware]:
+    """ASGI middleware for the HTTP transport.
+
+    With no tokens, nothing but this stands between a web page in a browser
+    that can reach the port and the tools. With tokens, the bearer check does.
+    """
+    if settings.auth_token_map:
+        return []
+    return [Middleware(BrowserOriginGuard)]
+
+
 #: Seconds an abandoned streamable-http session survives before the SDK reaps
 #: it. FastMCP 4 hands the SDK ``session_idle_timeout=None`` unless
 #: ``fastmcp.settings.http_session_idle_timeout`` is filled in, which overrides
@@ -439,6 +452,7 @@ def main() -> None:
             transport="streamable-http",
             host=settings.mcp_host,
             port=settings.mcp_port,
+            middleware=http_middleware(settings),
         )
 
 
