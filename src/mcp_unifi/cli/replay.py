@@ -59,7 +59,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from mcp_unifi import audit
-from mcp_unifi.audit import AuditEvent, AuditLog, FileSink, parse_jsonl
+from mcp_unifi.audit import CUT_MARKER, AuditEvent, AuditLog, FileSink, parse_jsonl
 from mcp_unifi.config import Settings, describe_validation_error
 from mcp_unifi.logging_setup import configure_logging
 from mcp_unifi.redaction import REDACTED
@@ -150,6 +150,11 @@ def _redacted_arguments(value: Any) -> bool:
     return False
 
 
+def _incomplete_arguments(args: dict[str, Any]) -> bool:
+    """True when the audit log cut or left out part of ``args``."""
+    return "_arguments" in args or CUT_MARKER in json.dumps(args, default=str)
+
+
 async def _call_tool(server: Any, name: str, args: dict[str, Any]) -> Any:
     return await server.call_tool(name, args)
 
@@ -234,6 +239,21 @@ async def replay_events(
                     skip_reason=(
                         f"event.controller={event.controller!r} != "
                         f"target_controller={target_controller!r}"
+                    ),
+                )
+            )
+            continue
+        if _incomplete_arguments(event.args):
+            results.append(
+                ReplayResult(
+                    tool=event.tool,
+                    controller=event.controller,
+                    success=False,
+                    error=None,
+                    skipped=True,
+                    skip_reason=(
+                        "the audit log cut or left out these arguments for size or "
+                        "nesting, so this call cannot be replayed faithfully"
                     ),
                 )
             )
