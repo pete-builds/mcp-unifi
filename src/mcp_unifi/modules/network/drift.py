@@ -221,6 +221,40 @@ def _presence_drifts(
     return drifts
 
 
+#: Most a spec may expand to, counted as one per value plus the length of each
+#: scalar. A spec without anchors stays well under this at the input bound.
+_MAX_SPEC_EXPANSION = 500_000
+
+
+def _load_spec(text: str) -> Any:
+    """``yaml.safe_load`` that refuses a spec which expands far past its text.
+
+    Measured on the node graph, before construction, because building the
+    document is itself where a merge key expands. Anchors used modestly still
+    load.
+
+    Raises:
+        yaml.YAMLError: Malformed YAML, or a spec that expands too far.
+    """
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    pending: list[yaml.Node] = [] if root is None else [root]
+    spent = 0
+    while pending:
+        node = pending.pop()
+        spent += 1
+        if isinstance(node, yaml.MappingNode):
+            children = [part for pair in node.value for part in pair]
+        elif isinstance(node, yaml.SequenceNode):
+            children = node.value
+        else:
+            spent += len(node.value)
+            children = []
+        if spent + len(pending) + len(children) > _MAX_SPEC_EXPANSION:
+            raise yaml.YAMLError("the document expands too far through anchors and aliases")
+        pending.extend(children)
+    return yaml.safe_load(text)
+
+
 def _not_compared(spec: dict[str, Any]) -> list[dict[str, Any]]:
     """List every spec section and item key the audit has no comparison for.
 
@@ -622,7 +656,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
         """
         try:
-            spec = yaml.safe_load(spec_yaml)
+            spec = _load_spec(spec_yaml)
+        except RecursionError:
+            return err("malformed spec_yaml: nested too deeply")
         except yaml.YAMLError as exc:
             return err(f"malformed spec_yaml: {exc}")
 

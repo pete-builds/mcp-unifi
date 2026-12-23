@@ -77,6 +77,7 @@ from fastmcp.tools import Tool, ToolResult
 from mcp import types as mt
 
 from mcp_unifi import audit, telemetry
+from mcp_unifi.audit import controller_label
 from mcp_unifi.modules._audit import tool_mutates
 from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
@@ -302,13 +303,13 @@ async def _record_refusal(
         with telemetry.tool_span(
             tool_name,
             mutates=tool_mutates(tool_name),
-            controller=str(args.get("controller", "default")),
+            controller=controller_label(args),
             client_id=client_id,
             denied_by=denied_by,
         ) as span:
             span.set(telemetry.ATTR_OUTCOME, telemetry.OUTCOME_REFUSED)
         await audit.get_audit_log().emit(
-            controller=str(args.get("controller", "default")),
+            controller=controller_label(args),
             tool=tool_name,
             args=args,
             result=None,
@@ -502,7 +503,7 @@ async def record_schema_refusal(
         # Nesting deep enough to exhaust the cleaner: record the refusal
         # with a note rather than lose it to the error.
         args = {
-            "controller": str(attempted.get("controller", "default")),
+            "controller": controller_label(attempted),
             "_arguments": "not recorded: nested too deeply",
         }
     await _record_refusal(
