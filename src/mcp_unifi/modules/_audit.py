@@ -98,6 +98,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from contextlib import contextmanager
@@ -108,6 +109,8 @@ from typing import Any, Literal, ParamSpec, TypeVar, get_args
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi.responses import is_error_envelope
+
+logger = logging.getLogger("mcp_unifi.audit")
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -321,6 +324,7 @@ async def _emit_to_completion(emit: Coroutine[Any, Any, Any]) -> asyncio.Cancell
         except Exception:
             # AuditLog.emit already logs a failing sink. Anything else that
             # escapes must not replace the tool's own outcome.
+            logger.exception("an audit record could not be written")
             break
     return cancelled
 

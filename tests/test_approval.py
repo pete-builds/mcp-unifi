@@ -2499,3 +2499,40 @@ def test_the_approval_mark_ends_with_its_block_even_on_an_error() -> None:
         assert audit_marks._APPROVED_BY.get() == "elicitation"
         raise RuntimeError("the approved run failed")
     assert audit_marks._APPROVED_BY.get() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["create_vlan", "delete_vlan"])
+async def test_a_call_cancelled_while_the_person_is_asked_is_recorded(
+    tool_name: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    server = _server(stub_state)
+    network = _lab_network(stub_state)
+    arguments = (
+        CREATE_VLAN
+        if tool_name == "create_vlan"
+        else {"network_id": network["_id"], "dry_run": False}
+    )
+    asked = asyncio.Event()
+
+    async def never_answers(**_kw: Any) -> Any:
+        asked.set()
+        await asyncio.Event().wait()
+
+    async def call_next(ctx: Any) -> Any:
+        return await _run_tool(server, ctx)
+
+    call = _FakeCall(server, tool_name, arguments, state=None, responses=None)
+    call.fastmcp_context.request_context.protocol_version = "2025-11-25"
+    call.fastmcp_context.session.elicit = never_answers
+    call.fastmcp_context.request_id = "1"
+    task = asyncio.ensure_future(_gate(server).on_call_tool(call, call_next))  # type: ignore[arg-type]
+    await asyncio.wait_for(asked.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await audit.get_audit_log().drain()
+    (record,) = _approval_records(audit_log_path)
+    assert record["tool"] == tool_name
+    assert "cancelled" in record["error"]
+    assert len(get_pending_actions()) == 0

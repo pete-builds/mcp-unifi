@@ -132,6 +132,7 @@ from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
+from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, recordable
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
 from mcp_unifi.modules.network._pending import (
@@ -672,45 +673,6 @@ class ApprovalTickets:
         return len(self._tickets)
 
 
-#: Deepest nesting a refusal record keeps the arguments for.
-MAX_RECORD_DEPTH: Final = 256
-
-
-def _depth(value: Any) -> int:
-    """Nesting depth of ``value``, counted without recursion."""
-    deepest, stack = 0, [(value, 1)]
-    while stack:
-        item, level = stack.pop()
-        deepest = max(deepest, level)
-        if deepest > MAX_RECORD_DEPTH:
-            break
-        if isinstance(item, Mapping):
-            stack.extend((v, level + 1) for v in item.values())
-        elif isinstance(item, list | tuple):
-            stack.extend((v, level + 1) for v in item)
-    return deepest
-
-
-def recordable(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The arguments, or a stand-in when no audit record could hold them.
-
-    Nesting past :data:`MAX_RECORD_DEPTH` exhausts the recursive scrubbers,
-    and an integer past Python's digit limit cannot be written as JSON. A
-    record that failed to write would leave the refusal unrecorded, so those
-    calls are recorded with the controller and a note instead.
-    """
-    try:
-        if _depth(arguments) <= MAX_RECORD_DEPTH:
-            json.dumps(arguments, default=str)
-            return dict(arguments)
-    except (ValueError, TypeError, RecursionError):
-        pass
-    return {
-        "controller": str(arguments.get("controller", "default")),
-        "_arguments": "not recorded: nested too deeply or holding a number too long to write",
-    }
-
-
 #: Longest audit snapshot an outstanding question keeps, as JSON characters.
 MAX_TICKET_SNAPSHOT_CHARS: Final = 8192
 
@@ -730,7 +692,7 @@ def audit_snapshot(arguments: Mapping[str, Any]) -> dict[str, Any]:
         size = MAX_TICKET_SNAPSHOT_CHARS + 1
     if size > MAX_TICKET_SNAPSHOT_CHARS:
         snapshot = {
-            "controller": str(arguments.get("controller", "default")),
+            "controller": controller_label(arguments),
             "_arguments": f"not kept: over {MAX_TICKET_SNAPSHOT_CHARS} characters",
         }
     return snapshot
@@ -1007,7 +969,9 @@ class ApprovalMiddleware(Middleware):
             )
             if modern:
                 return self._ask_modern(tool_name, arguments, prompt, pending=None)
-            approved, reason = await self._ask_handshake(fastmcp_context, prompt)
+            approved, reason = await self._ask_or_record(
+                fastmcp_context, prompt, tool_name, arguments, pending=None
+            )
             if not approved:
                 raise _Refused(reason)
             self._log_granted(tool_name, arguments)
@@ -1054,6 +1018,32 @@ class ApprovalMiddleware(Middleware):
             raise _Refused(f"the controller could not be resolved: {str(exc).rstrip('.')}") from exc
 
     # -- the two ways of asking ------------------------------------------------
+
+    async def _ask_or_record(
+        self,
+        fastmcp_context: Context,
+        prompt: str,
+        tool_name: str,
+        arguments: Mapping[str, Any],
+        *,
+        pending: PendingAction | None,
+    ) -> tuple[bool, str]:
+        """:meth:`_ask_handshake`, recording a call cancelled while it waits."""
+        try:
+            return await self._ask_handshake(fastmcp_context, prompt)
+        except asyncio.CancelledError:
+            if pending is not None:
+                get_pending_actions().pop(pending.token)
+            # The record is queued before the first suspension, so the
+            # cancellation that is still in force cannot lose it.
+            await self._record(
+                tool_name,
+                "the call was cancelled while the approval prompt was open",
+                dict(arguments),
+                client_id=_client_id_or_none(),
+                operation_id=pending.operation_id if pending is not None else None,
+            )
+            raise
 
     async def _ask_handshake(self, fastmcp_context: Context, prompt: str) -> tuple[bool, str]:
         """Push ``elicitation/create`` and wait, bounded, for the answer."""
@@ -1343,7 +1333,9 @@ class ApprovalMiddleware(Middleware):
             raise _Refused(refused.reason, pending=pending) from refused
         if modern:
             return self._ask_modern(tool_name, arguments, prompt, pending=pending)
-        approved, reason = await self._ask_handshake(fastmcp_context, prompt)
+        approved, reason = await self._ask_or_record(
+            fastmcp_context, prompt, tool_name, arguments, pending=pending
+        )
         if not approved:
             raise _Refused(reason, pending=pending)
         self._log_granted(tool_name, arguments)
@@ -1413,7 +1405,7 @@ class ApprovalMiddleware(Middleware):
         whether the record landed. A tool call's refusal never raises.
         """
         message = self._message(tool_name, reason)
-        controller = str(arguments.get("controller", "default"))
+        controller = controller_label(arguments)
         logger.warning(
             "approval gate refused a tool call",
             extra={"tool": tool_name, "client_id": client_id},

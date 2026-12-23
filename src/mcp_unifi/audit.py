@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import logging.handlers
@@ -352,6 +353,102 @@ class _Gap:
 
     def __init__(self) -> None:
         self.count = 1
+
+
+# ---------------------------------------------------------------------------
+# What a record may hold
+# ---------------------------------------------------------------------------
+
+#: Deepest nesting a record keeps a value for.
+MAX_RECORD_DEPTH = 256
+#: Longest single string a record keeps before it is cut.
+MAX_RECORD_STRING = 16_384
+#: Longest ``args`` or ``result``, as JSON characters, once strings are cut.
+MAX_RECORD_CHARS = 262_144
+#: Longest ``error``, and longest ``controller`` or ``tool`` name.
+MAX_RECORD_ERROR = 4096
+MAX_RECORD_LABEL = 256
+#: Starts the note left where a string was cut. Replay skips a record with one.
+CUT_MARKER = "[cut by the audit log:"
+_TOO_DEEP = "not recorded: nested too deeply or holding a number too long to write"
+
+
+def _depth(value: Any) -> int:
+    """Nesting depth of ``value``, counted without recursion."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        deepest = max(deepest, level)
+        if deepest > MAX_RECORD_DEPTH:
+            break
+        if isinstance(item, Mapping):
+            stack.extend((v, level + 1) for v in item.values())
+        elif isinstance(item, list | tuple):
+            stack.extend((v, level + 1) for v in item)
+    return deepest
+
+
+def _writable(value: Any) -> bool:
+    """True when the recursive scrubbers and the JSON encoder can take ``value``."""
+    try:
+        if _depth(value) > MAX_RECORD_DEPTH:
+            return False
+        json.dumps(value, default=str)
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return True
+
+
+def controller_label(arguments: Mapping[str, Any]) -> str:
+    """The controller a call named, as text that is safe to put on a record."""
+    value = arguments.get("controller", "default")
+    if not isinstance(value, str):
+        return "(not a string)"
+    return value[:MAX_RECORD_LABEL]
+
+
+def recordable(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments, or a stand-in when no audit record could hold them.
+
+    Nesting past :data:`MAX_RECORD_DEPTH` exhausts the recursive scrubbers,
+    and an integer past Python's digit limit cannot be written as JSON. A
+    record that failed to write would leave the call unrecorded, so those
+    calls are recorded with the controller and a note instead.
+    """
+    if _writable(arguments):
+        return dict(arguments)
+    return {"controller": controller_label(arguments), "_arguments": _TOO_DEEP}
+
+
+def _cut(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{text[:limit]}{CUT_MARKER} {len(text)} characters, sha256 {digest}]"
+
+
+def _cut_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return _cut(value, MAX_RECORD_STRING)
+    if isinstance(value, dict):
+        return {_cut_strings(k): _cut_strings(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_cut_strings(item) for item in value]
+    return value
+
+
+def _bounded(value: Any) -> tuple[Any, str | None]:
+    """``value`` scrubbed and cut for a record, or a note saying why it is not kept."""
+    if not _writable(value):
+        return None, _TOO_DEEP
+    kept = _cut_strings(scrub(value))
+    text = json.dumps(kept, default=str)
+    if len(text) <= MAX_RECORD_CHARS:
+        return kept, None
+    digest = hashlib.sha256(text.encode("ascii")).hexdigest()
+    return None, (
+        f"not recorded: {len(text)} characters as JSON, over {MAX_RECORD_CHARS}; sha256 {digest}"
+    )
 
 
 class AuditLog:
@@ -690,12 +787,21 @@ class AuditLog:
         to be stuck would only slow every call down.
         """
         eid = event_id or self._new_id()
+        kept_args, note = _bounded(args)
+        if note is not None:
+            kept_args = {"controller": controller_label(args), "_arguments": note}
+        kept_result, note = _bounded(result)
+        if note is not None:
+            kept_result = {"_result": note}
+        controller = _cut(controller, MAX_RECORD_LABEL)
+        tool = _cut(tool, MAX_RECORD_LABEL)
+        error = None if error is None else _cut(error, MAX_RECORD_ERROR)
         event = AuditEvent(
             ts=_utc_now_iso(),
             controller=controller,
             tool=tool,
-            args=scrub(args),
-            result=scrub(result),
+            args=kept_args,
+            result=kept_result,
             success=success,
             latency_ms=round(latency_ms, 3),
             error=error,
