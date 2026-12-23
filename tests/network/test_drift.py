@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import textwrap
 
+import pytest
 from fastmcp import FastMCP
 
 from mcp_unifi.clients.stubs import StubState
@@ -587,3 +588,43 @@ async def test_drift_wlan_binding_to_a_shared_network_name_is_drift(
     assert len(binding) == 1
     assert binding[0]["actual"] == second["_id"]
     assert result["in_sync"] is False
+
+
+def _nested_aliases(levels: int) -> str:
+    lines = ["x:", "  a0: &a0 [0,0,0,0,0,0,0,0,0,0]"]
+    for i in range(1, levels):
+        refs = ",".join([f"*a{i - 1}"] * 10)
+        lines.append(f"  a{i}: &a{i} [{refs}]")
+    return "\n".join(lines) + "\n"
+
+
+def _nested_merges(levels: int) -> str:
+    lines = ["m0: &m0 {k: 1}"]
+    for i in range(1, levels):
+        refs = ",".join([f"*m{i - 1}"] * 10)
+        lines.append(f"m{i}: &m{i} {{<<: [{refs}]}}")
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        _nested_aliases(7),
+        # Merge keys expand while the document is being built, not after.
+        _nested_merges(7),
+        # One long string repeated by reference.
+        "x:\n  s: &s " + "y" * 100_000 + "\n  l: [" + ",".join(["*s"] * 100) + "]\n",
+        "x: &x [*x]\n",
+        "x: " + "[" * 5000 + "]" * 5000 + "\n",
+    ],
+    ids=["lists", "merge-keys", "long-string", "self-reference", "deep"],
+)
+async def test_drift_refuses_spec_that_expands_too_far(stub_server: FastMCP, spec: str) -> None:
+    result = await _call(stub_server, "audit_network_drift", {"spec_yaml": spec})
+    assert "malformed spec_yaml" in result["error"]
+
+
+async def test_drift_allows_a_modest_anchor(stub_server: FastMCP) -> None:
+    spec = "networks:\n  - &n {name: nothing-here, vlan: 50}\n  - *n\n"
+    result = await _call(stub_server, "audit_network_drift", {"spec_yaml": spec})
+    assert "error" not in result

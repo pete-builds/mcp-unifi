@@ -793,3 +793,22 @@ async def test_sweep_every_tool_neutralises_except_backup(server: FastMCP, state
 
     # The exemption is deliberate and visible: backup carries the probe as read.
     assert PROBE in set(_strings(outputs["backup_config"]))
+
+
+def test_colliding_keys_are_suffixed_in_linear_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Thousands of keys that clean to one name must not rescan all earlier suffixes."""
+    calls = 0
+    real = untrusted._clean
+
+    def counting(text: str, changes: untrusted.TextChanges) -> str:
+        nonlocal calls
+        calls += 1
+        return real(text, changes)
+
+    monkeypatch.setattr(untrusted, "_clean", counting)
+    keys = 500
+    data = {"a" + "\u200b" * n: n for n in range(1, keys + 1)}
+    out = untrusted.neutralize_untrusted_text(data)
+    assert len(out) == keys
+    assert sorted(out.values()) == list(range(1, keys + 1))
+    assert calls < keys * 4
