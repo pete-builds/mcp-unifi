@@ -104,6 +104,8 @@ logger = logging.getLogger("mcp_unifi.untrusted")
 #: legitimate value whole (a PEM certificate is under 3,000) while capping a
 #: hostile one at about 1/25th of a 100 KB name.
 MAX_TEXT_CHARS = 4096
+#: Longer than any `` [n]`` a key collision can append.
+_SUFFIX_ROOM = 16
 
 #: What a run of removed characters becomes.
 REPLACEMENT = "\ufffd"
@@ -346,19 +348,24 @@ def _walk_dict(value: dict[Any, Any], changes: TextChanges) -> dict[Any, Any]:
             cleaned.append((key, item, False))
     taken = {key for key, _, changed in cleaned if not changed}
     out: dict[Any, Any] = {}
+    # Where the search for a free suffix resumes, so many keys that clean to
+    # one name cost linear work. Keys alike up to the longest suffix share it.
+    next_suffix: dict[str, int] = {}
     for key, item, changed in cleaned:
         if changed:
             changes.keys_changed += 1
             if key in taken:
-                key = _suffixed(key, taken)
+                stem = key[: MAX_TEXT_CHARS - _SUFFIX_ROOM]
+                key, used = _suffixed(key, taken, next_suffix.get(stem, 2))
+                next_suffix[stem] = used + 1
             taken.add(key)
         out[key] = _walk(item, changes)
     return out
 
 
-def _suffixed(key: str, taken: set[Any]) -> str:
-    """``key`` plus the first free `` [n]``, within the cap and already clean."""
-    n = 2
+def _suffixed(key: str, taken: set[Any], start: int) -> tuple[str, int]:
+    """``key`` plus the first free `` [n]`` from ``start``, within the cap and clean."""
+    n = start
     while True:
         suffix = f" [{n}]"
         # Clean the shortened head on its own: a ZWJ or selector left at the
@@ -366,7 +373,7 @@ def _suffixed(key: str, taken: set[Any]) -> str:
         head = _clean(key[: MAX_TEXT_CHARS - len(suffix)], TextChanges())
         candidate = head + suffix
         if candidate not in taken:
-            return candidate
+            return candidate, n
         n += 1
 
 
