@@ -10,5 +10,8 @@
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
     "astro": "^7.5.1"
+  },
+  "overrides": {
+    "css-select": "^7.0.0"
   }
 }
