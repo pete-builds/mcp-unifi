@@ -795,6 +795,8 @@ SERVER_LINES = [
     r"refuses the call\.",
     r"Argument backup_json \(\d+ characters, SHA-256 [0-9a-f]{16}; the plan below is what "
     r"it changes\)",
+    r"A name or note there is only a label and can be changed without approval\. "
+    r"Check the addresses and ids\.",
 ]
 
 
@@ -2536,3 +2538,15 @@ async def test_a_call_cancelled_while_the_person_is_asked_is_recorded(
     assert record["tool"] == tool_name
     assert "cancelled" in record["error"]
     assert len(get_pending_actions()) == 0
+
+
+def test_the_prompt_says_a_target_name_is_only_a_label() -> None:
+    prompt = build_approval_prompt(
+        tool_name="delete_vlan",
+        tier="critical",
+        arguments={},
+        target={"name": "printer", "mac": "aa:bb:cc:00:00:01"},
+    )
+    assert "can be changed without approval" in prompt
+    without = build_approval_prompt(tool_name="delete_vlan", tier="critical", arguments={})
+    assert "can be changed without approval" not in without

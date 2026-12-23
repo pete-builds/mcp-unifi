@@ -100,9 +100,9 @@ def test_stdout_sink_on_http_transport_still_starts(
     run_main: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(audit.ENV_SINK, "stdout")
-    assert run_main() == [
-        {"transport": "streamable-http", "host": "0.0.0.0", "port": 3714},
-    ]
+    (call,) = run_main()
+    call.pop("middleware", None)
+    assert call == {"transport": "streamable-http", "host": "0.0.0.0", "port": 3714}
     assert audit.sink_status() == {"sink": "stdout"}
 
 

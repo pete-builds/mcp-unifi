@@ -473,6 +473,10 @@ def build_approval_prompt(
     if target is not None:
         lines.append("What this will act on, as the controller describes it now:")
         lines.extend(_data_lines("target", prompt_redact(dict(target))))
+        lines.append(
+            "A name or note there is only a label and can be changed without approval. "
+            "Check the addresses and ids."
+        )
     lines.append(
         "Nothing changes unless you approve. Declining, cancelling or closing "
         "this prompt refuses the call."
