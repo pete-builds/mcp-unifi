@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-23
+
+> **A hardening release.** Tighter limits on what one call can make the server do or write, an audit log that records every call it should, stricter startup checks, and truthful reports when the outcome of a write is unknown.
+>
+> **Behaviour changes to check before upgrading:**
+> - The audit log cuts very long values, and no longer keeps very large results whole.
+> - Changes are refused while the audit sink is stalled (#292).
+> - A token list entry holding a line break, or a space in its token, refuses startup.
+> - With no tokens configured, a browser page on a host name is refused unless its origin is listed in `FASTMCP_HTTP_ALLOWED_ORIGINS`.
+> - A call that returns an error is now recorded as a failure.
+
 ### Changed
 
 - **Audit records say when a call failed.** A tool that returns the error envelope (the controller rejected the request, a composite step failed, an id was not found) is now recorded with `success: false` and the envelope's message in `error`, and its trace span with `mcp.tool.outcome: "error"`, matching the result's `isError`. Before, it was recorded `success: true` because the tool body returned, so a rejected write read as a successful one. The envelope is still kept in `result`. `denied_by` is unchanged: still empty for a call that was made. If you count failures from the audit log, expect more of them.
@@ -24,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refusal sent with HTTP 200 is an error, not an empty answer.** A legacy Network response with `meta.rc: "error"` and an Access response whose `code` is not `SUCCESS` now raise. Before, the empty `data` beside them read as "no firewall rules", "0 expiring credentials", or a created record of `{}`.
 - **List reads that answer something other than a list raise.** The v2 reads behind `list_firewall_policies`, `list_firewall_zones`, traffic rules and routes, content filters, AP groups and anomalies turned any non-list body into `[]`, so `audit_open_ports` could report a clean WAN off a failed read (the class of #112). A `{"data": [...]}` wrapper is now read; anything else raises.
 - **Paged lists are read whole or not at all.** The Integration API list behind zone policies stopped at the first page when `totalCount` was missing (200 of 201 policies, and `restore_config` would then plan a duplicate create) and paged without limit against a console that ignored `offset`. It now reads until a short page, raises on a repeated page, and stops at 50 pages with an error. Access list reads followed no `pagination` at all; they now follow `page_num` and `page_size` up to `pagination.total` (or the event limit), and raise rather than return part of a list. A refusal echoing a submitted secret is described the way an HTTP error is, with the secret masked. The Access paging parameters are inferred from the response and not verified on a hub that pages.
+
+### Dependencies
+
+- Lockfile recompiles (#302, #305, #313, #318, #324), python-minor-patch group (#309, #315), opentelemetry (#310, #316), GitHub release action (#317), docs site (#308, #314, #319, and css-select 7 in #324).
 
 
 ## [0.35.0] - 2026-12-06
