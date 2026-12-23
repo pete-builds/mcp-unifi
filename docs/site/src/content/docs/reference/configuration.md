@@ -77,7 +77,7 @@ The Streamable HTTP transport is secure by default. See the [Authentication guid
 
 | Variable | Type | Default | Required | Notes |
 |---|---|---|---|---|
-| `MCP_UNIFI_AUTH_REQUIRED` | bool | `true` | no | When `true`, the HTTP transport refuses to start without tokens. Set to `false` only on a loopback-bound single-host deployment. Stdio transport ignores this. |
+| `MCP_UNIFI_AUTH_REQUIRED` | bool | `true` | no | When `true`, the HTTP transport refuses to start without tokens. Set to `false` only on a loopback-bound single-host deployment. With no tokens, a browser request from a page on a host name is refused unless that exact origin (scheme, host and port; no wildcard or trailing slash) is in `FASTMCP_HTTP_ALLOWED_ORIGINS`. Stdio transport ignores this. |
 | `MCP_UNIFI_AUTH_TOKENS` | CSV string | `""` | HTTP + auth on | Comma-separated bearer tokens. Each entry is one of: a bare token (auto-assigned `client-N`), a `name:token` pair (recommended — name shows up in the audit log), or a `name:token:module1\|module2` triple to scope a client to specific modules. Pipe-separated because comma is the entry delimiter. Known modules: `network`, `protect`, `access`; `*` means all. |
 
 ## File-backed secrets (opt-in)

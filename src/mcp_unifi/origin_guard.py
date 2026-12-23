@@ -4,8 +4,9 @@ A browser sends ``Origin`` on every POST. MCP clients that are not browsers
 send none, so they are not affected, whatever name they reach the server by.
 A page served from ``localhost`` or from an IP address is let through: a page
 cannot be re-pointed at this server under such an origin. Any other origin must
-be listed in ``FASTMCP_HTTP_ALLOWED_ORIGINS``. ``Host`` is deliberately not
-checked, so a reverse proxy or a container service name keeps working.
+be listed exactly (scheme, host and port) in ``FASTMCP_HTTP_ALLOWED_ORIGINS``.
+``Host`` is deliberately not checked, so a reverse proxy or a container service
+name keeps working.
 """
 
 from __future__ import annotations
