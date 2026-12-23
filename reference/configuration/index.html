@@ -319,7 +319,7 @@ startup; it does not probe/fallback between APIs automatically.</p>
 <td>bool</td>
 <td><code dir="auto">true</code></td>
 <td>no</td>
-<td>When <code dir="auto">true</code>, the HTTP transport refuses to start without tokens. Set to <code dir="auto">false</code> only on a loopback-bound single-host deployment. Stdio transport ignores this.</td>
+<td>When <code dir="auto">true</code>, the HTTP transport refuses to start without tokens. Set to <code dir="auto">false</code> only on a loopback-bound single-host deployment. With no tokens, a browser request from a page on a host name is refused unless that exact origin (scheme, host and port; no wildcard or trailing slash) is in <code dir="auto">FASTMCP_HTTP_ALLOWED_ORIGINS</code>. Stdio transport ignores this.</td>
 </tr>
 <tr>
 <td><code dir="auto">MCP_UNIFI_AUTH_TOKENS</code></td>
