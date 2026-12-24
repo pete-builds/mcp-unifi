@@ -1685,6 +1685,31 @@ async def test_preview_tool_descriptions_are_true_in_both_modes(stub_state: Stub
 # ---------------------------------------------------------------------------
 
 
+def test_prompt_shows_only_the_known_reference_under_a_secret() -> None:
+    """In a live record only ``networkconf_id`` is shown in a key entry; the count stays."""
+    prompt = build_approval_prompt(
+        tool_name="delete_wlan",
+        tier="high",
+        arguments={"wlan_id": "w1"},
+        target={
+            "private_preshared_keys": [
+                {"password": "first-secret", "networkconf_id": "net-mgmt"},
+                {"password": "second-secret", "networkconf_id": "net-iot"},
+            ],
+            "private_preshared_keys_enabled": True,
+            "x_passphrase": "wlan-secret",
+        },
+    )
+    assert json.loads(_shown(prompt, "target private_preshared_keys")) == [
+        {"password": "[REDACTED]", "networkconf_id": "net-mgmt"},
+        {"password": "[REDACTED]", "networkconf_id": "net-iot"},
+    ]
+    assert json.loads(_shown(prompt, "target private_preshared_keys_enabled")) is True
+    assert json.loads(_shown(prompt, "target x_passphrase")) == "[REDACTED]"
+    for secret in ("first-secret", "second-secret", "wlan-secret"):
+        assert secret not in prompt
+
+
 def test_prompt_shows_every_new_key_and_the_network_it_grants() -> None:
     """Issue #328: the person sees each secret the agent chose, nested ones included."""
     updates = {
@@ -1808,6 +1833,28 @@ def test_restore_plan_shows_what_the_backup_writes_and_masks_live_records() -> N
     assert skipped["record"]["x_passphrase"] == "[REDACTED]"
     assert "The agent chose every passphrase" in prompt
     assert "live-secret" not in prompt
+
+
+def test_prompt_masks_secrets_inside_a_restore_plan() -> None:
+    """Every plan entry but a create may hold a live record, so its secrets stay masked."""
+    record = {"name": "Home", "x_passphrase": "plan-secret", "networkconf_id": "n1"}
+    actions = ["skip", "blocked", "delete", "update"]
+    prompt = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={"backup_json": "{}", "dry_run": False},
+        target={
+            "plan": [
+                {"action": action, "type": "wlans", "record": record, "payload": record}
+                for action in actions
+            ]
+        },
+    )
+    entries = json.loads(_shown(prompt, "target plan"))
+    masked = {"name": "Home", "x_passphrase": "[REDACTED]", "networkconf_id": "n1"}
+    assert [entry["action"] for entry in entries] == actions
+    assert all(entry["record"] == entry["payload"] == masked for entry in entries)
+    assert "plan-secret" not in prompt
 
 
 #: Every tool issue #328 names, with its secret argument.
