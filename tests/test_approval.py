@@ -791,7 +791,7 @@ SERVER_LINES = [
     r"Tool: [a-z_]+",
     r'Lines starting with "data \|" are quoted values .*',
     r"What this will act on, as the controller describes it now:",
-    r"The agent chose every passphrase, password and key shown above\. "
+    r"The agent chose every passphrase, password and key in the arguments, .* never masked\. "
     r"Approve only if each one is what you want\.",
     r"Nothing changes unless you approve\. Declining, cancelling or closing this prompt "
     r"refuses the call\.",
@@ -1701,6 +1701,23 @@ def test_prompt_shows_every_new_key_and_the_network_it_grants() -> None:
     _assert_only_data_lines_carry_input(prompt)
     assert json.loads(_shown(prompt, "argument updates")) == updates
     assert "The agent chose every passphrase" in prompt
+
+
+@pytest.mark.parametrize("marker", ["[REDACTED]", "***", "<redacted-on-backup>"])
+def test_a_secret_that_imitates_the_mask_is_still_called_the_agents(marker: str) -> None:
+    """``[REDACTED]`` is a valid WPA passphrase, so it must not pass for masking."""
+    wlan = {"name": "office", "x_passphrase": marker}
+    as_argument = build_approval_prompt(
+        tool_name="create_wlan", tier="high", arguments={"name": "office", "passphrase": marker}
+    )
+    in_a_backup = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={"backup_json": "{}"},
+        target={"plan": [{"action": "create", "type": "wlans", "payload": wlan}]},
+    )
+    for prompt in (as_argument, in_a_backup):
+        assert "The agent chose every passphrase" in prompt
 
 
 def test_prompt_mentions_secrets_only_when_the_agent_sent_one() -> None:

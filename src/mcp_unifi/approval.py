@@ -422,6 +422,27 @@ def _value_lines(head: str, value: Any) -> list[str]:
     ]
 
 
+def _holds_secret(value: Any) -> bool:
+    """True when a sensitive key anywhere in ``value`` carries something.
+
+    Decided by the key, never by comparing with the masked form: an agent can
+    send the mask itself, and ``[REDACTED]`` is a valid WPA passphrase.
+    """
+    if isinstance(value, Mapping):
+        return any(
+            item not in (None, "") if is_sensitive(str(key)) else _holds_secret(item)
+            for key, item in value.items()
+        )
+    return isinstance(value, list | tuple) and any(_holds_secret(item) for item in value)
+
+
+def _created_by_restore(tool_name: str, target: Mapping[str, Any]) -> list[Any]:
+    """The payloads a ``restore_config`` plan would create, from the agent's backup."""
+    if tool_name != "restore_config":
+        return []
+    return [e.get("payload") for e in target.get("plan", []) if e.get("action") == "create"]
+
+
 def _target_for_prompt(tool_name: str, target: Mapping[str, Any]) -> dict[str, Any]:
     """The resolved target with the controller's secrets masked.
 
@@ -483,7 +504,7 @@ def build_approval_prompt(
         lines.extend(_value_lines("controller as the agent named it", requested))
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
-    secret_shown = prompt_redact(shown) != shown
+    secret_shown = _holds_secret(shown)
     lines.extend(
         # Size and digest of the value as sent: the digest identifies the
         # backup, and the plan below shows what it changes.
@@ -493,17 +514,17 @@ def build_approval_prompt(
     )
     if target is not None:
         lines.append("What this will act on, as the controller describes it now:")
-        target_shown = _target_for_prompt(tool_name, target)
-        secret_shown = secret_shown or prompt_redact(target_shown) != target_shown
-        lines.extend(_data_lines("target", target_shown))
+        secret_shown = secret_shown or _holds_secret(_created_by_restore(tool_name, target))
+        lines.extend(_data_lines("target", _target_for_prompt(tool_name, target)))
         lines.append(
             "A name or note there is only a label and can be changed without approval. "
             "Check the addresses and ids."
         )
     if secret_shown:
         lines.append(
-            "The agent chose every passphrase, password and key shown above. "
-            "Approve only if each one is what you want."
+            "The agent chose every passphrase, password and key in the arguments, and in "
+            "each record a restore creates. Those are shown exactly as they will be "
+            "written, never masked. Approve only if each one is what you want."
         )
     lines.append(
         "Nothing changes unless you approve. Declining, cancelling or closing "
