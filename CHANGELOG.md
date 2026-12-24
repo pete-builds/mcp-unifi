@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **The approval prompt shows the passphrase you are approving (#328).** With `MCP_UNIFI_APPROVAL=elicit`, the prompt masked every secret, so it looked the same whichever WiFi passphrase or provider password the agent sent. A misled agent could get a key of someone else's choosing approved. The prompt now shows each secret the agent sent, including those in a `restore_config` backup, and says the agent chose them. Secrets read from the controller stay masked, and the audit log masks both. The default `token` mode has no prompt and is unchanged.
+### Fixed
+
+- **`audit_open_ports` recognises port-forward policies on Network 11 (#327).** The controller copies each port forward into a firewall policy. On Network 11 the policy's `origin_id` matches no field of the forward, so every forward was counted twice and `port_forward_mirror_policies` was 0. Without an id match, a policy is now tagged when it opens the same host, port, protocol and sources as an active forward. One that opens more, or that a disabled forward could own, is still reported as a finding.
 
 ## [0.36.0] - 2026-12-23
 

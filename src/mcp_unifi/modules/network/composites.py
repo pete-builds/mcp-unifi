@@ -298,6 +298,61 @@ def _subnet_input_error(main_lan_subnet: str) -> str | None:
     return None
 
 
+def _forward_protocols(value: Any) -> frozenset[str]:
+    """``tcp_udp`` as its two protocols, anything else as itself."""
+    proto = str(value or "").lower()
+    return frozenset({"tcp", "udp"}) if proto == "tcp_udp" else frozenset({proto} - {""})
+
+
+def _policy_opens_forward(policy: dict[str, Any], forward: dict[str, Any]) -> bool:
+    """True when ``policy`` admits nothing beyond what ``forward`` publishes."""
+    source = policy.get("source")
+    destination = policy.get("destination")
+    if not isinstance(source, dict) or not isinstance(destination, dict):
+        return False
+    if any(
+        end.get("match_opposite_ips") or end.get("match_opposite_ports")
+        for end in (source, destination)
+    ):
+        return False
+    protocols = _forward_protocols(policy.get("protocol"))
+    port = str(forward.get("fwd_port") or forward.get("dst_port") or "")
+    if (
+        not forward.get("fwd")
+        or not port
+        or not protocols
+        or not protocols <= _forward_protocols(forward.get("proto"))
+        or destination.get("ips") != [forward["fwd"]]
+        or str(destination.get("port") or "") != port
+    ):
+        return False
+    # A forward limited to some sources is only mirrored by a policy that
+    # names the same ones: a policy open to any source is wider than it.
+    allowed = str(forward.get("src") or "any")
+    if allowed == "any":
+        return not forward.get("src_limiting_enabled")
+    return sorted(source.get("ips") or []) == sorted(s.strip() for s in allowed.split(","))
+
+
+def _mirrors_listed_forward(policy: dict[str, Any], forwards: list[Any]) -> bool:
+    """True when ``policy`` is the controller's own copy of an active port forward.
+
+    Network 10 puts the forward's ``_id`` in the policy's ``origin_id``.
+    Network 11 puts an id there that no field of the forward carries (#327),
+    so without an id match the policy is compared by what it opens. A disabled
+    forward that opens the same thing makes the owner unknowable, and an
+    unknown owner is left as a finding.
+    """
+    if str(policy.get("origin_type", "")) != "port_forward":
+        return False
+    records = [f for f in forwards if isinstance(f, dict)]
+    origin = str(policy.get("origin_id") or "")
+    owners = [f for f in records if origin and str(f.get("_id")) == origin]
+    if not owners and policy.get("predefined"):
+        owners = [f for f in records if _policy_opens_forward(policy, f)]
+    return bool(owners) and all(f.get("enabled", True) for f in owners)
+
+
 def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> None:
     err = make_err(settings)
 
@@ -1189,12 +1244,6 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
             wan_ids = wan_zone_ids(zones)
             zone_names = zone_names_by_id(zones)
-            # A port forward the controller already gave us above reappears
-            # here as its own mirror policy. Match on the forward's own id so
-            # a policy whose origin is NOT in that set stays a finding.
-            active_pf_ids = {
-                str(pf.get("_id")) for pf in active_pfs if isinstance(pf, dict) and pf.get("_id")
-            }
             wan_accept_policies: list[dict[str, Any]] = []
             return_traffic_excluded = 0
             port_forward_mirrors = 0
@@ -1222,13 +1271,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 # The controller mirrors every port forward into a predefined
                 # WAN policy, so without this the same exposure is counted in
                 # both halves of one audit (issue #112 field report). Tag it,
-                # do NOT drop it: an origin id matching no listed forward is a
-                # policy admitting traffic the port-forward half never shows,
-                # which is a finding and not a duplicate.
-                mirrors_pf = (
-                    str(policy.get("origin_type", "")) == "port_forward"
-                    and str(policy.get("origin_id", "")) in active_pf_ids
-                )
+                # do NOT drop it: a policy matching no listed forward admits
+                # traffic the port-forward half never shows, which is a
+                # finding and not a duplicate.
+                mirrors_pf = _mirrors_listed_forward(policy, port_forwards)
                 if mirrors_pf:
                     port_forward_mirrors += 1
                 wan_accept_policies.append(
