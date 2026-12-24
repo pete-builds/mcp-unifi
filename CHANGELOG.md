@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The approval prompt shows the passphrase you are approving (#328).** With `MCP_UNIFI_APPROVAL=elicit`, the prompt masked every secret, so it looked the same whichever WiFi passphrase or provider password the agent sent. A misled agent could get a key of someone else's choosing approved. The prompt now shows each secret the agent sent, including those in a `restore_config` backup, and says the agent chose them. Secrets read from the controller stay masked, and the audit log masks both. The default `token` mode has no prompt and is unchanged.
+
 ## [0.36.0] - 2026-12-23
 
 > **A hardening release.** Tighter limits on what one call can make the server do or write, an audit log that records every call it should, stricter startup checks, and truthful reports when the outcome of a write is unknown.
