@@ -21,13 +21,13 @@ classifiers = [
     "Topic :: System :: Networking",
 ]
 dependencies = [
-    "fastmcp==4.2.9",
+    "fastmcp==4.2.10",
     "httpx==0.29.0",
-    "uvicorn==0.57.0",
+    "uvicorn==0.58.0",
     "python-dotenv==1.2.4",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
 ]
 
 [project.optional-dependencies]
@@ -49,10 +49,10 @@ dev = [
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
     "respx==0.23.1",
-    "ruff==0.17.7",
-    "mypy==2.4.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
     "types-PyYAML==6.0.12.20261122",
-    "hypothesis==6.173.3",
+    "hypothesis==6.177.1",
 ]
 
 [project.scripts]
