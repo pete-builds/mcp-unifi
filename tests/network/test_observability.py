@@ -721,6 +721,122 @@ async def test_real_audit_open_ports_keeps_orphan_port_forward_policy(
     assert "mirroring a listed port forward" not in result["summary"]
 
 
+#: One Plex forward and its mirror policy as Network 11.1.61 returns them
+#: (read live 2026-12-24, ids and address replaced). ``origin_id`` matches no
+#: field of the forward: issue #327.
+_N11_FORWARD: dict[str, object] = {
+    "_id": "d3bd54f5-0000-4000-8000-000000000001",
+    "name": "Plex",
+    "enabled": True,
+    "src": "any",
+    "dst_port": "32400",
+    "fwd": "192.0.2.20",
+    "fwd_port": "32400",
+    "proto": "tcp",
+    "src_limiting_enabled": False,
+}
+
+
+def _n11_mirror(**overrides: object) -> dict[str, object]:
+    policy = _policy(
+        "Allow Port Forward Plex",
+        src="z-wan",
+        dst="z-lan",
+        predefined=True,
+        origin_type="port_forward",
+        origin_id="0d478cb8-0000-4000-8000-000000000002",
+    )
+    policy["protocol"] = "tcp"
+    policy["destination"] = {
+        "zone_id": "z-lan",
+        "ips": ["192.0.2.20"],
+        "match_opposite_ips": False,
+        "match_opposite_ports": False,
+        "matching_target": "IP",
+        "matching_target_type": "SPECIFIC",
+        "port": "32400",
+        "port_matching_type": "SPECIFIC",
+    }
+    return {**policy, **overrides}
+
+
+def _n11_destination(**overrides: object) -> dict[str, object]:
+    destination = _n11_mirror()["destination"]
+    assert isinstance(destination, dict)
+    return {**destination, **overrides}
+
+
+_DISABLED_TWIN = {**_N11_FORWARD, "_id": "pf-off", "name": "Old", "enabled": False}
+_LIMITED = {**_N11_FORWARD, "src": "198.51.100.7", "src_limiting_enabled": True}
+_LIMITED_SOURCE = {"zone_id": "z-wan", "matching_target": "IP", "ips": ["198.51.100.7"]}
+
+
+@pytest.mark.parametrize(
+    ("forwards", "policy", "duplicate"),
+    [
+        pytest.param([_N11_FORWARD], _n11_mirror(), True, id="live-shape"),
+        pytest.param(
+            [{**_N11_FORWARD, "proto": "tcp_udp"}], _n11_mirror(), True, id="one-of-two-protocols"
+        ),
+        pytest.param(
+            [{**_N11_FORWARD, "dst_port": "443"}], _n11_mirror(), True, id="translated-port"
+        ),
+        pytest.param(
+            [_LIMITED], _n11_mirror(source=_LIMITED_SOURCE), True, id="same-limited-source"
+        ),
+        pytest.param([_LIMITED], _n11_mirror(), False, id="policy-wider-than-limited-forward"),
+        pytest.param(
+            [{**_N11_FORWARD, "src_limiting_enabled": True}],
+            _n11_mirror(),
+            False,
+            id="limited-by-something-not-shown",
+        ),
+        pytest.param([_N11_FORWARD], _n11_mirror(protocol="tcp_udp"), False, id="more-protocols"),
+        pytest.param([_N11_FORWARD], _n11_mirror(protocol="all"), False, id="any-protocol"),
+        pytest.param(
+            [_N11_FORWARD],
+            _n11_mirror(destination=_n11_destination(port="22")),
+            False,
+            id="other-port",
+        ),
+        pytest.param(
+            [_N11_FORWARD],
+            _n11_mirror(destination=_n11_destination(ips=["192.0.2.21"])),
+            False,
+            id="other-host",
+        ),
+        pytest.param(
+            [_N11_FORWARD],
+            _n11_mirror(destination=_n11_destination(match_opposite_ports=True)),
+            False,
+            id="every-other-port",
+        ),
+        pytest.param([_DISABLED_TWIN], _n11_mirror(), False, id="forward-disabled"),
+        pytest.param([_N11_FORWARD, _DISABLED_TWIN], _n11_mirror(), False, id="owner-unknowable"),
+        pytest.param([_N11_FORWARD], _n11_mirror(origin_type=None), False, id="not-from-a-forward"),
+        pytest.param([_N11_FORWARD], _n11_mirror(predefined=False), False, id="operator-policy"),
+    ],
+)
+@respx.mock
+async def test_real_audit_open_ports_matches_network_11_mirrors(
+    real_server: FastMCP,
+    forwards: list[dict[str, object]],
+    policy: dict[str, object],
+    duplicate: bool,
+) -> None:
+    """Issue #327: with no usable ``origin_id``, match a mirror by what it opens."""
+    respx.get(f"{BASE}/rest/firewallrule").mock(return_value=httpx.Response(200, json={"data": []}))
+    respx.get(f"{BASE}/rest/portforward").mock(
+        return_value=httpx.Response(200, json={"data": forwards})
+    )
+    respx.get(f"{V2}/firewall/zone").mock(return_value=httpx.Response(200, json=_ZONES))
+    respx.get(f"{V2}/firewall-policies").mock(return_value=httpx.Response(200, json=[policy]))
+    result = await _call(real_server, "audit_open_ports")
+    (reported,) = result["wan_accept_policies"]
+    assert reported["duplicates_port_forward"] is duplicate
+    assert result["port_forward_mirror_policies"] == int(duplicate)
+
+
 @respx.mock
 async def test_real_audit_open_ports_carries_v2_failure(real_server: FastMCP) -> None:
     """A failed zone-based read is reported, never turned into a clean WAN."""
