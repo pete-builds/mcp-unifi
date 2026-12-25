@@ -70,9 +70,10 @@ THE PROMPT IS AN INJECTION TARGET
 ---------------------------------
 The prompt is shown to a person and it carries text the agent chose (the
 arguments) and text anyone who can name a device chose (the resolved
-target). It is built here, never from tool output. Every caller- or
-controller-sourced value has its secrets masked (:func:`prompt_redact`, which
-keeps the shape and the references around a secret), is quoted as JSON (so it
+target). It is built here, never from tool output. A secret the agent chose is
+shown, because the person cannot approve a passphrase they cannot see (#328);
+a secret the controller holds is masked (:func:`prompt_redact`, which keeps
+the shape and the references around it). Every value is quoted as JSON (so it
 cannot end its own quotes or start a new line) with every character that is
 not printable shown as an escape, and is placed on lines that start with
 :data:`DATA_LINE_PREFIX`. Nothing is neutralised or replaced, so two
@@ -421,6 +422,46 @@ def _value_lines(head: str, value: Any) -> list[str]:
     ]
 
 
+def _holds_secret(value: Any) -> bool:
+    """True when a sensitive key anywhere in ``value`` carries something.
+
+    Decided by the key, never by comparing with the masked form: an agent can
+    send the mask itself, and ``[REDACTED]`` is a valid WPA passphrase.
+    """
+    if isinstance(value, Mapping):
+        return any(
+            item not in (None, "") if is_sensitive(str(key)) else _holds_secret(item)
+            for key, item in value.items()
+        )
+    return isinstance(value, list | tuple) and any(_holds_secret(item) for item in value)
+
+
+def _created_by_restore(tool_name: str, target: Mapping[str, Any]) -> list[Any]:
+    """The payloads a ``restore_config`` plan would create, from the agent's backup."""
+    if tool_name != "restore_config":
+        return []
+    return [e.get("payload") for e in target.get("plan", []) if e.get("action") == "create"]
+
+
+def _target_for_prompt(tool_name: str, target: Mapping[str, Any]) -> dict[str, Any]:
+    """The resolved target with the controller's secrets masked.
+
+    The one part of a target the agent wrote is the ``payload`` of each create
+    in a ``restore_config`` plan: it comes from the backup in the call and is
+    what gets written, so it is shown as sent. Every other plan entry may hold
+    a live record.
+    """
+    shown: dict[str, Any] = dict(prompt_redact(dict(target)))
+    if tool_name == "restore_config":
+        shown["plan"] = [
+            {**masked, "payload": entry["payload"]}
+            if entry.get("action") == "create" and "payload" in entry
+            else masked
+            for entry, masked in zip(target.get("plan", []), shown.get("plan", []), strict=True)
+        ]
+    return shown
+
+
 def _by_digest(value: Any) -> str:
     """A server-written stand-in for an argument shown by size and digest."""
     text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
@@ -447,7 +488,7 @@ def build_approval_prompt(
     Raises:
         PromptTooLargeError: the whole change does not fit in one prompt.
     """
-    args = dict(prompt_redact(dict(arguments)))
+    args = dict(arguments)
     requested = args.pop("controller", "default")
     resolved = requested if controller is None else controller
     digest_only = SHOWN_BY_DIGEST.get(tool_name, frozenset()) if target is not None else frozenset()
@@ -463,19 +504,27 @@ def build_approval_prompt(
         lines.extend(_value_lines("controller as the agent named it", requested))
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
+    secret_shown = _holds_secret(shown)
     lines.extend(
-        # Size and digest of the value as sent: redaction would replace it
-        # with a marker, and the digest identifies the backup without showing it.
+        # Size and digest of the value as sent: the digest identifies the
+        # backup, and the plan below shows what it changes.
         f"Argument {name} {_by_digest(arguments[name])}"
         for name in sorted(digest_only)
         if name in arguments
     )
     if target is not None:
         lines.append("What this will act on, as the controller describes it now:")
-        lines.extend(_data_lines("target", prompt_redact(dict(target))))
+        secret_shown = secret_shown or _holds_secret(_created_by_restore(tool_name, target))
+        lines.extend(_data_lines("target", _target_for_prompt(tool_name, target)))
         lines.append(
             "A name or note there is only a label and can be changed without approval. "
             "Check the addresses and ids."
+        )
+    if secret_shown:
+        lines.append(
+            "The agent chose every passphrase, password and key in the arguments, and in "
+            "each record a restore creates. Those are shown exactly as they will be "
+            "written, never masked. Approve only if each one is what you want."
         )
     lines.append(
         "Nothing changes unless you approve. Declining, cancelling or closing "

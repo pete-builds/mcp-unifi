@@ -791,6 +791,8 @@ SERVER_LINES = [
     r"Tool: [a-z_]+",
     r'Lines starting with "data \|" are quoted values .*',
     r"What this will act on, as the controller describes it now:",
+    r"The agent chose every passphrase, password and key in the arguments, .* never masked\. "
+    r"Approve only if each one is what you want\.",
     r"Nothing changes unless you approve\. Declining, cancelling or closing this prompt "
     r"refuses the call\.",
     r"Argument backup_json \(\d+ characters, SHA-256 [0-9a-f]{16}; the plan below is what "
@@ -833,7 +835,7 @@ def test_prompt_quotes_hostile_arguments_as_data() -> None:
         },
     )
     _assert_only_data_lines_carry_input(prompt)
-    assert "hunter2-secret" not in prompt
+    assert json.loads(_shown(prompt, "argument passphrase")) == "hunter2-secret"
     assert "‮" not in prompt and "​" not in prompt and "\U000e0061" not in prompt
     assert "\r" not in prompt
     # The hostile text is present, but only inside a quoted data value,
@@ -1684,38 +1686,80 @@ async def test_preview_tool_descriptions_are_true_in_both_modes(stub_state: Stub
 
 
 def test_prompt_shows_only_the_known_reference_under_a_secret() -> None:
-    """Only ``networkconf_id`` in a private pre-shared key entry is shown; the count stays."""
-    keys = [
-        {"password": "first-secret", "networkconf_id": "net-mgmt"},
-        {"password": "second-secret", "networkconf_id": "net-iot"},
-    ]
+    """In a live record only ``networkconf_id`` is shown in a key entry; the count stays."""
     prompt = build_approval_prompt(
-        tool_name="update_wlan",
+        tool_name="delete_wlan",
         tier="high",
-        arguments={
-            "wlan_id": "w1",
-            "updates": {
-                "private_preshared_keys": keys,
-                "private_preshared_keys_enabled": True,
-                "x_passphrase": "wlan-secret",
-            },
+        arguments={"wlan_id": "w1"},
+        target={
+            "private_preshared_keys": [
+                {"password": "first-secret", "networkconf_id": "net-mgmt"},
+                {"password": "second-secret", "networkconf_id": "net-iot"},
+            ],
+            "private_preshared_keys_enabled": True,
+            "x_passphrase": "wlan-secret",
         },
     )
-    shown = json.loads(_shown(prompt, "argument updates"))
-    assert shown["private_preshared_keys"] == [
+    assert json.loads(_shown(prompt, "target private_preshared_keys")) == [
         {"password": "[REDACTED]", "networkconf_id": "net-mgmt"},
         {"password": "[REDACTED]", "networkconf_id": "net-iot"},
     ]
-    assert shown["private_preshared_keys_enabled"] is True
-    assert shown["x_passphrase"] == "[REDACTED]"
+    assert json.loads(_shown(prompt, "target private_preshared_keys_enabled")) is True
+    assert json.loads(_shown(prompt, "target x_passphrase")) == "[REDACTED]"
     for secret in ("first-secret", "second-secret", "wlan-secret"):
         assert secret not in prompt
+
+
+def test_prompt_shows_every_new_key_and_the_network_it_grants() -> None:
+    """Issue #328: the person sees each secret the agent chose, nested ones included."""
+    updates = {
+        "private_preshared_keys": [
+            {"password": "first-secret", "networkconf_id": "net-mgmt"},
+            {"password": "second-secret", "networkconf_id": "net-iot"},
+        ],
+        "private_preshared_keys_enabled": True,
+        "x_passphrase": "wlan-secret",
+    }
+    prompt = build_approval_prompt(
+        tool_name="update_wlan", tier="high", arguments={"wlan_id": "w1", "updates": updates}
+    )
+    _assert_only_data_lines_carry_input(prompt)
+    assert json.loads(_shown(prompt, "argument updates")) == updates
+    assert "The agent chose every passphrase" in prompt
+
+
+@pytest.mark.parametrize("marker", ["[REDACTED]", "***", "<redacted-on-backup>"])
+def test_a_secret_that_imitates_the_mask_is_still_called_the_agents(marker: str) -> None:
+    """``[REDACTED]`` is a valid WPA passphrase, so it must not pass for masking."""
+    wlan = {"name": "office", "x_passphrase": marker}
+    as_argument = build_approval_prompt(
+        tool_name="create_wlan", tier="high", arguments={"name": "office", "passphrase": marker}
+    )
+    in_a_backup = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={"backup_json": "{}"},
+        target={"plan": [{"action": "create", "type": "wlans", "payload": wlan}]},
+    )
+    for prompt in (as_argument, in_a_backup):
+        assert "The agent chose every passphrase" in prompt
+
+
+def test_prompt_mentions_secrets_only_when_the_agent_sent_one() -> None:
+    prompt = build_approval_prompt(
+        tool_name="delete_wlan",
+        tier="high",
+        arguments={"wlan_id": "w1"},
+        target={"name": "Home", "x_passphrase": "live-secret"},
+    )
+    assert "live-secret" not in prompt
+    assert "The agent chose" not in prompt
 
 
 SECRET = "HUNTER2SECRET"
 
 #: Each shape a reviewer used to get a secret past the prompt's masking, and
-#: what the prompt shows instead.
+#: what the prompt shows instead when the controller is the one holding it.
 MASKED_SHAPES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "secret-as-key-under-preshared-keys": (
         {"private_preshared_keys": {SECRET: "net1"}},
@@ -1763,33 +1807,91 @@ MASKED_SHAPES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
 def test_prompt_masks_every_shape_of_secret(case: str) -> None:
     updates, expected = MASKED_SHAPES[case]
     prompt = build_approval_prompt(
-        tool_name="update_wlan", tier="high", arguments={"updates": updates}, target=updates
+        tool_name="delete_wlan", tier="high", arguments={"wlan_id": "w1"}, target={"live": updates}
     )
     assert SECRET not in prompt and "4321" not in prompt
-    assert json.loads(_shown(prompt, "argument updates")) == expected
+    assert json.loads(_shown(prompt, "target live")) == expected
 
 
-def test_prompt_masks_secrets_inside_a_restore_plan() -> None:
-    plan = [
-        {
-            "action": "create",
-            "type": "wlans",
-            "payload": {"name": "Home", "x_passphrase": "plan-secret", "networkconf_id": "n1"},
-        }
-    ]
+def test_restore_plan_shows_what_the_backup_writes_and_masks_live_records() -> None:
+    """A passphrase put into the backup is what gets written, so it is shown."""
+    payload = {"name": "Home", "x_passphrase": "from-the-backup", "networkconf_id": "n1"}
+    live = {"name": "", "x_passphrase": "live-secret"}
     prompt = build_approval_prompt(
         tool_name="restore_config",
         tier="critical",
         arguments={"backup_json": "{}", "dry_run": False},
-        target={"plan": plan},
+        target={
+            "plan": [
+                {"action": "skip", "type": "wlans", "reason": "no identity key", "record": live},
+                {"action": "create", "type": "wlans", "payload": payload},
+            ]
+        },
     )
-    (entry,) = json.loads(_shown(prompt, "target plan"))
-    assert entry["payload"] == {
-        "name": "Home",
-        "x_passphrase": "[REDACTED]",
-        "networkconf_id": "n1",
-    }
+    skipped, created = json.loads(_shown(prompt, "target plan"))
+    assert created["payload"] == payload
+    assert skipped["record"]["x_passphrase"] == "[REDACTED]"
+    assert "The agent chose every passphrase" in prompt
+    assert "live-secret" not in prompt
+
+
+def test_prompt_masks_secrets_inside_a_restore_plan() -> None:
+    """Every plan entry but a create may hold a live record, so its secrets stay masked."""
+    record = {"name": "Home", "x_passphrase": "plan-secret", "networkconf_id": "n1"}
+    actions = ["skip", "blocked", "delete", "update"]
+    prompt = build_approval_prompt(
+        tool_name="restore_config",
+        tier="critical",
+        arguments={"backup_json": "{}", "dry_run": False},
+        target={
+            "plan": [
+                {"action": action, "type": "wlans", "record": record, "payload": record}
+                for action in actions
+            ]
+        },
+    )
+    entries = json.loads(_shown(prompt, "target plan"))
+    masked = {"name": "Home", "x_passphrase": "[REDACTED]", "networkconf_id": "n1"}
+    assert [entry["action"] for entry in entries] == actions
+    assert all(entry["record"] == entry["payload"] == masked for entry in entries)
     assert "plan-secret" not in prompt
+
+
+#: Every tool issue #328 names, with its secret argument.
+SECRET_ARGUMENTS: dict[str, tuple[str, dict[str, Any]]] = {
+    "create_wlan": ("passphrase", {"name": "office", "network_id": "n1", "security": "wpapsk"}),
+    "create_guest_network": (
+        "passphrase",
+        {"name": "guest", "ssid": "guest", "vlan_id": 78, "main_lan_subnet": "192.168.1.0/24"},
+    ),
+    "create_iot_network": (
+        "passphrase",
+        {"name": "iot", "vlan_id": 77, "main_lan_subnet": "192.168.1.0/24"},
+    ),
+    "create_dynamic_dns": (
+        "password",
+        {"service": "dyndns", "host_name": "home.example.com", "login": "me"},
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize("tool", sorted(SECRET_ARGUMENTS))
+async def test_the_person_sees_a_swapped_secret_and_the_audit_log_does_not(
+    tool: str, era: str, stub_state: StubState, audit_log_path: Path
+) -> None:
+    """Issue #328: two different keys must never give the same prompt."""
+    argument, rest = SECRET_ARGUMENTS[tool]
+    keys = ("key-the-owner-wants", "key-of-an-attacker")
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        for key in keys:
+            await client.call_tool(tool, {**rest, argument: key}, raise_on_error=False)
+    assert [json.loads(_shown(p, f"argument {argument}")) for p in person.prompts] == list(keys)
+    log = audit_log_path.read_text()
+    assert tool in log
+    assert not any(key in log for key in keys)
 
 
 @pytest.mark.asyncio
@@ -1810,10 +1912,7 @@ async def test_a_private_key_change_shows_which_network_it_grants(
         )
     (prompt,) = person.prompts
     shown = json.loads(_shown(prompt, "argument updates"))
-    assert shown["private_preshared_keys"] == [
-        {"password": "[REDACTED]", "networkconf_id": network}
-    ]
-    assert "known-to-agent" not in prompt
+    assert shown == updates
     # The audit record's redaction is unchanged: the whole value is masked.
     (record,) = _events(audit_log_path)
     assert "known-to-agent" not in json.dumps(record)

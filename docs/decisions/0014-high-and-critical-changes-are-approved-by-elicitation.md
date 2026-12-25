@@ -159,7 +159,19 @@ exactly what will be written. The shown text parses back to the exact value.
 The prompt says, in server text, that `data |` lines are data and cannot
 approve anything.
 
-Secrets are masked for the prompt by their own walk, not by the response
+**Amended 2026-12-24 (#328): a secret the agent chose is shown.** The prompt
+used to mask every secret, so it looked the same for the passphrase the owner
+asked for and for any other, and "the person must see exactly what will be
+written" was not true of the value that matters most. Masking it protected
+little: the agent sent that value, so the client already has it. Now every
+argument is shown as sent, and so is the `payload` of each create in a
+`restore_config` plan, which comes from the backup in the call. A server line
+says the agent chose the secrets shown. The cost is that the secret is also on
+the screen of whoever answers. The rest of this section applies to what the
+controller holds: a resolved target, and every other entry in a restore plan.
+The audit log still masks both.
+
+A controller's secrets are masked for the prompt by their own walk, not by the response
 redaction, which replaces the whole value under a sensitive key with one
 marker. The prompt does the same, with two exceptions: a list under a
 sensitive key keeps its length (one marker per entry), and a known reference
@@ -169,7 +181,7 @@ client using that key lands on. An entry with any key other than `password`
 and `networkconf_id` is masked whole, since an unknown key may be the secret,
 and a `networkconf_id` that is not a string is masked. Everything else under
 a sensitive key is masked, booleans included, and no key under it is shown.
-So a private pre-shared key change shows how many keys there are and which
+So a live record shows how many private pre-shared keys there are and which
 network each grants, and never a password. A new path is added only with a
 reason of the same kind. The audit and response redaction is unchanged.
 
