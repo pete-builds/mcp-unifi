@@ -7,8 +7,15 @@ name: lockfile-recompile
 # WHAT STAYS IN THIS REPO, DELIBERATELY
 #   - The schedule. Thursday 20:00 UTC: late enough that Dependabot's 09:30 ET run and
 #     cypher's 2-hour merge cycle have landed the week's bumps on main.
-#   - The permissions. Every run uses THIS repo's built-in GITHUB_TOKEN; blast radius is
+#   - The permissions. Every run uses a token scoped to THIS repo alone; blast radius is
 #     one repository, same as the distributed version.
+#
+# WHY THE PUSH AND THE PR USE THE fleet-recompile APP TOKEN (2026-12-20)
+#   With GITHUB_TOKEN the branch push and the PR fire no workflows, so every PR this loop
+#   opened arrived with zero checks and sat until a human closed and reopened it (eleven
+#   of them on 2026-12-20). The App token makes both real events, so CI runs on its own.
+#   Same App and secrets as dependabot-lockfile-recompile.yml: contents:write and
+#   pull-requests:write on this repo only, minted per run, expiring within an hour.
 #   - The uv pin. It must move together with the same pin in this repo's ci.yml, never
 #     one without the other, so it is stated here per repo rather than defaulted
 #     centrally, where a SHA bump could silently migrate every repo's resolver at once.
@@ -35,8 +42,16 @@ jobs:
   recompile:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          app-id: ${{ secrets.FLEET_RECOMPILE_APP_ID }}
+          private-key: ${{ secrets.FLEET_RECOMPILE_APP_PRIVATE_KEY }}
+      # The App token persisted here is what the composite's `git push` uses.
       - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
       - uses: pete-builds/fleet-workflows/lockfile-recompile@6ca676b50b13765d3cbb89adb456894b0bea8821 # v1.3.0
         with:
           uv-version: '0.12.5'   # bump together with this repo's ci.yml, never alone
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
