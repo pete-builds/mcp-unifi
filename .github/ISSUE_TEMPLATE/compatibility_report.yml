@@ -1,0 +1,70 @@
+name: Compatibility report
+description: Tell us which console and version you ran this on, and what worked
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A report that everything worked is as useful as a report that something did not. One tool call is enough.
+
+        Read tools are enough. **Do not run a change on a network you depend on just to fill in this form.**
+
+        **This issue is public. Before you paste anything, replace these with placeholders:** API keys, bearer tokens, passphrases, public IP addresses, MAC addresses, SSIDs, device, client and location names, and people's names. The server masks secrets in its answers, but not names or addresses. Use the same placeholder for the same value each time.
+
+        Do not paste your client config file with the key in it. If a key was exposed, delete it on the console first.
+
+  - type: input
+    id: console
+    attributes:
+      label: Console model
+      description: From `get_console_info` or the UniFi app
+      placeholder: "UCG-Ultra"
+    validations:
+      required: true
+
+  - type: input
+    id: unifi_os
+    attributes:
+      label: UniFi OS version
+      description: "`console_display_version` in `get_system_info`, or the UniFi app"
+    validations:
+      required: true
+
+  - type: input
+    id: network_version
+    attributes:
+      label: UniFi Network version
+      description: "`version` in `get_system_info`, or the UniFi app. Add the Protect or Access version if you used those tools."
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: mcp-unifi version
+      placeholder: "0.36.1"
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      placeholder: "Claude Code 2.1.358 on Linux, HTTP"
+    validations:
+      required: true
+
+  - type: textarea
+    id: worked
+    attributes:
+      label: Tools that gave correct answers
+      description: Compare with the UniFi app. An empty answer is correct only if the app shows nothing too.
+      placeholder: "list_devices, list_clients, list_firewall_policies"
+    validations:
+      required: true
+
+  - type: textarea
+    id: failed
+    attributes:
+      label: Tools that failed or gave a wrong or empty answer
+      description: The tool, what the UniFi app shows, and the error text (redacted). For a clear bug, please open a bug report too.
