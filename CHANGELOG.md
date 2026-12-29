@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **One audit record that cannot be written no longer holds up the others (#292).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
+
 ## [0.36.2] - 2026-12-29
 
 > **Upgrade if your controller has a VPN client network, a Dynamic DNS entry with a custom URL, a WEP WLAN, a remote syslog key, or a shared Protect camera.** Then replace those secrets and look for old copies: see advisory [GHSA-4m28-37x9-jf5x](https://github.com/pete-builds/mcp-unifi/security/advisories/GHSA-4m28-37x9-jf5x).
