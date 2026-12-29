@@ -57,5 +57,14 @@ def test_report_asks_for_what_bugs_depend_on(name: str) -> None:
 @pytest.mark.parametrize("name", REPORTS)
 def test_report_says_what_to_redact(name: str) -> None:
     intro = _load(name)["body"][0]["attributes"]["value"].lower()
-    for item in ("api keys", "tokens", "passphrases", "public ip", "mac addresses", "ssids"):
+    for item in (
+        "api keys",
+        "tokens",
+        "passphrases",
+        "public ip",
+        "mac addresses",
+        "serial numbers",
+        "ssids",
+        "email addresses",
+    ):
         assert item in intro, f"{name} does not tell people to redact {item}"

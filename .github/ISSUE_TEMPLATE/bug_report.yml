@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for the report. The [troubleshooting page](https://pete-builds.github.io/mcp-unifi/guides/troubleshooting/) lists the known error messages.
 
-        **This issue is public. Before you paste anything, replace these with placeholders:** API keys, bearer tokens, passphrases, public IP addresses, MAC addresses, SSIDs, device, client and location names, and people's names. The server masks secrets in its answers, but not names or addresses. Use the same placeholder for the same value each time.
+        **This issue is public. Before you paste anything, replace these with placeholders:** API keys, bearer tokens, passphrases, public IP addresses, MAC addresses, serial numbers, SSIDs, email addresses, device, client and location names, and people's names. The server masks secrets in its answers, but not names or addresses. Use the same placeholder for the same value each time.
 
         Do not paste your client config file with the key in it. If a key was exposed, delete it on the console first.
 
