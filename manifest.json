@@ -44,7 +44,8 @@
         "UNIFI_HOST": "${user_config.unifi_host}",
         "UNIFI_API_KEY": "${user_config.unifi_api_key}",
         "MCP_TRANSPORT": "stdio",
-        "MCP_UNIFI_MODULES_ENABLED": "${user_config.modules_enabled}"
+        "MCP_UNIFI_MODULES_ENABLED": "${user_config.modules_enabled}",
+        "MCP_UNIFI_AUDIT_PATH": "${HOME}/.mcp-unifi/audit.jsonl"
       }
     }
   },
