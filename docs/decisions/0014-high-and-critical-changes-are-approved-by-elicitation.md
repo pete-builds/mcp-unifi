@@ -123,7 +123,8 @@ one expired ticket, drops its queued action, writes the record, and then
 removes the ticket. A write that fails, or a recorder cancelled mid-write
 (natively or by anyio), leaves the ticket, which the next run records; nothing
 is shielded, and after a failed run the recorder waits 30 seconds before
-trying again. The write has no time limit of its own. The file sink writes in
+trying again. A ticket whose write failed goes to the back, so one record that
+can never be written does not hold up the others. The write has no time limit of its own. The file sink writes in
 a thread that no cancel can stop, so a recorder that gave up waiting would
 release the audit lock while its record was still landing: the record would
 arrive after a later one, which the chain verifier reports as reordered, and
@@ -184,6 +185,16 @@ a sensitive key is masked, booleans included, and no key under it is shown.
 So a live record shows how many private pre-shared keys there are and which
 network each grants, and never a password. A new path is added only with a
 reason of the same kind. The audit and response redaction is unchanged.
+
+**Amended 2026-12-29: arguments the agent left out are named.** The prompt
+listed only what the agent sent, so a `create_port_forward` without `src` said
+nothing about being open to every address. One server line now gives each
+argument left out with the tool's own default. The ones with no value (an empty
+default, or the `0` or `-1` a tool uses for "not supplied") are named apart. For
+a match field of `create_firewall_rule` or `create_firewall_policy` the prompt
+says the rule has no limit on it. For every other argument it says that the tool
+picks a default or leaves it out. Preview tools do not need the lines: their
+prompt shows the resolved change.
 
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).

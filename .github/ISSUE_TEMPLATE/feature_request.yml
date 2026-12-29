@@ -1,6 +1,6 @@
 name: Feature request
 description: Propose a new tool, gateway compatibility, or change in behavior
-labels: ["enhancement", "triage"]
+labels: ["enhancement"]
 body:
   - type: textarea
     id: what
@@ -24,8 +24,8 @@ body:
     attributes:
       label: Scope
       options:
-        - New tool in an existing module (Network / Protect)
-        - New UniFi app module (Access / Drive / Talk)
+        - New tool in an existing module (Network / Protect / Access)
+        - New UniFi app module (Drive / Talk)
         - Composite tool combining existing primitives
         - Safety primitive / audit-log feature
         - Distribution / install path
@@ -36,5 +36,5 @@ body:
   - type: textarea
     id: dry_run
     attributes:
-      label: dry_run + rollback expectations (for destructive tools)
+      label: dry_run + rollback expectations (for tools that change something)
       description: If this is a write tool, how should `dry_run` behave? If it's a composite, what should roll back on partial failure?

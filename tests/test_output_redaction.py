@@ -20,6 +20,7 @@ So the rule moved to ``_common.format_json``, and this file pins it:
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -37,7 +38,7 @@ from mcp_unifi.modules.network._pending import (
     get_pending_actions,
     reset_pending_actions,
 )
-from mcp_unifi.redaction import REDACTED_OUTPUT
+from mcp_unifi.redaction import REDACTED_OUTPUT, is_sensitive
 from mcp_unifi.server import build_server
 
 MARK = "sweep-secret-9f8e7d"
@@ -207,3 +208,78 @@ async def test_every_callable_tool_redacts_secret_shaped_keys(
                 "confirm_",
             )
         ), f"unexpected tool skipped by the sweep: {name}"
+
+
+async def test_vpn_client_files_and_device_keys_never_reach_a_response(
+    monkeypatch: pytest.MonkeyPatch, stub_state: StubState
+) -> None:
+    """A VPN client network holds the provider's config file, private key inside, as a string."""
+    monkeypatch.delenv("STUB_MODE", raising=False)
+    network = stub_state.networks[0]
+    network["openvpn_configuration"] = f"<key>{MARK}</key>"
+    network["openvpn_configuration_filename"] = "provider.ovpn"
+    network["wireguard_client_configuration_file"] = f"PrivateKey = {MARK}"
+    stub_state.wlans[0]["x_wep"] = MARK
+    stub_state.devices[0]["syslog_key"] = MARK
+    server = build_server(
+        Settings(stub_mode=True, log_format="text", auth_required=False), stub=stub_state
+    )
+    calls: list[tuple[str, dict[str, Any]]] = [
+        ("list_networks", {}),
+        ("get_network_details", {"network_id": network["_id"]}),
+        ("list_wlans", {}),
+        ("list_devices", {"compact": False}),
+        ("backup_config", {}),
+    ]
+    outputs = {name: _text(await server.call_tool(name, args)) for name, args in calls}
+    assert [name for name, out in outputs.items() if MARK in out] == []
+    assert "provider.ovpn" in outputs["get_network_details"]
+
+
+@pytest.mark.parametrize(
+    "marker",
+    ["[REDACTED]", "***", "<redacted-on-backup>", "[redacted]", " [REDACTED]\n", "%5BREDACTED%5D"],
+)
+async def test_no_tool_that_takes_a_secret_writes_a_marker(
+    monkeypatch: pytest.MonkeyPatch, stub_state: StubState, marker: str
+) -> None:
+    """A caller that sends back what it read would store the marker as the real key."""
+    monkeypatch.delenv("STUB_MODE", raising=False)
+    network, wlan = stub_state.networks[0], stub_state.wlans[0]
+    server = build_server(
+        Settings(stub_mode=True, log_format="text", auth_required=False), stub=stub_state
+    )
+    composite = {"passphrase": marker, "vlan_id": 77, "main_lan_subnet": "192.168.1.0/24"}
+    calls: dict[str, dict[str, Any]] = {
+        "create_wlan": {"name": "n", "passphrase": marker, "network_id": network["_id"]},
+        "update_wlan": {"wlan_id": wlan["_id"], "updates": {"X_Passphrase": marker}},
+        "update_vlan": {
+            "network_id": network["_id"],
+            "updates": {"peers": [{"x_preshared_key": marker}]},
+        },
+        "create_iot_network": {"name": "n", **composite},
+        "create_guest_network": {"name": "n", "ssid": "s", **composite},
+        "create_dynamic_dns": {
+            "service": "noip",
+            "host_name": "h.example.net",
+            "login": "l",
+            "password": marker,
+        },
+    }
+
+    def written() -> Any:
+        return copy.deepcopy([stub_state.networks, stub_state.wlans, stub_state.dynamic_dns])
+
+    before = written()
+    for name, args in calls.items():
+        refused = json.loads(_text(await server.call_tool(name, args)))
+        assert "nothing was written" in refused.get("error", ""), name
+    assert written() == before
+    # Every tool with an argument named like a secret is in the list above.
+    named = {
+        tool.name
+        for tool in await server.list_tools()
+        for argument in tool.parameters.get("properties", {})
+        if is_sensitive(argument)
+    }
+    assert named - set(calls) == {"confirm_destructive_action", "restore_config"}

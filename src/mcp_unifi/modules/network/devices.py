@@ -21,6 +21,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY, WRITE_IDEMPOTENT
+from mcp_unifi.backends import write_lock
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -475,61 +476,66 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             return err(f"unknown band {band!r}: use 2g, 5g, or 6g")
         try:
             backend = resolve_backend(registry, controller)
-            fetched = await _fetch_device(backend, device_mac)
-            if isinstance(fetched, str):
-                return err(fetched)
-            device, device_id = fetched
-            radio_table = device.get("radio_table")
-            if not isinstance(radio_table, list) or not radio_table:
-                return err(f"device {device_mac} has no radios (not an access point?)")
-            merged = _merge_radio_patch(radio_table, radio, patch)
-            if merged is None:
-                return err(f"device {device_mac} has no {radio} ({_BAND_BY_RADIO[radio]}) radio")
-            new_table, before, after = merged
-            if extra_validate and "tx_power" in patch:
-                lo = before.get("min_txpower")
-                hi = before.get("max_txpower")
-                power = patch["tx_power"]
-                if (
-                    isinstance(lo, int)
-                    and isinstance(hi, int)
-                    and isinstance(power, int)
-                    and not lo <= power <= hi
-                ):
+            # The radio table is written back whole, so two bands set at once
+            # must not both start from the same copy.
+            async with write_lock(backend):
+                fetched = await _fetch_device(backend, device_mac)
+                if isinstance(fetched, str):
+                    return err(fetched)
+                device, device_id = fetched
+                radio_table = device.get("radio_table")
+                if not isinstance(radio_table, list) or not radio_table:
+                    return err(f"device {device_mac} has no radios (not an access point?)")
+                merged = _merge_radio_patch(radio_table, radio, patch)
+                if merged is None:
                     return err(
-                        f"power_dbm {power} outside the radio's supported range {lo}-{hi} dBm"
+                        f"device {device_mac} has no {radio} ({_BAND_BY_RADIO[radio]}) radio"
                     )
-            if dry_run:
+                new_table, before, after = merged
+                if extra_validate and "tx_power" in patch:
+                    lo = before.get("min_txpower")
+                    hi = before.get("max_txpower")
+                    power = patch["tx_power"]
+                    if (
+                        isinstance(lo, int)
+                        and isinstance(hi, int)
+                        and isinstance(power, int)
+                        and not lo <= power <= hi
+                    ):
+                        return err(
+                            f"power_dbm {power} outside the radio's supported range {lo}-{hi} dBm"
+                        )
+                if dry_run:
+                    return format_json(
+                        {
+                            "dry_run": True,
+                            "controller": controller,
+                            "would_apply": redact(
+                                {
+                                    "action": action,
+                                    "device_mac": device_mac,
+                                    "radio": radio,
+                                    # radio_table entries, emitted verbatim.
+                                    "before": before,
+                                    "after": after,
+                                }
+                            ),
+                            "summary": f"Would update {radio} radio on {device_mac}",
+                        }
+                    )
+                updated = await backend.update_device(device_id, {"radio_table": new_table})
+                if updated is None:
+                    return err(f"device {device_mac} not found")
                 return format_json(
                     {
-                        "dry_run": True,
-                        "controller": controller,
-                        "would_apply": redact(
-                            {
-                                "action": action,
-                                "device_mac": device_mac,
-                                "radio": radio,
-                                # radio_table entries, emitted verbatim.
-                                "before": before,
-                                "after": after,
-                            }
-                        ),
-                        "summary": f"Would update {radio} radio on {device_mac}",
+                        "updated": True,
+                        "mac": device_mac,
+                        "radio": radio,
+                        "band": _BAND_BY_RADIO[radio],
+                        # radio_table entries, emitted verbatim.
+                        **redact({"before": before, "after": after}),
                     }
                 )
-            updated = await backend.update_device(device_id, {"radio_table": new_table})
-            if updated is None:
-                return err(f"device {device_mac} not found")
-            return format_json(
-                {
-                    "updated": True,
-                    "mac": device_mac,
-                    "radio": radio,
-                    "band": _BAND_BY_RADIO[radio],
-                    # radio_table entries, emitted verbatim.
-                    **redact({"before": before, "after": after}),
-                }
-            )
         except UniFiError as exc:
             logger.exception("%s failed", action, extra={"mac": device_mac, "band": band})
             return err(str(exc))

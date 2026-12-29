@@ -184,8 +184,8 @@ class FileSink:
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        #: True once this sink has written a complete line itself, so the
-        #: file is known to end in a newline.
+        #: True while the last write by this sink landed whole, so the file is
+        #: known to end in a newline.
         self._tail_ok = False
 
     @property
@@ -201,13 +201,15 @@ class FileSink:
         await asyncio.to_thread(self._append, line)
 
     def _append(self, line: str) -> None:
-        # Runs under the audit lock. On this sink's first write, a file that
-        # does not end in a newline (a crash cut the last write off mid-line,
-        # or an editor dropped the final newline) gets one first. Otherwise the
+        # Runs under the audit lock. On this sink's first write, and after a
+        # write that failed, a file that does not end in a newline (a crash or a
+        # full disk cut the last write off mid-line, or an editor dropped the
+        # final newline) gets one first. Otherwise the
         # new record would be fused onto that last line and lost to every
         # reader. resume_from_file reads the same last line either way, so the
         # chain decision and the write agree.
         prefix = "" if self._tail_ok else self._newline_if_unterminated()
+        self._tail_ok = False
         with self._path.open("a", encoding="utf-8") as fh:
             fh.write(prefix + line)
             fh.flush()
@@ -276,8 +278,25 @@ class StdoutSink:
         return None
 
 
+def _syslog_address(value: str) -> str | tuple[str, int]:
+    """``host:port`` as the pair ``SysLogHandler`` needs; anything else is a socket path."""
+    host, colon, port = value.rpartition(":")
+    if not colon or not host or "/" in host or not (port.isascii() and port.isdigit()):
+        return value
+    if int(port) > 65535:
+        return value
+    return host.removeprefix("[").removesuffix("]"), int(port)
+
+
+def _reraise(record: logging.LogRecord) -> None:
+    """``Handler.handleError`` that raises the failure ``emit`` is handling."""
+    failure = sys.exc_info()[1]
+    if failure is not None:
+        raise failure
+
+
 class SyslogSink:
-    """Sink that emits via the stdlib ``SysLogHandler`` to local syslog.
+    """Sink that emits via the stdlib ``SysLogHandler`` to syslog.
 
     Each event becomes one syslog message at INFO. Production operators who
     already centralise via rsyslog/journald can route the ``mcp_unifi.audit``
@@ -285,19 +304,39 @@ class SyslogSink:
     """
 
     def __init__(self, address: str | tuple[str, int] = "/dev/log") -> None:
-        self._handler = logging.handlers.SysLogHandler(address=address)
-        self._handler.setFormatter(logging.Formatter("%(message)s"))
+        self._address = address
+        self._handler: logging.Handler | None = None
         self._logger = logging.getLogger("mcp_unifi.audit.syslog")
         # Avoid double-routing through the root logger; this logger is a
         # dedicated transport, not a diagnostic.
         self._logger.propagate = False
         self._logger.setLevel(logging.INFO)
-        self._logger.addHandler(self._handler)
+        # A host name that does not resolve yet must not fail the tool call that
+        # builds the sink: each write tries again, and says so when it fails.
+        with contextlib.suppress(OSError):
+            self._open()
+
+    def _open(self) -> None:
+        handler = logging.handlers.SysLogHandler(address=self._address)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        # The stdlib handler prints a failed send to stderr and returns, so a
+        # record that went nowhere (no /dev/log in a container) counted as
+        # written. Raised, it takes the path of every other failed write.
+        handler.handleError = _reraise  # type: ignore[method-assign]
+        self._handler = handler
+        self._logger.addHandler(handler)
 
     async def write(self, event: AuditEvent) -> None:
-        await asyncio.to_thread(self._logger.info, event.to_json())
+        await asyncio.to_thread(self._write, event.to_json())
+
+    def _write(self, line: str) -> None:
+        if self._handler is None:
+            self._open()
+        self._logger.info(line)
 
     async def aclose(self) -> None:
+        if self._handler is None:
+            return
         self._handler.close()
         self._logger.removeHandler(self._handler)
 
@@ -890,8 +929,7 @@ def _build_sink_from_env(env: dict[str, str] | None = None) -> Sink:
     if sink_name == "stdout":
         return StdoutSink()
     if sink_name == "syslog":
-        address = e.get(ENV_SYSLOG_ADDRESS, "/dev/log")
-        return SyslogSink(address=address)
+        return SyslogSink(address=_syslog_address(e.get(ENV_SYSLOG_ADDRESS, "/dev/log")))
     return FileSink(path=e.get(ENV_PATH) or DEFAULT_PATH)
 
 

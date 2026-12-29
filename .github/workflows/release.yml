@@ -20,7 +20,7 @@ jobs:
     name: Build + Push image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify version surfaces match the tag
         # Fail closed: the released artifacts must describe the version their
@@ -76,7 +76,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -99,7 +99,7 @@ jobs:
           format: cyclonedx-json
 
       - name: Set up Python for .dxt build
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
@@ -110,8 +110,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           mkdir -p dist/dxt/bundle
-          python -m pip install --upgrade pip
-          pip install --target dist/dxt/bundle .
+          # The same two steps as the Dockerfile: the dependencies from the
+          # hash-locked file, then this project without resolving anything.
+          pip install --require-hashes --target dist/dxt/bundle -r requirements.lock
+          pip install --no-deps --target dist/dxt/bundle .
           cp manifest.json dist/dxt/manifest.json
           cd dist/dxt
           zip -r "../../mcp-unifi-${VERSION}.dxt" .

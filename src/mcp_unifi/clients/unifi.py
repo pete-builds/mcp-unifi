@@ -127,7 +127,9 @@ class UniFiClient:
             raise error
         if not resp.content:
             return None
-        body = self._json_or_raise(resp, f"UniFi {method} {path}")
+        body = self._json_or_raise(
+            resp, f"UniFi {method} {path}", writes=method != "GET" and not read
+        )
         # Legacy UniFi controller wraps payloads in {"meta": {...}, "data": [...]}.
         if isinstance(body, dict):
             meta = body.get("meta")
@@ -190,7 +192,9 @@ class UniFiClient:
             raise error
         if not resp.content:
             return None
-        return self._json_or_raise(resp, f"UniFi {method} (v2) {path}")
+        return self._json_or_raise(
+            resp, f"UniFi {method} (v2) {path}", writes=method != "GET" and not read
+        )
 
     @staticmethod
     def _as_list(result: Any, label: str) -> list[UniFiRecord]:
@@ -222,7 +226,7 @@ class UniFiClient:
         )
 
     @staticmethod
-    def _json_or_raise(resp: httpx.Response, label: str) -> Any:
+    def _json_or_raise(resp: httpx.Response, label: str, *, writes: bool = False) -> Any:
         """Parse a 2xx body, keeping the status on the error if it is not JSON.
 
         The controller did answer, so the error carries ``status`` and a
@@ -231,7 +235,7 @@ class UniFiClient:
         any HTTP answer".
         """
         try:
-            return parse_json_body(resp, label)
+            return parse_json_body(resp, label, writes=writes)
         except UniFiError as exc:
             exc.status = resp.status_code
             content_type = resp.headers.get("content-type", "unknown")

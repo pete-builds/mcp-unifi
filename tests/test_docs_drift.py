@@ -17,9 +17,11 @@ where stale-at-time-of-writing counts are intentional.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shlex
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -183,38 +185,25 @@ def test_no_stale_total_tool_counts() -> None:
 # Test 2: no user-facing prose claims a specific test-suite size
 # ---------------------------------------------------------------------------
 
-_TEST_COUNT_RE = re.compile(r"\b(\d{2,4})\+?\s+tests\b", re.IGNORECASE)
+_TEST_COUNT_RE = re.compile(r"\b(\d{1,3}(?:,\d{3})+|\d{2,})\+?\s+(?:\w+\s+)?tests\b", re.IGNORECASE)
 
 
 def test_no_stale_test_counts() -> None:
     """Prose test counts rot in the same way tool counts do.
 
-    A "619 tests" claim was stale within two months. This test fails on any
-    exact "N tests" prose so the maintainer either writes an approximate
-    ("~880 tests, run pytest --collect-only for the exact count") or drops
-    the number entirely.
+    A "619 tests" claim was stale within two months. An approximate count was
+    allowed until CONTRIBUTING's "~1900 tests" sat beside a suite well past
+    3,000, so no count is allowed now, exact or not.
     """
     offenders: list[str] = []
     for path in _user_facing_files():
         text = path.read_text(encoding="utf-8")
         for match in _TEST_COUNT_RE.finditer(text):
-            # An approximate "~880 tests" is fine — the tilde reads as a
-            # promise the number will drift, and we don't want to nag over
-            # every rounding-error update.
-            start_ctx = text[max(0, match.start() - 3) : match.start()]
-            if "~" in start_ctx or "about" in start_ctx.lower():
-                continue
             snippet = _snippet(text, match.start(), match.end())
-            offenders.append(
-                f"  {path.relative_to(REPO_ROOT)}: exact test count claim\n    → {snippet}"
-            )
+            offenders.append(f"  {path.relative_to(REPO_ROOT)}: test count claim\n    → {snippet}")
     if offenders:
         joined = "\n".join(offenders)
-        pytest.fail(
-            "User-facing docs quote an exact test count. Use an approximate "
-            "(prefix ~) or drop the number.\n\n"
-            f"{joined}"
-        )
+        pytest.fail(f"User-facing docs quote a test count. Drop the number.\n\n{joined}")
 
 
 # ---------------------------------------------------------------------------
@@ -765,6 +754,400 @@ def test_stale_pin_detector_can_fail() -> None:
         "uvx --from git+https://github.com/pete-builds/mcp-unifi@<tag> mcp-unifi\n"
     )
     assert _stale_pins(text, "1.2.3") == (2, ["v0.27.0"])
+
+
+# ---------------------------------------------------------------------------
+# Test 10: coverage is not quoted as a number that nothing updates
+# ---------------------------------------------------------------------------
+#
+# The README badge said 91% long after the measured figure had moved. A badge
+# or sentence may state the floor CI enforces, because that is one line in
+# ci.yml and this test reads it.
+
+_COVERAGE_CLAIM_RE = re.compile(
+    r"coverage[-_ :]*(?:is |of |at |below )?(\d{2,3}(?:\.\d+)?)\s*(?:%25|%)"
+    r"|(\d{2,3}(?:\.\d+)?)\s*%\s+(?:\w+\s+)?coverage",
+    re.IGNORECASE,
+)
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _coverage_floor() -> str:
+    match = re.search(r"--cov-fail-under=(\d+)", CI_WORKFLOW.read_text(encoding="utf-8"))
+    assert match, "ci.yml no longer sets --cov-fail-under"
+    return match.group(1)
+
+
+def _wrong_coverage_claims(text: str, floor: str) -> list[str]:
+    claims = [a or b for a, b in _COVERAGE_CLAIM_RE.findall(text)]
+    return [c for c in claims if c != floor]
+
+
+def test_coverage_claims_match_the_enforced_floor() -> None:
+    floor = _coverage_floor()
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}: {claim}%"
+        for path in _user_facing_files()
+        for claim in _wrong_coverage_claims(path.read_text(encoding="utf-8"), floor)
+    ]
+    assert not offenders, f"coverage quoted other than the CI floor ({floor}%): {offenders}"
+
+
+def test_coverage_claim_check_can_fail() -> None:
+    badge = "[![Coverage](https://img.shields.io/badge/coverage-91%25-green)](x)"
+    assert _wrong_coverage_claims(badge, "80") == ["91"]
+    assert _wrong_coverage_claims("measured at 93.22% test coverage", "80") == ["93.22"]
+    assert _wrong_coverage_claims("CI fails below 80% coverage.", "80") == []
+
+
+# ---------------------------------------------------------------------------
+# Test 11: CONTRIBUTING names files that exist and the commands CI runs
+# ---------------------------------------------------------------------------
+
+CONTRIBUTING = REPO_ROOT / "CONTRIBUTING.md"
+_REPO_PATH_RE = re.compile(r"`((?:tests|src|scripts|docs|charts|evals)/[\w./-]+)`")
+
+
+def _missing_repo_paths(text: str) -> list[str]:
+    return [p for p in _REPO_PATH_RE.findall(text) if not (REPO_ROOT / p).exists()]
+
+
+def test_contributing_names_paths_that_exist() -> None:
+    text = CONTRIBUTING.read_text(encoding="utf-8")
+    assert _REPO_PATH_RE.search(text), "no repository paths found; the scan is broken"
+    assert _missing_repo_paths(text) == []
+    assert _missing_repo_paths("see `tests/property/`") == ["tests/property/"]
+
+
+def test_contributing_lint_commands_match_ci() -> None:
+    """A contributor who runs these must see what CI will see."""
+    ci = CI_WORKFLOW.read_text(encoding="utf-8")
+    commands = re.findall(r"run: ((?:ruff check|ruff format|mypy) .+)", ci)
+    assert len(commands) == 3, commands
+    documented = [
+        line
+        for _, block in _code_blocks(CONTRIBUTING.read_text(encoding="utf-8"))
+        for line in block.splitlines()
+    ]
+    missing = [c for c in commands if c.strip() not in documented]
+    assert not missing, f"CONTRIBUTING.md does not show CI's commands: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# Test 12: multi-line "// Tool: name" examples are accepted by the tool
+# ---------------------------------------------------------------------------
+#
+# The Network reference had two of these with invented argument names and
+# required arguments left out. Test 8 reads one-line examples only.
+
+_TOOL_COMMENT_RE = re.compile(r"^//\s*Tool:\s*([a-z0-9_]+)\s*\n(.*)$", re.S)
+
+
+def _comment_example_offences(text: str) -> tuple[int, list[str]]:
+    manifest = json.loads(MANIFEST_JSON_PATH.read_text(encoding="utf-8"))
+    schemas = {tool["name"]: tool["input_schema"] for tool in manifest["tools"]}
+    seen = 0
+    offences: list[str] = []
+    for _, block in _code_blocks(text):
+        match = _TOOL_COMMENT_RE.match(block.strip())
+        if not match:
+            continue
+        seen += 1
+        name, body = match.groups()
+        if name not in schemas:
+            offences.append(f"no tool named {name}")
+            continue
+        supplied = set(json.loads(body))
+        offences += [
+            f"{name}() takes no argument '{key}'"
+            for key in sorted(supplied - set(schemas[name].get("properties", {})))
+        ]
+        offences += [
+            f"{name}() needs '{key}'"
+            for key in sorted(set(schemas[name].get("required", [])) - supplied)
+        ]
+    return seen, offences
+
+
+def test_tool_comment_examples_fit_the_schema() -> None:
+    total = 0
+    offenders: list[str] = []
+    for path in _user_facing_files():
+        seen, offences = _comment_example_offences(path.read_text(encoding="utf-8"))
+        total += seen
+        offenders += [f"{path.relative_to(REPO_ROOT)}: {o}" for o in offences]
+    assert total >= 3, f"only {total} examples found; the scan is broken"
+    assert not offenders, "\n".join(offenders)
+
+
+def test_tool_comment_example_check_can_fail() -> None:
+    text = '```jsonc\n// Tool: block_client\n{ "hostname": "nas" }\n```\n'
+    assert _comment_example_offences(text) == (
+        1,
+        ["block_client() takes no argument 'hostname'", "block_client() needs 'mac'"],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Test 13: a client config is pinned, and read-only against a real gateway
+# ---------------------------------------------------------------------------
+#
+# Covers JSON, TOML (Codex) and ``... mcp add`` commands. install/ pages are
+# out of scope here: they explain the unpinned and writable forms in prose.
+
+INSTALL_PAGES = REPO_ROOT / "docs" / "site" / "src" / "content" / "docs" / "install"
+_MCP_ADD_ENV_RE = re.compile(r"--env\s+([A-Z_]+)=(\S+)")
+
+
+def _client_snippets(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Return ``(launch, env)`` for each stdio client config in ``text``."""
+    found: list[tuple[str, dict[str, str]]] = []
+    for lang, block in _code_blocks(text):
+        entries: list[dict[str, object]] = []
+        if lang == "json":
+            entries = _client_config_launches(block)
+        elif lang == "toml":
+            servers = tomllib.loads(block).get("mcp_servers", {})
+            entries = [e for e in servers.values() if e.get("command") == "uvx"]
+        for entry in entries:
+            env = entry.get("env")
+            found.append((json.dumps(entry["args"]), dict(env) if isinstance(env, dict) else {}))
+        if lang in _SHELL_LANGS:
+            found += [
+                (command, dict(_MCP_ADD_ENV_RE.findall(command)))
+                for command in _shell_commands(block)
+                if " mcp add " in command and " uvx " in command
+            ]
+    return found
+
+
+def _unsafe_snippets(text: str) -> list[str]:
+    offences: list[str] = []
+    for launch, env in _client_snippets(text):
+        if not _PINNED_GIT_URL_RE.search(launch):
+            offences.append(f"not pinned to a release: {launch[:120]}")
+        if env.get("MCP_TRANSPORT") != "stdio":
+            offences.append(f"MCP_TRANSPORT is not stdio: {launch[:120]}")
+        if env.get("STUB_MODE") != "true" and env.get("MCP_UNIFI_READONLY") != "true":
+            offences.append(f"can write to a real gateway: {launch[:120]}")
+    return offences
+
+
+def test_client_snippets_are_pinned_and_start_read_only() -> None:
+    total = 0
+    offenders: list[str] = []
+    for path in _user_facing_files():
+        if INSTALL_PAGES in path.parents or path.suffix not in {".md", ".mdx"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        total += len(_client_snippets(text))
+        offenders += [f"{path.relative_to(REPO_ROOT)}: {o}" for o in _unsafe_snippets(text)]
+    assert total >= 8, f"only {total} client snippets found; the scan is broken"
+    assert not offenders, "\n".join(offenders)
+
+
+def test_client_snippet_check_can_fail() -> None:
+    url = "git+https://github.com/pete-builds/mcp-unifi"
+    toml = (
+        f'```toml\n[mcp_servers.unifi]\ncommand = "uvx"\nargs = ["--from", "{url}", "mcp-unifi"]\n'
+        '[mcp_servers.unifi.env]\nMCP_TRANSPORT = "stdio"\nSTUB_MODE = "false"\n```\n'
+    )
+    assert [o.split(":")[0] for o in _unsafe_snippets(toml)] == [
+        "not pinned to a release",
+        "can write to a real gateway",
+    ]
+    shell = (
+        "```bash\ncodex mcp add unifi --env MCP_TRANSPORT=stdio --env STUB_MODE=true \\\n"
+        f"  -- uvx --from {url}@v1.2.3 mcp-unifi\n```\n"
+    )
+    assert len(_client_snippets(shell)) == 1
+    assert _unsafe_snippets(shell) == []
+
+
+# ---------------------------------------------------------------------------
+# Test 14: the troubleshooting page quotes messages the server really emits
+# ---------------------------------------------------------------------------
+
+SITE_DOCS = REPO_ROOT / "docs" / "site" / "src" / "content" / "docs"
+# Raised by the MCP SDK, not by this repository.
+_SDK_MESSAGES = frozenset({"Session not found"})
+# Values the server fills in, which the page shows as a reader sees them.
+_FILLED_IN_RE = re.compile(r"^(?:UniFi|Protect|create_firewall_rule)\b|\bGET\b|\b401\b|<[^>]*>")
+
+
+def _source_strings() -> str:
+    """Every string in ``src`` but docstrings, adjacent parts joined, f-string fields as ``<>``."""
+    parts: list[str] = []
+    for path in (REPO_ROOT / "src" / "mcp_unifi").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+        for node in ast.walk(tree):
+            if id(node) in docstrings:
+                continue
+            if isinstance(node, ast.JoinedStr):
+                parts.append(
+                    "".join(
+                        str(v.value) if isinstance(v, ast.Constant) else "<>" for v in node.values
+                    )
+                )
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                parts.append(node.value)
+    return "\n".join(parts)
+
+
+def _unknown_messages(text: str, source: str) -> tuple[int, list[str]]:
+    """Check each fixed run of words (between placeholders) against the source."""
+    quoted = [b.strip() for lang, b in _code_blocks(text) if lang == "text"]
+    unknown = [
+        message
+        for message in quoted
+        if message not in _SDK_MESSAGES
+        and not all(
+            run.strip() in source for run in _FILLED_IN_RE.split(message) if len(run.strip()) > 3
+        )
+    ]
+    return len(quoted), unknown
+
+
+def test_troubleshooting_quotes_real_messages() -> None:
+    page = (SITE_DOCS / "guides" / "troubleshooting.md").read_text(encoding="utf-8")
+    seen, unknown = _unknown_messages(page, _source_strings())
+    assert seen >= 10, f"only {seen} quoted messages found; the scan is broken"
+    assert not unknown, f"no such message in src: {unknown}"
+
+
+def test_troubleshooting_message_check_can_fail() -> None:
+    text = "```text\nThe gateway is on fire: <reason>\n```\n"
+    assert _unknown_messages(text, _source_strings()) == (1, ["The gateway is on fire: <reason>"])
+
+
+# ---------------------------------------------------------------------------
+# Test 15: links to the docs site resolve, and every page is in the sidebar
+# ---------------------------------------------------------------------------
+
+_SITE_LINK_RE = re.compile(
+    r"(?:\]\(|link: )(?:https://pete-builds\.github\.io)?/mcp-unifi(/[^)\s#]*)(#[\w-]+)?"
+)
+
+
+def _page_for(route: str) -> Path | None:
+    slug = route.strip("/") or "index"
+    for candidate in (f"{slug}.md", f"{slug}.mdx", f"{slug}/index.md", f"{slug}/index.mdx"):
+        if (SITE_DOCS / candidate).is_file():
+            return SITE_DOCS / candidate
+    return None
+
+
+def _anchors(page: Path) -> set[str]:
+    """Heading ids as Starlight makes them: lower case, punctuation dropped."""
+    headings = re.findall(r"^#{2,6} (.+)$", page.read_text(encoding="utf-8"), re.M)
+    return {
+        "#" + re.sub(r"[^\w\- ]", "", h.replace("`", "").lower()).strip().replace(" ", "-")
+        for h in headings
+    }
+
+
+def _dead_site_links(text: str) -> tuple[int, list[str]]:
+    links = _SITE_LINK_RE.findall(text)
+    dead: list[str] = []
+    for route, anchor in links:
+        if route.endswith((".yaml", ".tgz")):
+            continue
+        page = _page_for(route)
+        if page is None or (anchor and anchor not in _anchors(page)):
+            dead.append(route + anchor)
+    return len(links), dead
+
+
+def test_docs_site_links_resolve() -> None:
+    total = 0
+    offenders: list[str] = []
+    for path in _user_facing_files():
+        seen, dead = _dead_site_links(path.read_text(encoding="utf-8"))
+        total += seen
+        offenders += [f"{path.relative_to(REPO_ROOT)}: {d}" for d in dead]
+    assert total > 50, f"only {total} site links found; the scan is broken"
+    assert not offenders, "\n".join(offenders)
+    assert _dead_site_links("[a](/mcp-unifi/nope/) [b](/mcp-unifi/guides/auth/#nope)")[1] == [
+        "/nope/",
+        "/guides/auth/#nope",
+    ]
+
+
+def test_every_guide_page_is_in_the_sidebar() -> None:
+    """A page nobody links from the sidebar is a page nobody finds."""
+    sidebar = (REPO_ROOT / "docs" / "site" / "astro.config.mjs").read_text(encoding="utf-8")
+    pages = [p for d in ("guides", "recipes", "reference") for p in (SITE_DOCS / d).glob("*.md")]
+    assert len(pages) > 10
+    missing = [p.name for p in pages if f"'/{p.parent.name}/{p.stem}/'" not in sidebar]
+    assert not missing, f"not in the sidebar: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# Test 16: claims that were false stay out
+# ---------------------------------------------------------------------------
+#
+# Each phrase was on a public page and was checked against the code: two
+# changing tools have no dry_run, one tool takes no controller, the "twelve"
+# list had grown, and no Smithery listing was found.
+
+_FALSE_CLAIMS = (
+    r"every (?:destructive|mutating) (?:tool|op)\b[^.]{0,40}dry_run",
+    r"dry_run[^.]{0,20} on every (?:destructive|mutating)",
+    r"every tool accepts an optional `controller",
+    r"\b(?:twelve|\d+) mutating tools",
+    r"smithery \(registered\)",
+    r"never a moment where the docs",
+    r"code and docs can't diverge",
+    r"other unifi mcp servers don't",
+    r"competing unifi mcp servers",
+    r"no username/password storage",
+    r"failure:?\*{0,2} nothing was changed",
+)
+
+
+def _false_claims(text: str) -> list[str]:
+    flat = re.sub(r"\s+", " ", text)
+    return [p for p in _FALSE_CLAIMS if re.search(p, flat, re.IGNORECASE)]
+
+
+def test_known_false_claims_do_not_return() -> None:
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}: {claim}"
+        for path in _user_facing_files()
+        if path.name not in {"access.md", "protect.md"}  # true there: every tool takes controller
+        for claim in _false_claims(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_false_claim_check_can_fail() -> None:
+    assert _false_claims("Every destructive tool\naccepts `dry_run=True`") == [_FALSE_CLAIMS[0]]
+    assert _false_claims("Twelve mutating tools carry") == [_FALSE_CLAIMS[3]]
+
+
+def test_protect_and_access_pages_list_every_tool() -> None:
+    """These two pages carry full tool tables, so a new tool must reach them."""
+    for module in ("protect", "access"):
+        package = REPO_ROOT / "src" / "mcp_unifi" / "modules" / module
+        source = "".join(p.read_text(encoding="utf-8") for p in sorted(package.rglob("*.py")))
+        names = re.findall(r'@audited\(\s*"([a-z0-9_]+)"', source)
+        assert len(names) > 5, f"no {module} tools found; the scan is broken"
+        page = (SITE_DOCS / "reference" / f"{module}.md").read_text(encoding="utf-8")
+        missing = [n for n in names if f"`{n}`" not in page]
+        assert not missing, f"reference/{module}.md omits {missing}"
+
+
+def test_documented_refusal_reasons_match_the_code() -> None:
+    """Every ``denied_by`` value the server writes is on both reference pages."""
+    source = "".join(p.read_text("utf-8") for p in (REPO_ROOT / "src/mcp_unifi").rglob("*.py"))
+    reasons = set(re.findall(r'\bdenied_by(?:_[a-z]+)?\s*=\s*"([a-z]+)"', source, re.IGNORECASE))
+    assert {"readonly", "scope", "policy"} <= reasons, f"the scan is broken: {reasons}"
+    guide = (SITE_DOCS / "guides" / "dry-run-audit.md").read_text(encoding="utf-8")
+    operations = (REPO_ROOT / "docs" / "operations.md").read_text(encoding="utf-8")
+    row = next(line for line in operations.splitlines() if "`mcp.tool.denied_by`" in line)
+    assert [r for r in sorted(reasons) if f'`"{r}"`' not in guide] == []
+    assert [r for r in sorted(reasons) if f"`{r}`" not in row] == []
 
 
 # ---------------------------------------------------------------------------

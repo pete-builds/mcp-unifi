@@ -22,7 +22,11 @@ from typing import Any
 
 from mcp_unifi.clients.errors import UniFiError
 from mcp_unifi.clients.mac import normalize_mac, same_mac
-from mcp_unifi.clients.stats_shape import shape_speedtest_results, shape_top_talkers
+from mcp_unifi.clients.stats_shape import (
+    GATEWAY_TYPES,
+    shape_speedtest_results,
+    shape_top_talkers,
+)
 from mcp_unifi.clients.zone_firewall_stubs import ZoneFirewallStubState
 from mcp_unifi.models import UniFiRecord
 
@@ -1625,7 +1629,7 @@ class StubState:
 
     def get_gateway_record(self) -> UniFiRecord | None:
         for dev in self.devices:
-            if dev.get("type") in ("ugw", "udm"):
+            if dev.get("type") in GATEWAY_TYPES:
                 return dev
         return None
 

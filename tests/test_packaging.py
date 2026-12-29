@@ -15,11 +15,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import yaml
 
 from mcp_unifi import audit
 from mcp_unifi.config import Settings
+from mcp_unifi.server import build_server
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CHART = REPO_ROOT / "charts" / "mcp-unifi"
@@ -140,6 +142,44 @@ def test_smithery_stdio_command_keeps_stdin_open() -> None:
     assert '"MCP_TRANSPORT=stdio"' in command
     # A stdio server exits at once when `docker run` has no -i and stdin is closed.
     assert '"run", "--rm", "-i"' in command
+
+
+# ---------------------------------------------------------------------------
+# Install pages and .env.example
+# ---------------------------------------------------------------------------
+
+_INSTALL_DOCS = REPO_ROOT / "docs" / "site" / "src" / "content" / "docs" / "install"
+
+
+@pytest.mark.parametrize("page", ["docker.md", "helm.md"])
+async def test_the_documented_verify_request_is_answered(page: str) -> None:
+    """Both pages sent a bare ``tools/list``, which the server refuses with a 400.
+
+    So a correct install looked broken at its first check.
+    """
+    bodies = re.findall(r"-d '(\{.*\})'", (_INSTALL_DOCS / page).read_text(encoding="utf-8"))
+    assert bodies, f"{page} no longer documents a request to verify with"
+    app = build_server(Settings(auth_tokens="verify-token")).http_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            for body in bodies:
+                response = await client.post(
+                    "/mcp",
+                    content=body,
+                    headers={
+                        "Authorization": "Bearer verify-token",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                    },
+                )
+                assert response.status_code == 200, response.text
+                assert '"name":"UniFi"' in response.text
+
+
+def test_env_example_starts_a_new_install_read_only() -> None:
+    lines = (REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "MCP_UNIFI_READONLY=true" in lines
 
 
 # ---------------------------------------------------------------------------
@@ -376,3 +416,18 @@ def test_chart_sets_the_approval_mode_from_its_values() -> None:
         r"- name: MCP_UNIFI_APPROVAL\n\s+value: \{\{ \.Values\.approval \| quote \}\}",
         deployment,
     )
+
+
+def test_install_pages_never_run_whatever_main_holds() -> None:
+    """A git install with no ``@tag`` runs unreleased code. ``test_docs_drift``
+    checks that a pin is current; this checks that there is one."""
+    pages = sorted((REPO_ROOT / "docs/site/src/content/docs/install").glob("*.md"))
+    urls = [
+        url
+        for page in pages
+        for url in re.findall(
+            r"git\+https://github\.com/pete-builds/mcp-unifi\S*", page.read_text(encoding="utf-8")
+        )
+    ]
+    assert len(urls) >= 4, urls
+    assert [url for url in urls if "mcp-unifi@" not in url] == []

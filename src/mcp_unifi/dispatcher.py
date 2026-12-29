@@ -130,6 +130,7 @@ class ControllerRegistry:
         protect_backends: dict[str, ProtectBackend] | None = None,
         access_backends: dict[str, AccessBackend] | None = None,
         default_name: str | None = None,
+        unusable: dict[str, str] | None = None,
     ) -> None:
         if not backends:
             raise ValueError("ControllerRegistry requires at least one backend.")
@@ -139,6 +140,8 @@ class ControllerRegistry:
             )
         self._backends = dict(backends)
         self._default_name = default_name
+        #: Controllers whose API key was set aside, with the reason to give.
+        self._unusable = dict(unusable or {})
         self._protect_backends: dict[str, ProtectBackend] = (
             dict(protect_backends) if protect_backends else {}
         )
@@ -182,8 +185,21 @@ class ControllerRegistry:
             )
         raise UnknownControllerError(f"Unknown controller '{name}'. Available: {available}.")
 
+    def _usable_name(self, name: str) -> str:
+        """:meth:`resolve_name`, refusing a controller that has no usable API key."""
+        resolved = self.resolve_name(name)
+        if resolved in self._unusable:
+            raise UniFiError(f"{self._unusable[resolved]} Nothing was sent to the gateway.")
+        return resolved
+
     def get(self, name: str) -> Backend:
-        return self._backends[self.resolve_name(name)]
+        """Return the Network backend registered for ``name``.
+
+        Raises:
+            UnknownControllerError: no controller has that name.
+            UniFiError: its API key cannot be sent, so was set aside at startup.
+        """
+        return self._backends[self._usable_name(name)]
 
     def get_protect(self, name: str) -> ProtectBackend:
         """Return the Protect backend registered for ``name``.
@@ -202,7 +218,7 @@ class ControllerRegistry:
                 "Enable the 'protect' module via MCP_UNIFI_MODULES_ENABLED."
             )
         try:
-            return self._protect_backends[self.resolve_name(name)]
+            return self._protect_backends[self._usable_name(name)]
         except KeyError as exc:
             available = ", ".join(sorted(self._protect_backends)) or "(none)"
             raise UnknownControllerError(
@@ -346,6 +362,7 @@ def build_registry(
         protect_backends=protect_backends,
         access_backends=access_backends,
         default_name=settings.default_controller or None,
+        unusable={c.name: c.api_key_problem for c in settings.controllers if c.api_key_problem},
     )
 
 

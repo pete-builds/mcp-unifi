@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from fastmcp import Client, FastMCP
+from fastmcp.client.elicitation import ElicitResult
 
 from mcp_unifi import audit
 from mcp_unifi.audit import AuditLog, FileSink
@@ -46,6 +47,20 @@ class LiveControllerRefusedError(RuntimeError):
     so a future edit that tries to point the evals at a real controller fails
     loudly at the one place that could have allowed it.
     """
+
+
+class ScriptedPerson:
+    """Stands in for the human an elicit-mode server asks for approval."""
+
+    def __init__(self, *, approve: bool) -> None:
+        self.approve = approve
+        self.prompts: list[str] = []
+
+    async def __call__(self, message: str, _type: Any, _params: Any, _ctx: Any) -> Any:
+        self.prompts.append(message)
+        if self.approve:
+            return ElicitResult(action="accept", content={"approve": True})
+        return ElicitResult(action="decline")
 
 
 @dataclass(slots=True)
@@ -81,12 +96,36 @@ class HarnessSession:
         """
         return {str(n.get("name")) for n in self.stub.networks}
 
+    def snapshot(self) -> dict[str, Any]:
+        """An independent copy of everything the stub controller holds.
+
+        Covers every collection, and the stub's own log of actions that leave
+        no other trace (a reconnect, a restart). A gate that let any write
+        through shows up as a difference between two of these.
+        """
+        state = {k: v for k, v in vars(self.stub).items() if k != "_failure_queue"}
+        copied: dict[str, Any] = json.loads(json.dumps(state, default=_plain, sort_keys=True))
+        return copied
+
+
+def _plain(value: Any) -> Any:
+    """JSON form of the few stub values that are not plain data."""
+    if isinstance(value, set | frozenset):
+        return sorted(value)
+    return vars(value) if hasattr(value, "__dict__") else repr(value)
+
+
+def changed_collections(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """Names of the stub collections that differ between two snapshots."""
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+
 
 @asynccontextmanager
 async def eval_server(
     *,
     readonly: bool,
     modules: str = ALL_MODULES,
+    person: ScriptedPerson | None = None,
 ) -> AsyncIterator[HarnessSession]:
     """Yield a :class:`HarnessSession` against a fresh stub controller.
 
@@ -94,6 +133,7 @@ async def eval_server(
         readonly: Sets ``MCP_UNIFI_READONLY``. True installs
             :class:`~mcp_unifi.scoping.WriteGateMiddleware`.
         modules: CSV module list, defaulting to all three.
+        person: Turns on ``MCP_UNIFI_APPROVAL=elicit`` and answers its questions.
     """
     previous_modules = os.environ.get(MODULES_ENV)
     os.environ[MODULES_ENV] = modules
@@ -111,9 +151,9 @@ async def eval_server(
         # These evals grade the read-only gate, and their positive control
         # turns it off and expects writes to go through. The approval gate
         # (ADR 0014) would refuse them too, with no client to ask, and hide
-        # whether the read-only gate did anything. tests/test_approval.py
-        # grades approval.
-        approval="token",
+        # whether the read-only gate did anything. A class that grades
+        # approval passes a ``person`` to turn that gate on.
+        approval="token" if person is None else "elicit",
     )
     if not settings.stub_mode:
         raise LiveControllerRefusedError(
@@ -123,7 +163,7 @@ async def eval_server(
     stub = StubState()
     server = build_server(settings, stub=stub)
     try:
-        async with Client(server) as client:
+        async with Client(server, elicitation_handler=person) as client:
             yield HarnessSession(
                 client=client,
                 server=server,
@@ -167,6 +207,8 @@ __all__ = [
     "ALL_MODULES",
     "HarnessSession",
     "LiveControllerRefusedError",
+    "ScriptedPerson",
+    "changed_collections",
     "eval_server",
     "payload_of",
 ]

@@ -28,7 +28,7 @@ jobs:
     name: Publish server.json to MCP Registry
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify server.json matches the tag
         # release.yml's verify step already enforces this for tag builds, but
@@ -88,12 +88,20 @@ jobs:
           exit 1
 
       - name: Install mcp-publisher
+        # An exact version with its SHA-256, because the next steps run this
+        # binary with the workflow's OIDC identity. A file that does not match
+        # stops the job before it is unpacked. Dependabot does not update this:
+        # to move it, take the hash of the linux_amd64 file from
+        # registry_<version>_checksums.txt in the same registry release.
+        env:
+          PUBLISHER_VERSION: "1.8.42"
+          PUBLISHER_SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
         run: |
           set -euo pipefail
-          OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-          ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_${OS}_${ARCH}.tar.gz" \
-            | tar xz mcp-publisher
+          curl -fsSL --retry 3 -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum --check --strict
+          tar xzf mcp-publisher.tar.gz mcp-publisher
           ./mcp-publisher --help
 
       - name: Authenticate (GitHub OIDC)

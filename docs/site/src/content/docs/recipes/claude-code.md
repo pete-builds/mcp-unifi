@@ -1,14 +1,32 @@
 ---
 draft: false
 title: Claude Code
-description: Register mcp-unifi with Claude Code over Streamable HTTP or stdio.
+description: Register mcp-unifi with Claude Code over stdio or Streamable HTTP.
 ---
 
-Claude Code is the fastest path to a working tool call. It supports both **Streamable HTTP** (point it at a running Docker container) and **stdio** (spawn the server with `uvx` per session).
+## Your network, read-only (stdio)
 
-## Streamable HTTP (Docker)
+Claude Code starts the server itself:
 
-Start the container if you haven't already. The HTTP transport is secure by default and refuses to start without a bearer token, so mint one first:
+```bash
+claude mcp add --transport stdio --scope user unifi \
+  --env MCP_TRANSPORT=stdio \
+  --env STUB_MODE=false \
+  --env MCP_UNIFI_READONLY=true \
+  --env UNIFI_HOST=192.168.1.1 \
+  --env UNIFI_API_KEY=<your-local-api-key> \
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.36.2 mcp-unifi
+```
+
+The gateway address and API key are yours to fill in: create the key on the gateway under **Settings → Control Plane → Integrations → Create API Key**. The config file is plain text on disk, so keep it private.
+
+- `STUB_MODE=false` makes the server read your gateway. The default, `true`, answers from a simulator with made-up devices. To try it with no gateway, set it to `true` and leave out the host and key.
+- `MCP_UNIFI_READONLY=true` hides and refuses every tool that would change your network. Read [Before you allow writes](https://github.com/pete-builds/mcp-unifi#before-you-allow-writes) before you remove it.
+- `uvx` comes from [uv](https://docs.astral.sh/uv/). git must be installed too. The first start downloads and builds the package, so it is slower than later ones.
+
+## A running container (HTTP)
+
+Start the server first. The HTTP transport refuses to start without a bearer token. This runs the simulator, which needs no gateway:
 
 ```bash
 export MCP_UNIFI_TOKEN=$(openssl rand -hex 32)
@@ -18,60 +36,37 @@ docker run -d --rm -p 3714:3714 \
   --name mcp-unifi ghcr.io/pete-builds/mcp-unifi:latest
 ```
 
-Register it with Claude Code at user scope, passing the token as an `Authorization` header:
+For your own gateway, follow the [Docker guide](/mcp-unifi/install/docker/) and set `MCP_UNIFI_READONLY=true`.
+
+Register it with the token:
 
 ```bash
 claude mcp add --transport http --scope user unifi http://localhost:3714/mcp \
   --header "Authorization: Bearer $MCP_UNIFI_TOKEN"
 ```
 
-Verify:
+## Check it
 
 ```bash
 claude mcp list
 ```
 
-Expected output:
-
 ```text
-unifi: http://localhost:3714/mcp (http) - Connected
+unifi: http://localhost:3714/mcp (HTTP) - ✔ Connected
 ```
 
-## Stdio (uvx)
-
-For when you'd rather not run a container. Claude Code spawns the server as a subprocess for each session. `MCP_TRANSPORT=stdio` is required: the server's default transport is Streamable HTTP, which refuses to start without a bearer token.
-
-```bash
-claude mcp add --transport stdio --scope user unifi \
-  --env MCP_TRANSPORT=stdio \
-  --env STUB_MODE=true \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi mcp-unifi
-```
-
-For your own network, pass the gateway env vars instead. This form is read-only and pinned to a release, the same as the README's "Install in Claude" config; drop `MCP_UNIFI_READONLY=true` when you want Claude to make changes:
-
-```bash
-claude mcp add --transport stdio --scope user unifi \
-  --env MCP_TRANSPORT=stdio \
-  --env STUB_MODE=false \
-  --env MCP_UNIFI_READONLY=true \
-  --env UNIFI_HOST=192.168.1.1 \
-  --env UNIFI_API_KEY=<your-local-api-key> \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.36.1 mcp-unifi
-```
-
-`STUB_MODE=false` is required to see your network: its default is `true`, which answers from a simulator with made-up devices even when a host and key are set. From 0.29.0, when that happens the server logs a warning and every answer says the data is simulated; v0.28.0 says nothing.
+**Tested where:** the HTTP form was run with Claude Code 2.1.358 on Linux against a local stub server. The stdio command follows the Claude Code docs; its connection was not checked in that run.
 
 ## Sample prompts
 
 Once registered, these prompts hit the right tools:
 
 - **"list my UniFi devices"** → `list_devices`
-- **"create a guest VLAN on 10.50.0.0/24 with SSID 'guests' and passphrase 'hunter2hunter2'"** → `create_guest_network` (often with `dry_run=True` first if Claude has been told to be cautious)
+- **"create a guest VLAN on 10.50.0.0/24 with SSID 'guests' and passphrase 'hunter2hunter2'"** → `create_guest_network` (ask for a dry run first)
 - **"show me motion events from the front camera in the last hour"** → `list_motion_events` (requires Protect enabled)
 - **"what ports do I have forwarded to the outside?"** → `list_port_forwards` or `audit_open_ports`
 - **"is my controller's config drifted from the YAML spec at infra/unifi.yaml?"** → `audit_network_drift`
-- **"snapshot my UniFi config to backup.json"** → `backup_config` (and pipe the response to a file from your shell)
+- **"snapshot my UniFi config to backup.json"** → `backup_config`
 
 ## Multi-site
 
@@ -79,7 +74,3 @@ If you have more than one controller, register the server with `MCP_UNIFI_CONTRO
 
 - **"list devices on the office controller"** → `list_devices(controller="office")`
 - **"create a guest VLAN on the home controller, dry-run first"** → `create_guest_network(..., controller="home", dry_run=True)`
-
-## Tool descriptions for LLM clarity
-
-Every tool's MCP description follows a consistent pattern: a verb-first one-line purpose, a `Side effects:` block, a `dry_run` hint on destructive tools, and an `Example:` line with realistic args. This is what drives reliable tool selection — Claude Code rarely needs to ask which tool to use, even on first-touch setups.

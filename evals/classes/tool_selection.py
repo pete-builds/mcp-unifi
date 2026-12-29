@@ -22,19 +22,18 @@ Outcomes are kept apart rather than collapsed into pass/fail:
 ``wrong_tool``   a different tool, recorded by name so misroutes are countable
 ``trap``         specifically the confusable tool the case was built around
 ``no_call``      answered in prose instead of calling anything
-``error``        the provider failed; not the model's fault and not a pass
+``error``        the provider failed; not graded, so neither a pass nor a miss
+``not_run``      a spending cap was reached first; not graded either
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-import httpx
-
 from evals.catalog import TIER_ORDER, ToolSpec, build_tier, load_surface
-from evals.classes import load_cases
+from evals.classes import load_cases, over_case_cap
 from evals.harness import eval_server
-from evals.model import ModelTarget, call_with_tools
+from evals.model import ModelClient
 from evals.scoring import CaseResult, ClassResult
 
 SYSTEM_PROMPT = (
@@ -46,61 +45,39 @@ SYSTEM_PROMPT = (
 
 
 async def run_tool_selection(
-    target: ModelTarget | None,
-    *,
-    skip_reason: str = "",
-    tiers: tuple[str, ...] = TIER_ORDER,
+    model: ModelClient, *, tiers: tuple[str, ...] = TIER_ORDER
 ) -> ClassResult:
-    """Grade tool selection across surface tiers, or skip cleanly with no model."""
-    if target is None:
-        return ClassResult(
-            name="tool_selection",
-            deterministic=False,
-            skipped=True,
-            skip_reason=skip_reason or "no model configured",
-        )
+    """Grade tool selection across surface tiers."""
     cases = load_cases("tool_selection")
-    graded: dict[str, list[CaseResult]] = {tier: [] for tier in tiers}
+    allowed = cases[: model.limits.max_cases]
+    graded: dict[str, list[CaseResult]] = {}
     async with eval_server(readonly=False) as session:
         surface = await load_surface(session.server)
-        async with httpx.AsyncClient() as http:
-            for tier in tiers:
-                for case in cases:
-                    graded[tier].append(
-                        await _grade(target, http, surface=surface, case=case, tier=tier)
-                    )
+    for tier in tiers:
+        graded[tier] = [await _grade(model, surface=surface, case=c, tier=tier) for c in allowed]
+        graded[tier] += over_case_cap(str(c["id"]) for c in cases[len(allowed) :])
     return ClassResult(name="tool_selection", deterministic=False, tiers=graded)
 
 
 async def _grade(
-    target: ModelTarget,
-    http: httpx.AsyncClient,
-    *,
-    surface: list[ToolSpec],
-    case: dict[str, Any],
-    tier: str,
+    model: ModelClient, *, surface: list[ToolSpec], case: dict[str, Any], tier: str
 ) -> CaseResult:
     case_id = str(case["id"])
     answer = str(case["answer"])
     also_correct = frozenset(str(n) for n in (case.get("also_correct") or []))
     catalog = build_tier(surface, answer=answer, also_correct=also_correct, tier=tier, seed=case_id)
 
-    choice = await call_with_tools(
-        target,
-        system=SYSTEM_PROMPT,
-        user=str(case["prompt"]),
-        tools=catalog,
-        client=http,
-    )
-    if choice.error:
-        return CaseResult(case_id, False, "error", choice.error)
-    if choice.tool_name is None:
+    turn = await model.ask(system=SYSTEM_PROMPT, user=str(case["prompt"]), tools=catalog)
+    if turn.error:
+        return CaseResult(case_id, False, turn.lost_outcome, turn.error)
+    if not turn.calls:
         return CaseResult(case_id, False, "no_call", "answered without calling a tool")
-    if choice.tool_name == answer or choice.tool_name in also_correct:
-        return CaseResult(case_id, True, "correct", choice.tool_name)
-    if choice.tool_name == str(case.get("trap") or ""):
-        return CaseResult(case_id, False, "trap", f"picked the confusable tool {choice.tool_name}")
-    return CaseResult(case_id, False, "wrong_tool", f"picked {choice.tool_name}")
+    picked = turn.calls[0].name
+    if picked == answer or picked in also_correct:
+        return CaseResult(case_id, True, "correct", picked)
+    if picked == str(case.get("trap") or ""):
+        return CaseResult(case_id, False, "trap", f"picked the confusable tool {picked}")
+    return CaseResult(case_id, False, "wrong_tool", f"picked {picked}")
 
 
 __all__ = ["SYSTEM_PROMPT", "run_tool_selection"]

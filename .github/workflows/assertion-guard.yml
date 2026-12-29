@@ -17,11 +17,11 @@ jobs:
     steps:
       # The PR head, not GitHub's synthetic merge: collect-setup then installs the
       # dependencies of a revision the guard actually compares.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - uses: pete-builds/fleet-workflows/assertion-guard@6ca676b50b13765d3cbb89adb456894b0bea8821 # v1.3.0

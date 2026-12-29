@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_unifi.redaction import REDACTED_OUTPUT, is_sensitive, redact
+from mcp_unifi.redaction import REDACTED_OUTPUT, URL_KEYS, is_sensitive, redact, url_secrets
 
 if TYPE_CHECKING:
     import httpx
@@ -59,6 +59,18 @@ def mark_gateway_ambiguous(error: UniFiError, method: str, status: int, *, read:
     if not read and method.upper() != "GET" and status in GATEWAY_AMBIGUOUS_STATUSES:
         error.outcome_unknown = True
         error.args = (str(error) + OUTCOME_UNKNOWN_ADVICE,)
+
+
+def mark_accepted_but_unread(error: UniFiError) -> None:
+    """Turn a failed read after an accepted write into an error about the write.
+
+    On its own, "GET returned 403" tells the caller that nothing changed.
+    """
+    error.outcome_unknown = True
+    error.args = (
+        f"The write was accepted with no record in the reply, and reading the result back "
+        f"failed: {error}.{OUTCOME_UNKNOWN_ADVICE}",
+    )
 
 
 def outcome_unknown(exc: BaseException) -> bool:
@@ -120,6 +132,8 @@ def sent_secrets(sent: object) -> list[str]:
             for key, item in value.items():
                 if is_sensitive(str(key)):
                     _strings_under(item, found)
+                elif isinstance(item, str) and str(key).lower() in URL_KEYS:
+                    found.extend(url_secrets(item))
                 else:
                     walk(item)
         elif isinstance(value, list | tuple):
@@ -206,7 +220,7 @@ def describe_error_body(resp: httpx.Response, sent: object = None) -> str:
     return f" (unrecognised body: {content_type}, {len(resp.content)} bytes)"
 
 
-def parse_json_body(resp: httpx.Response, label: str) -> Any:
+def parse_json_body(resp: httpx.Response, label: str, *, writes: bool = False) -> Any:
     """Parse a successful response body as JSON, or raise :class:`UniFiError`.
 
     A 2xx whose body is not JSON (a login page served with a 200, a reverse
@@ -217,15 +231,21 @@ def parse_json_body(resp: httpx.Response, label: str) -> Any:
     Like :func:`describe_error_body`, this reports the content type and size
     and never copies any of the body: an HTML page cannot be key-redacted, and
     a login page or proxy error can echo request headers.
+
+    ``writes`` says the request could change something. Its 2xx means the
+    change may have landed, so the error is marked ``outcome_unknown``.
     """
     try:
         return resp.json()
     except ValueError as exc:
         content_type = resp.headers.get("content-type", "unknown")
-        raise UniFiError(
+        error = UniFiError(
             f"{label} returned {resp.status_code} with a body that is not JSON "
             f"({content_type}, {len(resp.content)} bytes)"
-        ) from exc
+            + (f".{OUTCOME_UNKNOWN_ADVICE}" if writes else "")
+        )
+        error.outcome_unknown = writes
+        raise error from exc
 
 
 __all__ = [

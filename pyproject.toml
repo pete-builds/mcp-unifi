@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-unifi"
-version = "0.36.1"
+version = "0.36.2"
 description = "MCP server for self-hosted UniFi gateway management."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -61,6 +61,7 @@ mcp-unifi-healthcheck = "mcp_unifi.healthcheck:main"
 mcp-unifi-replay = "mcp_unifi.cli.replay:main"
 mcp-unifi-audit-verify = "mcp_unifi.cli.audit_verify:main"
 mcp-unifi-pin-cert = "mcp_unifi.cli.pin_cert:main"
+mcp-unifi-check = "mcp_unifi.cli.check:main"
 
 [project.urls]
 Homepage = "https://github.com/pete-builds/mcp-unifi"
