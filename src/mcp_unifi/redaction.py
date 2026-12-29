@@ -242,6 +242,7 @@ REDACTED_ON_BACKUP = "<redacted-on-backup>"
 #: Every marker this server writes where a secret was. Compared whole, never
 #: searched for inside a value: a real secret may contain one.
 REDACTION_MARKERS: frozenset[str] = frozenset({REDACTED_OUTPUT, REDACTED, REDACTED_ON_BACKUP})
+_FOLDED_MARKERS = frozenset(marker.casefold() for marker in REDACTION_MARKERS)
 
 #: Keys whose value names a host but can be a whole URL with a secret in it:
 #: ``server`` on a Dynamic DNS record is the custom update URL.
@@ -287,10 +288,15 @@ def url_secrets(url: str) -> list[str]:
     return [url, *pieces, *(unquote(piece) for piece in pieces)]
 
 
+def _is_marker(value: str) -> bool:
+    """True for a marker, also with other letter case, outer spaces or percent-encoding."""
+    return unquote(value).strip().casefold() in _FOLDED_MARKERS
+
+
 def _is_masked_url(value: str) -> bool:
-    """True when ``value`` is exactly what :func:`mask_url` writes for some URL."""
-    host, slash, marker = value.rpartition("/")
-    if marker not in REDACTION_MARKERS:
+    """True when ``value`` is what :func:`mask_url` writes for some URL."""
+    host, slash, marker = value.strip().rpartition("/")
+    if not _is_marker(marker):
         return False
     return not slash or mask_url(host, REDACTED) == host
 
@@ -300,7 +306,7 @@ def _holds_marker(value: Any) -> bool:
         return any(_holds_marker(item) for item in value.values())
     if isinstance(value, list | tuple):
         return any(_holds_marker(item) for item in value)
-    return isinstance(value, str) and value in REDACTION_MARKERS
+    return isinstance(value, str) and _is_marker(value)
 
 
 def masked_fields(values: Any) -> list[str]:

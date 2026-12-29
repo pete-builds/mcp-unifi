@@ -17,6 +17,7 @@ hardening regresses:
 from __future__ import annotations
 
 import string
+from urllib.parse import quote
 
 import pytest
 from hypothesis import given, settings
@@ -482,3 +483,17 @@ def test_only_a_whole_marker_counts() -> None:
         )
         == []
     )
+
+
+@pytest.mark.parametrize("marker", sorted(REDACTION_MARKERS))
+@pytest.mark.parametrize("spell", [" {} ", "{}\n", "lower", "upper", "quote"])
+def test_a_near_copy_of_a_marker_is_refused_too(marker: str, spell: str) -> None:
+    """An agent may copy a marker with a space, in other letters, or percent-encoded."""
+    changed = {
+        "lower": marker.lower(),
+        "upper": marker.upper(),
+        "quote": quote(marker, safe=""),
+    }.get(spell, spell.format(marker))
+    assert masked_fields({"x_passphrase": changed}) == ["x_passphrase"]
+    assert masked_fields({"server": changed}) == ["server"]
+    assert masked_fields({"server": f"ddns.example.net/{changed}"}) == ["server"]
