@@ -703,6 +703,14 @@ def main(argv: list[str] | None = None) -> int:
             message = message.replace(repr(site), "the UNIFI_SITE value")
         print(f"probe could not run: {message}", file=sys.stderr)
         return EXIT_CONFIG
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
+        # The text of these errors can hold the API key, the host or a file path.
+        print(
+            f"probe could not run: {type(exc).__name__}. Check UNIFI_HOST, UNIFI_PORT, the "
+            "certificate settings, and that the API key is one line and its file is readable.",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
     except NotCleanError as exc:
         print(f"capture refused, nothing was written: {exc}", file=sys.stderr)
         return EXIT_NOT_CLEAN

@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -356,6 +356,59 @@ def test_a_site_that_is_not_found_is_not_named(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "UNIFI_SITE" in captured.err and "petes" not in captured.err
+
+
+def _key_with_a_line_break(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIFI_API_KEY", "real-key-0123\n456789abcdef")
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        # What the real transport says about such a header.
+        value = request.headers["X-API-Key"].encode()
+        raise httpx.LocalProtocolError(f"Illegal header value {value!r}")
+
+    _use(monkeypatch, httpx.MockTransport(refuse))
+
+
+def _certificate_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("certificate is not valid for 'petes-gateway.lan'")
+
+    _use(monkeypatch, httpx.MockTransport(refuse))
+
+
+def _bad_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIFI_PORT", "petes-port")
+
+
+def _missing_key_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIFI_API_KEY_FILE", "/nowhere/petes-key")
+
+
+@pytest.mark.parametrize("args", [CAPTURE, []], ids=["capture", "probe"])
+@pytest.mark.parametrize(
+    ("setup", "error"),
+    [
+        (_key_with_a_line_break, "LocalProtocolError"),
+        (_certificate_mismatch, "ConnectError"),
+        (_bad_port, "InvalidURL"),
+        (_missing_key_file, "FileNotFoundError"),
+    ],
+)
+def test_an_error_is_named_without_its_text(
+    seen: list[httpx.Request],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    setup: Callable[[pytest.MonkeyPatch], None],
+    error: str,
+    args: list[str],
+) -> None:
+    """The text of these errors can hold the API key, the host or a path."""
+    setup(monkeypatch)
+    assert probe_mod.main(args) == probe_mod.EXIT_CONFIG
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert error in captured.err
+    assert "petes" not in captured.err and "456789" not in captured.err
 
 
 @pytest.mark.parametrize("console", [None, "", "pete@example.org"])
