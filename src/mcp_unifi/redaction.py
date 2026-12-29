@@ -73,7 +73,10 @@ including the ``partial`` record surfaced when a composite rolls back.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from typing import Any
+from urllib.parse import unquote
 
 #: Substrings (case-insensitive) that mark a dict key as sensitive. A key
 #: matches if any pattern is a substring of the lowercased key. This catches
@@ -152,6 +155,18 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
         "x_shared_client_key",
         "x_auth_key",
         "x_iapp_key",
+        # VPN client networks keep the provider's whole config file as one
+        # string, and that file holds the private key.
+        "openvpn_configuration",
+        "wireguard_client_configuration_file",
+        "x_wep",
+        # The key a device encrypts its remote syslog with.
+        "syslog_key",
+        # Guest-portal payment gateways whose credential matches nothing above.
+        "x_quickpay_apikey",
+        "x_merchantwarrior_apikey",
+        "x_authorize_transactionkey",
+        "x_paypal_signature",
         # The whole-backup argument restore_config takes. backup_config strips
         # secrets before it emits an envelope, but the argument is whatever
         # the caller pasted, and the audit log would otherwise keep it whole.
@@ -169,6 +184,8 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
         # ``isRtspEnabled`` is a flag and matches neither spelling.
         "rtspalias",
         "rtspurl",
+        # The public link to a shared camera stream: the link is the secret.
+        "sharelink",
     }
 )
 
@@ -193,6 +210,9 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
 #:   per-client PSKs are on. ``preshared_key`` matched it, so the flag came
 #:   out as ``[REDACTED]``. The key list itself (``private_preshared_keys``)
 #:   still matches and stays hidden.
+#: * ``openvpn_configuration_filename``,
+#:   ``wireguard_client_configuration_filename`` → the name of the uploaded
+#:   VPN client file. The file's contents match and stay hidden.
 NON_SECRET_KEYS: frozenset[str] = frozenset(
     {
         "secrets_stripped",
@@ -201,6 +221,8 @@ NON_SECRET_KEYS: frozenset[str] = frozenset(
         "os_password_file",
         "auth_token_file",
         "private_preshared_keys_enabled",
+        "openvpn_configuration_filename",
+        "wireguard_client_configuration_filename",
     }
 )
 
@@ -214,6 +236,116 @@ REDACTED_OUTPUT = "[REDACTED]"
 REDACTED = "***"
 
 
+#: What ``backup_config`` writes in place of a secret.
+REDACTED_ON_BACKUP = "<redacted-on-backup>"
+
+#: Every marker this server writes where a secret was. Compared whole, never
+#: searched for inside a value: a real secret may contain one.
+REDACTION_MARKERS: frozenset[str] = frozenset({REDACTED_OUTPUT, REDACTED, REDACTED_ON_BACKUP})
+_FOLDED_MARKERS = frozenset(marker.casefold() for marker in REDACTION_MARKERS)
+
+#: Keys whose value names a host but can be a whole URL with a secret in it:
+#: ``server`` on a Dynamic DNS record is the custom update URL.
+URL_KEYS: frozenset[str] = frozenset({"server"})
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+#: An optional scheme, a dotted host name or IPv4 address, an optional port,
+#: then nothing or a path, query or fragment. Anything else is not shown.
+_HOST_THEN_REST = re.compile(
+    rf"((?:https?://)?(?:{_OCTET}(?:\.{_OCTET}){{3}}|(?:{_LABEL}\.)+[A-Za-z]{{2,63}})(?::[0-9]{{1,5}})?)"
+    r"([/?#].*)?",
+    re.DOTALL,
+)
+
+
+def mask_url(url: str, sentinel: str) -> str:
+    """Show only the host of ``url``, and ``sentinel`` for whatever follows it.
+
+    Fails closed. A secret can sit in the login, the path, the query or the
+    fragment, in more spellings than a rule per place can name, so nothing but
+    the host (with its scheme and port) is ever shown. A value holding an
+    ``@``, or one that does not start with a well-formed host, is hidden whole.
+    """
+    match = _HOST_THEN_REST.fullmatch(url)
+    if not url or (match and "@" not in url and match[2] is None):
+        return url
+    if match is None or "@" in url:
+        return sentinel
+    return f"{match[1]}/{sentinel}"
+
+
+def url_secrets(url: str) -> list[str]:
+    """What :func:`mask_url` hides in ``url``, whole and in pieces.
+
+    For masking an error message in which the controller echoes one of them.
+    """
+    if mask_url(url, REDACTED) == url:
+        return []
+    match = _HOST_THEN_REST.fullmatch(url)
+    hidden = match[2] if match and "@" not in url else url
+    pieces = [hidden, hidden[1:], *re.split(r"[/?#&;=@:]+", hidden)]
+    return [url, *pieces, *(unquote(piece) for piece in pieces)]
+
+
+def is_marker(value: str) -> bool:
+    """True for a marker, also with other letter case, outer spaces or percent-encoding."""
+    return unquote(value).strip().casefold() in _FOLDED_MARKERS
+
+
+def _is_masked_url(value: str) -> bool:
+    """True when ``value`` is what :func:`mask_url` writes for some URL."""
+    host, slash, marker = value.strip().rpartition("/")
+    if not is_marker(marker):
+        return False
+    return not slash or mask_url(host, REDACTED) == host
+
+
+def _holds_marker(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return any(_holds_marker(item) for item in value.values())
+    if isinstance(value, list | tuple):
+        return any(_holds_marker(item) for item in value)
+    return isinstance(value, str) and is_marker(value)
+
+
+def masked_fields(values: Any) -> list[str]:
+    """The secret-bearing fields in ``values``, at any depth, that hold a marker.
+
+    A caller reads a record with its secrets masked. Sent back in a write, the
+    marker would replace the real secret on the controller. Field names are
+    compared without case.
+    """
+    if isinstance(values, list | tuple):
+        return [name for item in values for name in masked_fields(item)]
+    if not isinstance(values, Mapping):
+        return []
+    found: list[str] = []
+    for key, value in values.items():
+        name = str(key)
+        if is_sensitive(name):
+            if _holds_marker(value):
+                found.append(name)
+        elif name.lower() in URL_KEYS and isinstance(value, str):
+            if _is_masked_url(value):
+                found.append(name)
+        else:
+            found.extend(masked_fields(value))
+    return found
+
+
+def marker_refusal(values: Any) -> str | None:
+    """Why a write of ``values`` must be refused, or ``None`` when it holds no marker."""
+    fields = masked_fields(values)
+    if not fields:
+        return None
+    return (
+        f"{', '.join(fields)} holds a redaction marker, not the real value, so nothing was "
+        "written. Send the real value, or leave the field out of an update to keep what "
+        "the controller has."
+    )
+
+
 def is_sensitive(key: str) -> bool:
     """True when ``key`` names a field whose value must never be emitted."""
     lowered = key.lower()
@@ -222,11 +354,20 @@ def is_sensitive(key: str) -> bool:
     return any(pattern in lowered for pattern in SENSITIVE_KEY_PATTERNS)
 
 
+def _walk_item(key: str, value: Any, sentinel: str) -> Any:
+    if is_sensitive(key):
+        return sentinel
+    if key.lower() in URL_KEYS:
+        if isinstance(value, str):
+            return mask_url(value, sentinel)
+        if isinstance(value, list | tuple):
+            return [_walk_item(key, item, sentinel) for item in value]
+    return _walk(value, sentinel)
+
+
 def _walk(value: Any, sentinel: str) -> Any:
     if isinstance(value, dict):
-        return {
-            k: (sentinel if is_sensitive(str(k)) else _walk(v, sentinel)) for k, v in value.items()
-        }
+        return {k: _walk_item(str(k), v, sentinel) for k, v in value.items()}
     if isinstance(value, list):
         return [_walk(item, sentinel) for item in value]
     if isinstance(value, tuple):
@@ -261,9 +402,17 @@ def scrub(value: Any) -> Any:
 __all__ = [
     "NON_SECRET_KEYS",
     "REDACTED",
+    "REDACTED_ON_BACKUP",
     "REDACTED_OUTPUT",
+    "REDACTION_MARKERS",
     "SENSITIVE_KEY_PATTERNS",
+    "URL_KEYS",
+    "is_marker",
     "is_sensitive",
+    "marker_refusal",
+    "mask_url",
+    "masked_fields",
     "redact",
     "scrub",
+    "url_secrets",
 ]
