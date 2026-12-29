@@ -20,6 +20,13 @@ Only the most recent minor release receives security fixes. The current
 supported version is whatever is tagged latest on the
 [Releases page](https://github.com/pete-builds/mcp-unifi/releases).
 
+## What to redact in a report
+
+Even in a private advisory, replace API keys, bearer tokens, passphrases, public
+IP addresses, serial numbers, email addresses, people's names and badge numbers
+with placeholders. If a real key
+was exposed, revoke it on the console first.
+
 ## Threat model
 
 mcp-unifi is designed to run on a trusted LAN and talk to a self-hosted UniFi
@@ -57,11 +64,12 @@ Behavior depends on transport:
   `passphrase`/`x_passphrase`,
   `password`/`passwd`/`x_password`, `secret`, `token`, `psk`,
   `pre_shared_key`/`preshared_key`, `private_key`/`privkey`, the device
-  management and mesh keys `authkey`/`vwirekey`, the config files of VPN
-  client networks, WEP and remote syslog keys, Protect camera share links,
-  and the Access visitor `pass_code`/`passcode`. The `server` of a Dynamic
-  DNS entry shows only its host, because a custom update URL can hold a
-  secret.
+  management and mesh keys `authkey`/`vwirekey`, the OpenVPN key fields, the
+  config files of VPN client networks, WEP and remote syslog keys, the Access
+  visitor `pass_code`/`passcode`, the Access PIN and card number (`pin_code`,
+  `card_id`, `nfc_id`), the Protect RTSP alias and stream URL, and Protect
+  camera share links. The `server` of a Dynamic DNS entry shows only its
+  host, because a custom update URL can hold a secret.
 - The structured logger scrubs those keys from any log record, and the audit
   log applies the same scrub to tool kwargs and results before writing.
 - Every tool response is redacted to `[REDACTED]` by the serialiser it
@@ -169,9 +177,9 @@ If you deploy with a bare `docker run`, replicate these flags yourself.
 
 ## Network posture
 
-- The server does not call out to any cloud service. The only outbound HTTPS
-  connections are to the configured `UNIFI_HOST` (and `UNIFI_ACCESS_HOST`
-  when the Access module is enabled).
+- The server does not call out to any cloud service. Its outbound connections
+  are to the controllers you configure (and `UNIFI_ACCESS_HOST` when the Access
+  module is enabled), plus a trace collector if you turn tracing on.
 - The Helm chart ships an optional `NetworkPolicy` template
   (`networkPolicy.enabled: true`) so cluster operators can pin ingress and
   egress explicitly.

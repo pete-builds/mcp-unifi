@@ -32,11 +32,9 @@ async def list_networks(...) -> str: ...
 
 `mutates` is a required argument, and registration fails if a tool has not declared it — the server refuses to start rather than let an unclassified tool default into being callable. A test enumerates every registered tool and fails CI on the same condition, so a tool added later cannot silently slip through.
 
-Classification is deliberately **not** derived from tool names. Twelve mutating tools carry none of the write-shaped prefixes a name-based gate would match:
+Classification is deliberately **not** derived from tool names. Several mutating tools carry none of the write-shaped prefixes a name-based gate would match, for example `restore_config`, `block_client`, `start_firmware_update` and `confirm_destructive_action`.
 
-`confirm_destructive_action`, `restore_config`, `block_client`, `unblock_client`, `quarantine_client`, `reconnect_client`, `restart_device`, `rename_device`, `locate_device`, `toggle_traffic_rule`, `toggle_traffic_route`, `trigger_speedtest`
-
-The first is the reason the shortcut is unusable: `confirm_destructive_action` is the tool that *executes* a queued delete. A prefix-matching gate would ship a "read-only" server that still commits deletions.
+The last is the reason the shortcut is unusable: `confirm_destructive_action` is the tool that *executes* a queued delete. A prefix-matching gate would ship a "read-only" server that still commits deletions.
 
 Judgment calls, recorded so they are not re-litigated:
 
@@ -83,12 +81,12 @@ The declaration is a required argument next to `mutates`:
 
 Leave it out, or misspell it, and the server refuses to start. CI checks every registered tool against its other classifications: a read is `low` or `medium`, a write is at least `medium`, a tool annotated destructive is at least `high`, and `confirm_destructive_action` is never below any action it can execute. Every tool's page in the [tool reference](/mcp-unifi/tools/) shows its tier, and the reference index lists them all.
 
-A `high` or `critical` tier means the person is asked first ([Approval by the person](#approval-by-the-person)). Nothing else is refused because of the tier unless you opt in: a [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) can cap each client at a maximum tier (`MCP_UNIFI_POLICY_FILE`, ADR 0015). The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
+By default a tier does not stop a call. With `MCP_UNIFI_APPROVAL=elicit`, a `high` or `critical` change asks the person first ([Approval by the person](#approval-by-the-person)). Separately, a [per-client policy file](/mcp-unifi/guides/auth/#per-client-policy-file) can cap each client at a maximum tier (`MCP_UNIFI_POLICY_FILE`, ADR 0015). The full rubric and every judgment call behind it is [ADR 0012](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0012-every-tool-declares-a-risk-tier.md).
 
 ## Secret handling
 
-- `UNIFI_API_KEY` and all per-controller `api_key` values are wrapped in Pydantic's `SecretStr`. Reading the cleartext requires `.get_secret_value()`; `repr()` and structured logging never echo the raw key.
-- The startup `safe_repr()` log line includes only an `api_key_set: true/false` boolean per controller, never the key itself.
+- Each controller's `api_key` is wrapped in Pydantic's `SecretStr`: code must call `.get_secret_value()` to read it. The structured logger removes keys from every log line.
+- The startup log line `MCP UniFi starting` shows the resolved config and never a key.
 - One canonical pattern list (`mcp_unifi.redaction.SENSITIVE_KEY_PATTERNS`) covers three emitters: the structured logger, the audit log, and tool responses. It matches `api_key`, `passphrase`/`x_passphrase`, `password`/`x_password`, `secret`, `token`, `psk`, `pre_shared_key`/`preshared_key`, `private_key`/`privkey`, the device keys (`x_authkey`, `x_vwirekey`), the OpenVPN key fields, the Access PIN and card number (`pin_code`, `card_id`, `nfc_id`) and the Protect RTSP alias and stream URL (`rtspAlias`, `rtspUrl`). The full list is `SENSITIVE_KEY_PATTERNS` in `src/mcp_unifi/redaction.py`.
 - Read paths that return controller records replace those values with `[REDACTED]` before the response leaves the server, in stub mode and real mode alike: WLANs (`x_passphrase`), networks (WireGuard `x_private_key`/`x_preshared_key`, site-to-site `x_ipsec_pre_shared_key`, RADIUS `x_secret`), dynamic DNS (`x_password`), the guest portal, Teleport, and Access credentials. `backup_config` substitutes its own `<redacted-on-backup>` sentinel so `restore_config` can recognise it and force the restored resource to `enabled=false`.
 - References are deliberately **not** redacted. `radiusprofile_id` names a profile; it is not the shared secret, and redacting it would break the tools that resolve it.
@@ -127,7 +125,7 @@ The following protections come from the runtime configuration, not the image its
 
 ### cosign keyless signature
 
-Every published image is signed via [cosign](https://docs.sigstore.dev/cosign/overview/) keyless OIDC. The signing identity is the GitHub Actions workflow that built the image; verification confirms the image came from that workflow on this repo, not from someone with a stolen GHCR token.
+Every published image is signed via [cosign](https://github.com/sigstore/cosign) keyless OIDC. The signing identity is the GitHub Actions workflow that built the image; verification confirms the image came from that workflow on this repo, not from someone with a stolen GHCR token.
 
 ```bash
 cosign verify ghcr.io/pete-builds/mcp-unifi:latest \
