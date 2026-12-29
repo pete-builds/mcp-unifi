@@ -49,6 +49,7 @@ from mcp_unifi.modules._params import (
 from mcp_unifi.modules.network._common import (
     NetworkRefError,
     check_composite_subnet,
+    finish_once_started,
     format_json,
     make_err,
     normalize_ip_subnet,
@@ -111,9 +112,19 @@ async def _delete_resource(backend: Backend, kind: str, resource_id: str) -> boo
         return False
 
 
-async def _undo_create(
-    backend: Backend, kind: str, record: dict[str, Any]
-) -> dict[str, Any] | None:
+async def _undo(backend: Backend, kind: str, resource_id: Any) -> dict[str, Any]:
+    """Delete one created record and say what happened to it.
+
+    A create the controller accepted without returning an id cannot be deleted,
+    so it is listed as left behind. Skipping it made ``rollback_complete`` true
+    with the record still on the controller.
+    """
+    if not resource_id:
+        return {kind: None, "deleted": False, "reason": "the controller returned no id"}
+    return {kind: resource_id, "deleted": await _delete_resource(backend, kind, str(resource_id))}
+
+
+async def _undo_create(backend: Backend, kind: str, record: dict[str, Any]) -> dict[str, Any]:
     """Delete a network or WLAN this call created, by ``_id`` or by v1 id.
 
     A create that landed through the Integration API but could not be read
@@ -121,15 +132,12 @@ async def _undo_create(
     :class:`CreatedButUnreadError`). By rollback time the private API usually
     shows it, so it is looked up by ``external_id`` and deleted like any
     other. If it still cannot be found the action says so, and the record is
-    left on the console for the caller to remove. ``None`` when the record
-    carries neither id, so there is nothing to act on.
+    left on the console for the caller to remove.
     """
     resource_id = record.get("_id")
     external_id = record.get("external_id")
     if not resource_id and not isinstance(external_id, str):
-        if record.get("unaddressable"):
-            return {kind: None, "deleted": False, "reason": "the controller returned no id"}
-        return None
+        return await _undo(backend, kind, None)
     if not resource_id:
         lister = backend.list_networks if kind == "network" else backend.list_wlans
         try:
@@ -144,8 +152,7 @@ async def _undo_create(
             )
         if not isinstance(resource_id, str) or not resource_id:
             return {kind: None, "external_id": external_id, "deleted": False}
-    ok = await _delete_resource(backend, kind, str(resource_id))
-    return {kind: resource_id, "deleted": ok}
+    return await _undo(backend, kind, resource_id)
 
 
 def _rollback_complete(actions: list[dict[str, Any]]) -> bool:
@@ -525,18 +532,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         async def _rollback(failed_step: str) -> list[dict[str, Any]]:
             actions: list[dict[str, Any]] = []
-            if created.get("firewall_policy") and (fp_id := created["firewall_policy"].get("id")):
-                ok = await _delete_resource(backend, "firewall_policy", fp_id)
-                actions.append({"firewall_policy": fp_id, "deleted": ok})
-            if created["firewall_rule"] and (fw_id := created["firewall_rule"].get("_id")):
-                ok = await _delete_resource(backend, "firewall_rule", fw_id)
-                actions.append({"firewall_rule": fw_id, "deleted": ok})
-            if created["wlan"] and (undone := await _undo_create(backend, "wlan", created["wlan"])):
-                actions.append(undone)
-            if created["network"] and (
-                undone := await _undo_create(backend, "network", created["network"])
-            ):
-                actions.append(undone)
+            if created.get("firewall_policy") is not None:
+                policy_id = created["firewall_policy"].get("id")
+                actions.append(await _undo(backend, "firewall_policy", policy_id))
+            if created["firewall_rule"] is not None:
+                rule_id = created["firewall_rule"].get("_id")
+                actions.append(await _undo(backend, "firewall_rule", rule_id))
+            for kind in ("wlan", "network"):
+                if created[kind] is not None:
+                    actions.append(await _undo_create(backend, kind, created[kind]))
             logger.warning(
                 "create_iot_network rolled back",
                 extra={"failed_step": failed_step, "rolled_back": actions},
@@ -555,77 +559,80 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 stub_mode=settings.stub_mode,
             )
 
-        # Step 1: VLAN
-        try:
-            created["network"] = await backend.create_network(net_payload)
-        except UniFiError as exc:
-            logger.exception("create_iot_network: VLAN step failed")
-            if isinstance(exc, CreatedButUnreadError):
-                # It exists; rollback finds it by v1 id.
-                created["network"] = {"external_id": exc.v1_id}
-            return await _fail("vlan", exc)
-
-        net_id = (created["network"] or {}).get("_id")
-        if not net_id:
-            # It landed but cannot be addressed: rollback must say it is left.
-            created["network"] = {**(created["network"] or {}), "unaddressable": True}
-            return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
-
-        # Step 2: SSID
-        wlan_payload_real = dict(wlan_payload)
-        wlan_payload_real["networkconf_id"] = net_id
-        try:
-            wlan_payload_real["ap_group_ids"] = await resolve_default_ap_group(backend)
-        except UniFiError as exc:
-            logger.exception("create_iot_network: AP-group resolve failed")
-            return await _fail("wlan", exc)
-        if not wlan_payload_real["ap_group_ids"]:
-            return await _fail(
-                "wlan",
-                UniFiError("no AP groups found on controller; cannot create WLAN"),
-            )
-        try:
-            created["wlan"] = await backend.create_wlan(wlan_payload_real)
-        except UniFiError as exc:
-            logger.exception("create_iot_network: WLAN step failed")
-            if isinstance(exc, CreatedButUnreadError):
-                created["wlan"] = {"external_id": exc.v1_id}
-            return await _fail("wlan", exc)
-
-        # Step 3: isolation rule (optional); a zone policy on a zone-based site
-        if fw_payload is not None and zone_based:
+        async def _apply() -> str:
+            # Step 1: VLAN
             try:
-                body = await isolation_policy(
-                    backend,
-                    name=name,
-                    network_id=net_id,
-                    subnet=iot_subnet,
-                    main_lan_subnet=main_lan_subnet,
-                )
-                created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
-            except (UniFiError, PolicyBodyError) as exc:
-                # PolicyBodyError is a ValueError: without it here a bad body
-                # skipped rollback and left the SSID broadcasting.
-                logger.exception("create_iot_network: firewall policy step failed")
-                return await _fail("firewall_policy", exc)
-        elif fw_payload is not None:
-            try:
-                created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                created["network"] = await backend.create_network(net_payload)
             except UniFiError as exc:
-                logger.exception("create_iot_network: firewall step failed")
-                return await _fail("firewall_rule", exc)
+                logger.exception("create_iot_network: VLAN step failed")
+                if isinstance(exc, CreatedButUnreadError):
+                    # It exists; rollback finds it by v1 id.
+                    created["network"] = {"external_id": exc.v1_id}
+                return await _fail("vlan", exc)
 
-        return format_json(
-            {
-                "summary": (
-                    f"IoT network '{name}' (VLAN {vlan_id}) on {iot_subnet}"
-                    f"{' with isolation' if isolate else ''}"
-                ),
-                # The controller echoes the WLAN record back with the
-                # passphrase it was just given.
-                **redact(created),
-            }
-        )
+            net_id = (created["network"] or {}).get("_id")
+            if not net_id:
+                # It landed but cannot be addressed: rollback must say it is left.
+                created["network"] = {**(created["network"] or {}), "unaddressable": True}
+                return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
+
+            # Step 2: SSID
+            wlan_payload_real = dict(wlan_payload)
+            wlan_payload_real["networkconf_id"] = net_id
+            try:
+                wlan_payload_real["ap_group_ids"] = await resolve_default_ap_group(backend)
+            except UniFiError as exc:
+                logger.exception("create_iot_network: AP-group resolve failed")
+                return await _fail("wlan", exc)
+            if not wlan_payload_real["ap_group_ids"]:
+                return await _fail(
+                    "wlan",
+                    UniFiError("no AP groups found on controller; cannot create WLAN"),
+                )
+            try:
+                created["wlan"] = await backend.create_wlan(wlan_payload_real)
+            except UniFiError as exc:
+                logger.exception("create_iot_network: WLAN step failed")
+                if isinstance(exc, CreatedButUnreadError):
+                    created["wlan"] = {"external_id": exc.v1_id}
+                return await _fail("wlan", exc)
+
+            # Step 3: isolation rule (optional); a zone policy on a zone-based site
+            if fw_payload is not None and zone_based:
+                try:
+                    body = await isolation_policy(
+                        backend,
+                        name=name,
+                        network_id=net_id,
+                        subnet=iot_subnet,
+                        main_lan_subnet=main_lan_subnet,
+                    )
+                    created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
+                except (UniFiError, PolicyBodyError) as exc:
+                    # PolicyBodyError is a ValueError: without it here a bad body
+                    # skipped rollback and left the SSID broadcasting.
+                    logger.exception("create_iot_network: firewall policy step failed")
+                    return await _fail("firewall_policy", exc)
+            elif fw_payload is not None:
+                try:
+                    created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                except UniFiError as exc:
+                    logger.exception("create_iot_network: firewall step failed")
+                    return await _fail("firewall_rule", exc)
+
+            return format_json(
+                {
+                    "summary": (
+                        f"IoT network '{name}' (VLAN {vlan_id}) on {iot_subnet}"
+                        f"{' with isolation' if isolate else ''}"
+                    ),
+                    # The controller echoes the WLAN record back with the
+                    # passphrase it was just given.
+                    **redact(created),
+                }
+            )
+
+        return await finish_once_started(_apply)
 
     @mcp.tool(annotations=CREATE)
     @audited("provision_homelab_service", mutates=True, risk="high")
@@ -779,20 +786,17 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         async def _rollback(failed_step: str) -> list[dict[str, Any]]:
             actions: list[dict[str, Any]] = []
             for pf in reversed(created["port_forwards"]):
-                pf_id = pf.get("_id")
-                if pf_id:
-                    ok = await _delete_resource(backend, "port_forward", pf_id)
-                    actions.append({"port_forward": pf_id, "deleted": ok})
-            if created.get("firewall_policy") and (fp_id := created["firewall_policy"].get("id")):
-                ok = await _delete_resource(backend, "firewall_policy", fp_id)
-                actions.append({"firewall_policy": fp_id, "deleted": ok})
-            if created["firewall_rule"] and (fw_id := created["firewall_rule"].get("_id")):
-                ok = await _delete_resource(backend, "firewall_rule", fw_id)
-                actions.append({"firewall_rule": fw_id, "deleted": ok})
-            if created["lease"] and (lease_id := created["lease"].get("_id")):
-                if prior_user is None:
-                    ok = await _delete_resource(backend, "dhcp_lease", lease_id)
-                    actions.append({"dhcp_lease": lease_id, "deleted": ok})
+                actions.append(await _undo(backend, "port_forward", pf.get("_id")))
+            if created.get("firewall_policy") is not None:
+                policy_id = created["firewall_policy"].get("id")
+                actions.append(await _undo(backend, "firewall_policy", policy_id))
+            if created["firewall_rule"] is not None:
+                rule_id = created["firewall_rule"].get("_id")
+                actions.append(await _undo(backend, "firewall_rule", rule_id))
+            if created["lease"] is not None:
+                lease_id = created["lease"].get("_id")
+                if prior_user is None or not lease_id:
+                    actions.append(await _undo(backend, "dhcp_lease", lease_id))
                 else:
                     # The record was there before this call: undo the edit,
                     # never clear a reservation someone else made.
@@ -815,61 +819,65 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 stub_mode=settings.stub_mode,
             )
 
-        # Step 1: lease. A known client (anything that ever connected) has a
-        # user record already and the controller refuses a second one with
-        # api.err.MacUsed, so this is an upsert: PUT to the existing record
-        # or POST a new one. The record as it was is kept so rollback can
-        # tell the two apart: clear a reservation this call created, restore
-        # one it edited.
-        try:
-            found = await backend.find_user_by_mac(mac)
-            # A copy: the stub hands back its live record, which the upsert edits.
-            prior_user = copy.deepcopy(found) if found is not None else None
-            if prior_user is not None and same_network(
-                networks, prior_user.get("network_id"), network["_id"]
-            ):
-                # The record already points at this network, perhaps by its
-                # legacy_id (a reservation made before Network 11). Sending
-                # the UUID would rewrite an unchanged binding, so it is left
-                # out and the record keeps the reference it has.
-                lease_payload.pop("network_id")
-            created["lease"] = await upsert_dhcp_lease(backend, lease_payload)
-        except UniFiError as exc:
-            return await _fail("lease", exc)
-
-        # Step 2: firewall allow (LAN_LOCAL accept to the service IP, or a zone
-        # policy on a zone-based site)
-        if fw_payload is not None and zone_based:
+        async def _apply() -> str:
+            nonlocal prior_user
+            # Step 1: lease. A known client (anything that ever connected) has a
+            # user record already and the controller refuses a second one with
+            # api.err.MacUsed, so this is an upsert: PUT to the existing record
+            # or POST a new one. The record as it was is kept so rollback can
+            # tell the two apart: clear a reservation this call created, restore
+            # one it edited.
             try:
-                body = await service_policy(
-                    backend, name=name, network_id=network["_id"], ip=ip, ports=ports
-                )
-                created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
-            except (UniFiError, PolicyBodyError) as exc:
-                return await _fail("firewall_policy", exc)
-        elif fw_payload is not None:
-            try:
-                created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                found = await backend.find_user_by_mac(mac)
+                # A copy: the stub hands back its live record, which the upsert edits.
+                prior_user = copy.deepcopy(found) if found is not None else None
+                if prior_user is not None and same_network(
+                    networks, prior_user.get("network_id"), network["_id"]
+                ):
+                    # The record already points at this network, perhaps by its
+                    # legacy_id (a reservation made before Network 11). Sending
+                    # the UUID would rewrite an unchanged binding, so it is left
+                    # out and the record keeps the reference it has.
+                    lease_payload.pop("network_id")
+                created["lease"] = await upsert_dhcp_lease(backend, lease_payload)
             except UniFiError as exc:
-                return await _fail("firewall_rule", exc)
+                return await _fail("lease", exc)
 
-        # Step 3: port forwards (optional)
-        for pf_payload in pf_payloads:
-            try:
-                created["port_forwards"].append(await backend.create_port_forward(pf_payload))
-            except UniFiError as exc:
-                return await _fail("port_forward", exc)
+            # Step 2: firewall allow (LAN_LOCAL accept to the service IP, or a zone
+            # policy on a zone-based site)
+            if fw_payload is not None and zone_based:
+                try:
+                    body = await service_policy(
+                        backend, name=name, network_id=network["_id"], ip=ip, ports=ports
+                    )
+                    created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
+                except (UniFiError, PolicyBodyError) as exc:
+                    return await _fail("firewall_policy", exc)
+            elif fw_payload is not None:
+                try:
+                    created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                except UniFiError as exc:
+                    return await _fail("firewall_rule", exc)
 
-        return format_json(
-            {
-                "summary": (
-                    f"Provisioned '{name}' at {ip}"
-                    + (f" with {len(ports)} port(s)" if ports else "")
-                    + (" (WAN-exposed)" if wan_expose and ports else "")
-                ),
-                **created,
-            }
-        )
+            # Step 3: port forwards (optional)
+            for pf_payload in pf_payloads:
+                try:
+                    created["port_forwards"].append(await backend.create_port_forward(pf_payload))
+                except UniFiError as exc:
+                    return await _fail("port_forward", exc)
+
+            return format_json(
+                {
+                    "summary": (
+                        f"Provisioned '{name}' at {ip}"
+                        + (f" with {len(ports)} port(s)" if ports else "")
+                        + (" (WAN-exposed)" if wan_expose and ports else "")
+                    ),
+                    **created,
+                }
+            )
+
+        return await finish_once_started(_apply)
 
     @mcp.tool(annotations=DESTRUCTIVE)
     @audited("quarantine_client", mutates=True, risk="high")
@@ -1087,18 +1095,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
 
         async def _rollback(failed_step: str) -> list[dict[str, Any]]:
             actions: list[dict[str, Any]] = []
-            if created.get("firewall_policy") and (fp_id := created["firewall_policy"].get("id")):
-                ok = await _delete_resource(backend, "firewall_policy", fp_id)
-                actions.append({"firewall_policy": fp_id, "deleted": ok})
-            if created["firewall_rule"] and (fw_id := created["firewall_rule"].get("_id")):
-                ok = await _delete_resource(backend, "firewall_rule", fw_id)
-                actions.append({"firewall_rule": fw_id, "deleted": ok})
-            if created["wlan"] and (undone := await _undo_create(backend, "wlan", created["wlan"])):
-                actions.append(undone)
-            if created["network"] and (
-                undone := await _undo_create(backend, "network", created["network"])
-            ):
-                actions.append(undone)
+            if created.get("firewall_policy") is not None:
+                policy_id = created["firewall_policy"].get("id")
+                actions.append(await _undo(backend, "firewall_policy", policy_id))
+            if created["firewall_rule"] is not None:
+                rule_id = created["firewall_rule"].get("_id")
+                actions.append(await _undo(backend, "firewall_rule", rule_id))
+            for kind in ("wlan", "network"):
+                if created[kind] is not None:
+                    actions.append(await _undo_create(backend, kind, created[kind]))
             logger.warning(
                 "create_guest_network rolled back",
                 extra={"failed_step": failed_step, "rolled_back": actions},
@@ -1117,69 +1122,72 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 stub_mode=settings.stub_mode,
             )
 
-        # VLAN — guest purpose
-        try:
-            created["network"] = await backend.create_network(net_payload)
-        except UniFiError as exc:
-            if isinstance(exc, CreatedButUnreadError):
-                created["network"] = {"external_id": exc.v1_id}
-            return await _fail("vlan", exc)
-
-        net_id = (created["network"] or {}).get("_id")
-        if not net_id:
-            # It landed but cannot be addressed: rollback must say it is left.
-            created["network"] = {**(created["network"] or {}), "unaddressable": True}
-            return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
-
-        # Guest WLAN
-        wlan_payload_real = dict(wlan_payload)
-        wlan_payload_real["networkconf_id"] = net_id
-        try:
-            wlan_payload_real["ap_group_ids"] = await resolve_default_ap_group(backend)
-        except UniFiError as exc:
-            return await _fail("wlan", exc)
-        if not wlan_payload_real["ap_group_ids"]:
-            return await _fail(
-                "wlan",
-                UniFiError("no AP groups found on controller; cannot create WLAN"),
-            )
-        try:
-            created["wlan"] = await backend.create_wlan(wlan_payload_real)
-        except UniFiError as exc:
-            if isinstance(exc, CreatedButUnreadError):
-                created["wlan"] = {"external_id": exc.v1_id}
-            return await _fail("wlan", exc)
-
-        # Isolation rule; a zone policy on a zone-based site
-        if zone_based:
+        async def _apply() -> str:
+            # VLAN — guest purpose
             try:
-                body = await isolation_policy(
-                    backend,
-                    name=name,
-                    network_id=net_id,
-                    subnet=guest_subnet,
-                    main_lan_subnet=main_lan_subnet,
-                )
-                created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
-            except (UniFiError, PolicyBodyError) as exc:
-                return await _fail("firewall_policy", exc)
-        else:
-            try:
-                created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                created["network"] = await backend.create_network(net_payload)
             except UniFiError as exc:
-                return await _fail("firewall_rule", exc)
+                if isinstance(exc, CreatedButUnreadError):
+                    created["network"] = {"external_id": exc.v1_id}
+                return await _fail("vlan", exc)
 
-        return format_json(
-            {
-                "summary": (
-                    f"Guest network '{name}' (VLAN {vlan_id}) on {guest_subnet}"
-                    f"{' with schedule' if schedule else ''}"
-                ),
-                # The controller echoes the WLAN record back with the
-                # passphrase it was just given.
-                **redact(created),
-            }
-        )
+            net_id = (created["network"] or {}).get("_id")
+            if not net_id:
+                # It landed but cannot be addressed: rollback must say it is left.
+                created["network"] = {**(created["network"] or {}), "unaddressable": True}
+                return await _fail("vlan", UniFiError("VLAN created but no _id returned"))
+
+            # Guest WLAN
+            wlan_payload_real = dict(wlan_payload)
+            wlan_payload_real["networkconf_id"] = net_id
+            try:
+                wlan_payload_real["ap_group_ids"] = await resolve_default_ap_group(backend)
+            except UniFiError as exc:
+                return await _fail("wlan", exc)
+            if not wlan_payload_real["ap_group_ids"]:
+                return await _fail(
+                    "wlan",
+                    UniFiError("no AP groups found on controller; cannot create WLAN"),
+                )
+            try:
+                created["wlan"] = await backend.create_wlan(wlan_payload_real)
+            except UniFiError as exc:
+                if isinstance(exc, CreatedButUnreadError):
+                    created["wlan"] = {"external_id": exc.v1_id}
+                return await _fail("wlan", exc)
+
+            # Isolation rule; a zone policy on a zone-based site
+            if zone_based:
+                try:
+                    body = await isolation_policy(
+                        backend,
+                        name=name,
+                        network_id=net_id,
+                        subnet=guest_subnet,
+                        main_lan_subnet=main_lan_subnet,
+                    )
+                    created["firewall_policy"] = await backend.create_v1_firewall_policy(body)
+                except (UniFiError, PolicyBodyError) as exc:
+                    return await _fail("firewall_policy", exc)
+            else:
+                try:
+                    created["firewall_rule"] = await backend.create_firewall_rule(fw_payload)
+                except UniFiError as exc:
+                    return await _fail("firewall_rule", exc)
+
+            return format_json(
+                {
+                    "summary": (
+                        f"Guest network '{name}' (VLAN {vlan_id}) on {guest_subnet}"
+                        f"{' with schedule' if schedule else ''}"
+                    ),
+                    # The controller echoes the WLAN record back with the
+                    # passphrase it was just given.
+                    **redact(created),
+                }
+            )
+
+        return await finish_once_started(_apply)
 
     @mcp.tool(annotations=READ_ONLY)
     @audited("audit_open_ports", mutates=False, risk="low")

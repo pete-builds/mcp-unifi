@@ -1,0 +1,241 @@
+"""What a change leaves on the controller when the call does not go to plan.
+
+Each test drives the real client through respx against a small in-memory
+controller, because the stub cannot show "the write landed and then the caller
+went away" or two writes that overlap.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from typing import Any
+
+import anyio
+import httpx
+import pytest
+import respx
+from fastmcp import FastMCP
+
+from mcp_unifi.clients.errors import UniFiError, outcome_unknown
+from mcp_unifi.clients.integration import IntegrationWrites
+from mcp_unifi.clients.unifi import UniFiClient
+from tests.network.conftest import BASE, _call
+
+ROOT = BASE.removesuffix("/api/s/default")
+LAN = {"_id": "lan", "name": "Default", "ip_subnet": "192.168.1.1/24"}
+IOT = {"name": "iot", "vlan_id": 50, "passphrase": "hunter2hunter2"}
+
+
+def _ok(data: Any) -> httpx.Response:
+    return httpx.Response(200, json={"meta": {"rc": "ok"}, "data": data})
+
+
+def _legacy_site(on_post: Callable[[str], None] = lambda kind: None) -> dict[str, str]:
+    """A legacy-firewall site. Returns what the call created and has not deleted."""
+    live: dict[str, str] = {}
+    respx.get(url__startswith=f"{ROOT}/integration/v1/sites").mock(
+        return_value=httpx.Response(404, json={})
+    )
+    respx.get(f"{BASE}/rest/networkconf").mock(return_value=_ok([LAN]))
+    respx.get(f"{ROOT}/v2/api/site/default/apgroups").mock(
+        return_value=httpx.Response(200, json=[{"_id": "ap", "name": "All"}])
+    )
+    for path in ("networkconf", "wlanconf", "firewallrule"):
+
+        async def create(request: httpx.Request, path: str = path) -> httpx.Response:
+            live[path] = json.loads(request.content)["name"]
+            on_post(path)
+            await asyncio.sleep(0)  # where a pending cancellation is delivered
+            return _ok([{"_id": path}])
+
+        def delete(request: httpx.Request, path: str = path) -> httpx.Response:
+            live.pop(path)
+            return _ok([])
+
+        respx.post(f"{BASE}/rest/{path}").mock(side_effect=create)
+        respx.delete(f"{BASE}/rest/{path}/{path}").mock(side_effect=delete)
+    return live
+
+
+@respx.mock
+@pytest.mark.parametrize("cancel_during", ["networkconf", "wlanconf", "firewallrule"])
+async def test_a_cancelled_composite_is_never_left_half_applied(
+    real_server: FastMCP, cancel_during: str
+) -> None:
+    """A client timeout during the SSID step left it broadcasting with no isolation rule."""
+    with anyio.CancelScope() as caller:
+
+        def cancel(kind: str) -> None:
+            if kind == cancel_during:
+                caller.cancel()
+
+        live = _legacy_site(cancel)
+        await _call(real_server, "create_iot_network", IOT)
+    assert set(live) == {"networkconf", "wlanconf", "firewallrule"}
+
+
+@respx.mock
+async def test_a_composite_cancelled_then_refused_still_rolls_back(real_server: FastMCP) -> None:
+    with anyio.CancelScope() as caller:
+        live = _legacy_site(lambda kind: caller.cancel() if kind == "wlanconf" else None)
+        respx.post(f"{BASE}/rest/firewallrule").mock(return_value=httpx.Response(400, json={}))
+        await _call(real_server, "create_iot_network", IOT)
+    assert live == {}
+
+
+@respx.mock
+async def test_a_composite_cancelled_before_its_first_write_changes_nothing(
+    real_server: FastMCP,
+) -> None:
+    live = _legacy_site()
+    with anyio.CancelScope() as caller:
+
+        def last_read(request: httpx.Request) -> httpx.Response:
+            caller.cancel()
+            return _ok([LAN])
+
+        respx.get(f"{BASE}/rest/networkconf").mock(side_effect=last_read)
+        await _call(real_server, "create_iot_network", IOT)
+    assert live == {}
+
+
+@respx.mock
+async def test_a_rule_created_without_an_id_is_reported_as_left_behind(
+    real_server: FastMCP,
+) -> None:
+    respx.get(url__startswith=f"{ROOT}/integration/v1/sites").mock(
+        return_value=httpx.Response(404, json={})
+    )
+    respx.get(f"{BASE}/rest/networkconf").mock(return_value=_ok([LAN]))
+    respx.get(f"{BASE}/list/user").mock(return_value=_ok([]))
+    respx.post(f"{BASE}/rest/user").mock(return_value=_ok([{"_id": "lease"}]))
+    respx.put(f"{BASE}/rest/user/lease").mock(return_value=_ok([{"_id": "lease"}]))
+    respx.post(f"{BASE}/rest/firewallrule").mock(return_value=_ok([]))
+    respx.post(f"{BASE}/rest/portforward").mock(return_value=httpx.Response(400, json={}))
+    result = await _call(
+        real_server,
+        "provision_homelab_service",
+        {
+            "name": "plex",
+            "mac": "aa:bb:cc:00:00:01",
+            "ip": "192.168.1.10",
+            "network_id": "lan",
+            "ports": [32400],
+            "wan_expose": True,
+        },
+    )
+    assert result["rollback_complete"] is False
+    left = [a for a in result["rolled_back"] if "firewall_rule" in a]
+    assert left == [
+        {"firewall_rule": None, "deleted": False, "reason": "the controller returned no id"}
+    ]
+
+
+# --- Overlapping writes -------------------------------------------------------
+
+
+def _device_store(device: dict[str, Any]) -> dict[str, Any]:
+    """One device whose PUT replaces the listed fields, as the controller does."""
+
+    async def read(request: httpx.Request) -> httpx.Response:
+        body = _ok([json.loads(json.dumps(device))])
+        await asyncio.sleep(0.01)
+        return body
+
+    def write(request: httpx.Request) -> httpx.Response:
+        device.update(json.loads(request.content))
+        return _ok([device])
+
+    respx.get(f"{BASE}/stat/device").mock(side_effect=read)
+    respx.put(f"{BASE}/rest/device/dev").mock(side_effect=write)
+    return device
+
+
+@respx.mock
+async def test_two_ports_set_at_once_both_keep_their_change(real_server: FastMCP) -> None:
+    device = _device_store(
+        {"_id": "dev", "mac": "aa:bb:cc:00:00:01", "port_table": [{"port_idx": 1}, {"port_idx": 2}]}
+    )
+    await asyncio.gather(
+        *(
+            _call(
+                real_server,
+                "set_port_state",
+                {"device_mac": device["mac"], "port_idx": idx, "enable": False},
+            )
+            for idx in (1, 2)
+        )
+    )
+    assert sorted(o["port_idx"] for o in device["port_overrides"]) == [1, 2]
+
+
+@respx.mock
+async def test_two_radios_set_at_once_both_keep_their_change(real_server: FastMCP) -> None:
+    device = _device_store(
+        {
+            "_id": "dev",
+            "mac": "aa:bb:cc:00:00:01",
+            "radio_table": [{"radio": "ng", "channel": 1}, {"radio": "na", "channel": 36}],
+        }
+    )
+    await asyncio.gather(
+        *(
+            _call(
+                real_server,
+                "set_radio_channel",
+                {"device_mac": device["mac"], "band": band, "channel": channel},
+            )
+            for band, channel in (("2g", "6"), ("5g", "44"))
+        )
+    )
+    assert [r["channel"] for r in device["radio_table"]] == [6, 44]
+
+
+@respx.mock
+async def test_two_honeypots_created_at_once_are_both_kept(real_server: FastMCP) -> None:
+    stored: dict[str, Any] = {"key": "ips", "honeypot": []}
+
+    async def read(request: httpx.Request) -> httpx.Response:
+        body = _ok([dict(stored)])
+        await asyncio.sleep(0.01)
+        return body
+
+    def write(request: httpx.Request) -> httpx.Response:
+        stored.update(json.loads(request.content))
+        return _ok([stored])
+
+    respx.get(f"{BASE}/rest/networkconf").mock(return_value=_ok([LAN]))
+    respx.get(f"{BASE}/rest/setting/ips").mock(side_effect=read)
+    respx.post(f"{BASE}/set/setting/ips").mock(side_effect=write)
+    await asyncio.gather(
+        *(
+            _call(real_server, "create_honeypot", {"network_id": "lan", "ip": ip})
+            for ip in ("192.168.1.10", "192.168.1.11")
+        )
+    )
+    assert [h["ip_address"] for h in stored["honeypot"]] == ["192.168.1.10", "192.168.1.11"]
+
+
+# --- A 2xx that does not say what happened ------------------------------------
+
+
+@respx.mock
+async def test_a_write_answered_with_a_page_has_an_unknown_outcome() -> None:
+    client = UniFiClient(host="gateway.test", api_key="k")
+    page = httpx.Response(200, text="<html>login</html>")
+    respx.route(host="gateway.test").mock(return_value=page)
+    try:
+        with pytest.raises(UniFiError) as legacy:
+            await client.create_port_forward({"name": "x"})
+        with pytest.raises(UniFiError) as v2:
+            await client.create_traffic_rule({"name": "x"})
+        with pytest.raises(UniFiError) as v1:
+            await IntegrationWrites(client)._request("POST", "/sites/s/networks", json={})
+        with pytest.raises(UniFiError) as read:
+            await client.list_devices()
+    finally:
+        await client.aclose()
+    assert all(outcome_unknown(e.value) for e in (legacy, v2, v1))
+    assert not outcome_unknown(read.value)

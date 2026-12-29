@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any
+
+import anyio
+import anyio.lowlevel
 
 from mcp_unifi.config import Settings
 from mcp_unifi.redaction import redact
@@ -14,6 +17,25 @@ from mcp_unifi.untrusted import neutralize_untrusted_text
 if TYPE_CHECKING:
     from mcp_unifi.backends import Backend
     from mcp_unifi.models import UniFiRecord
+
+
+async def finish_once_started(apply: Callable[[], Awaitable[str]]) -> str:
+    """Run a multi-step change to its end even if the caller goes away.
+
+    A client timeout or a cancel arrives as a cancellation at the next
+    ``await``. It is not a :class:`UniFiError`, so in the middle of a composite
+    it skipped both the remaining steps and the rollback: an SSID was left
+    broadcasting with no isolation rule, and nothing told the caller. A change
+    already cancelled before it starts writes nothing. One that has started
+    finishes or rolls back, and its result reaches the audit log. Every request
+    has its own timeout, so this cannot hang.
+
+    It does not cover the server process itself being stopped.
+    """
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    with anyio.CancelScope(shield=True):
+        result = await apply()
+    return result
 
 
 def dump_json(data: object) -> str:

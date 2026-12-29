@@ -147,6 +147,7 @@ from mcp_unifi.modules._params import (
 )
 from mcp_unifi.modules.network import _backup_zbf as zbf
 from mcp_unifi.modules.network._common import (
+    finish_once_started,
     format_json,
     format_round_trip_json,
     make_err,
@@ -1251,177 +1252,181 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 )
                 return actions
 
-            try:
-                for action in plan:
-                    in_flight = action
-                    if action["action"] in ("skip", "blocked"):
-                        applied.append(action)
-                        continue
-
-                    if action["action"] == "delete":
-                        rid = action["id"]
-                        rtype = action["type"]
-                        if not rid:
-                            applied.append({**action, "result": "skipped", "reason": "no _id"})
+            async def _apply() -> str:
+                nonlocal in_flight
+                try:
+                    for action in plan:
+                        in_flight = action
+                        if action["action"] in ("skip", "blocked"):
+                            applied.append(action)
                             continue
-                        ok = await _delete_by_type(backend, rtype, rid)
-                        applied.append({**action, "result": "deleted" if ok else "missing"})
-                        continue
 
-                    if action["action"] == "update" and action["type"] == zbf.POLICIES:
-                        # A user-defined zone policy already on the site: the
-                        # plan carries the whole PUT body and the body before.
-                        # The body was built from the policy as the preview
-                        # read it, and the PUT replaces the whole policy. An
-                        # edit made since would be overwritten unseen, so a
-                        # policy that changed is refused, not written.
-                        policy_id = str(action["id"])
-                        now = await backend.get_v1_firewall_policy(policy_id)
-                        if now is None or zp.put_body(now, {}) != action["before"]:
-                            applied.append(
-                                {
-                                    **action,
-                                    "result": "refused",
-                                    "reason": (
-                                        "the policy changed since the preview (or is gone); "
-                                        "nothing was written to it. Run restore_config again."
-                                    ),
-                                }
+                        if action["action"] == "delete":
+                            rid = action["id"]
+                            rtype = action["type"]
+                            if not rid:
+                                applied.append({**action, "result": "skipped", "reason": "no _id"})
+                                continue
+                            ok = await _delete_by_type(backend, rtype, rid)
+                            applied.append({**action, "result": "deleted" if ok else "missing"})
+                            continue
+
+                        if action["action"] == "update" and action["type"] == zbf.POLICIES:
+                            # A user-defined zone policy already on the site: the
+                            # plan carries the whole PUT body and the body before.
+                            # The body was built from the policy as the preview
+                            # read it, and the PUT replaces the whole policy. An
+                            # edit made since would be overwritten unseen, so a
+                            # policy that changed is refused, not written.
+                            policy_id = str(action["id"])
+                            now = await backend.get_v1_firewall_policy(policy_id)
+                            if now is None or zp.put_body(now, {}) != action["before"]:
+                                applied.append(
+                                    {
+                                        **action,
+                                        "result": "refused",
+                                        "reason": (
+                                            "the policy changed since the preview (or is gone); "
+                                            "nothing was written to it. Run restore_config again."
+                                        ),
+                                    }
+                                )
+                                continue
+                            await backend.update_v1_firewall_policy(policy_id, action["payload"])
+                            updated_for_rollback.append((policy_id, action["before"]))
+                            kept = zbf.reset_kept(
+                                await backend.get_v1_firewall_policy(policy_id), action
                             )
+                            if kept:
+                                raise UniFiError(
+                                    f"restore_config: zone policy {action['name']!r} still holds "
+                                    f"{', '.join(kept)} after a full PUT that left it out; the "
+                                    "console did not reset it"
+                                )
+                            applied.append({**action, "result": "updated"})
                             continue
-                        await backend.update_v1_firewall_policy(policy_id, action["payload"])
-                        updated_for_rollback.append((policy_id, action["before"]))
-                        kept = zbf.reset_kept(
-                            await backend.get_v1_firewall_policy(policy_id), action
+
+                        if action["action"] == "create":
+                            rtype = action["type"]
+                            payload = dict(action["payload"])
+
+                            # Networks and groups kept their source ``_id`` in the
+                            # envelope so references to them can be remapped. Drop
+                            # it before sending the payload so we don't try to
+                            # dictate the new id; keep it to record the mapping.
+                            # A network is also pointed at by its legacy_id (a
+                            # lease written before Network 11), so every id the
+                            # source record answered to maps to the new _id.
+                            source_refs: tuple[str, ...] = ()
+                            if rtype in _REFERENCED_TYPES:
+                                source_refs = _source_refs(rtype, payload)
+                                payload.pop("_id", None)
+                            elif rtype == zbf.POLICIES:
+                                # Resolved by name against the site at plan time;
+                                # the body is already in v1 shape with v1 ids.
+                                pass
+                            else:
+                                # Every network or group reference is rewritten to
+                                # the id its target has now. This used to cover a
+                                # WLAN's networkconf_id and a lease's network_id
+                                # only, so a restored firewall rule or port profile
+                                # kept the source network's id: a rule that matched
+                                # nothing and a profile pointing at no VLAN.
+                                payload = _remap_references(rtype, payload, id_maps)
+
+                            # The controller assigns these to the record it
+                            # creates; the source's values belong to the source.
+                            # A zone policy body is already in v1 shape and is
+                            # sent as the plan built it.
+                            if rtype != zbf.POLICIES:
+                                for key in _CONTROLLER_ASSIGNED:
+                                    payload.pop(key, None)
+
+                            if rtype in ("wlans", "networks"):
+                                payload = _force_disable_if_redacted(payload)
+
+                            record = await _create_by_type(backend, rtype, payload)
+                            created_for_rollback.append((rtype, record))
+                            new_id = record.get("_id")
+                            if isinstance(new_id, str):
+                                for source_ref in source_refs:
+                                    id_maps.setdefault(rtype, {})[source_ref] = new_id
+                            applied.append({**action, "result": "created", "id": record.get("_id")})
+                            continue
+
+                        # Unknown action — surface but don't fail the apply.
+                        applied.append({**action, "result": "unknown_action"})
+
+                except UniFiError as exc:
+                    logger.exception("restore_config: apply failed")
+                    if outcome_unknown(exc) and in_flight is not None:
+                        # The write may have landed. Undoing the rest around it
+                        # could leave it on its own (a WLAN whose restored network
+                        # was deleted), so stop and say exactly what is known.
+                        return format_json(
+                            {
+                                "error": (
+                                    f"restore_config stopped: {exc} Nothing was rolled back: "
+                                    f"the {in_flight['action']} of {in_flight['type']} "
+                                    f"{in_flight.get('name')!r} may have been applied. Each "
+                                    "action in partial carries its result (created, updated, "
+                                    "deleted, refused, skipped); check that one with the matching "
+                                    "list tool, then run restore_config again."
+                                ),
+                                "stub_mode": settings.stub_mode,
+                                "controller": controller,
+                                "warnings": warnings,
+                                "partial": applied,
+                                "outcome_unknown": in_flight,
+                                "rolled_back": [],
+                                "rollback_complete": False,
+                            }
                         )
-                        if kept:
-                            raise UniFiError(
-                                f"restore_config: zone policy {action['name']!r} still holds "
-                                f"{', '.join(kept)} after a full PUT that left it out; the "
-                                "console did not reset it"
-                            )
-                        applied.append({**action, "result": "updated"})
-                        continue
-
-                    if action["action"] == "create":
-                        rtype = action["type"]
-                        payload = dict(action["payload"])
-
-                        # Networks and groups kept their source ``_id`` in the
-                        # envelope so references to them can be remapped. Drop
-                        # it before sending the payload so we don't try to
-                        # dictate the new id; keep it to record the mapping.
-                        # A network is also pointed at by its legacy_id (a
-                        # lease written before Network 11), so every id the
-                        # source record answered to maps to the new _id.
-                        source_refs: tuple[str, ...] = ()
-                        if rtype in _REFERENCED_TYPES:
-                            source_refs = _source_refs(rtype, payload)
-                            payload.pop("_id", None)
-                        elif rtype == zbf.POLICIES:
-                            # Resolved by name against the site at plan time;
-                            # the body is already in v1 shape with v1 ids.
-                            pass
-                        else:
-                            # Every network or group reference is rewritten to
-                            # the id its target has now. This used to cover a
-                            # WLAN's networkconf_id and a lease's network_id
-                            # only, so a restored firewall rule or port profile
-                            # kept the source network's id: a rule that matched
-                            # nothing and a profile pointing at no VLAN.
-                            payload = _remap_references(rtype, payload, id_maps)
-
-                        # The controller assigns these to the record it
-                        # creates; the source's values belong to the source.
-                        # A zone policy body is already in v1 shape and is
-                        # sent as the plan built it.
-                        if rtype != zbf.POLICIES:
-                            for key in _CONTROLLER_ASSIGNED:
-                                payload.pop(key, None)
-
-                        if rtype in ("wlans", "networks"):
-                            payload = _force_disable_if_redacted(payload)
-
-                        record = await _create_by_type(backend, rtype, payload)
-                        created_for_rollback.append((rtype, record))
-                        new_id = record.get("_id")
-                        if isinstance(new_id, str):
-                            for source_ref in source_refs:
-                                id_maps.setdefault(rtype, {})[source_ref] = new_id
-                        applied.append({**action, "result": "created", "id": record.get("_id")})
-                        continue
-
-                    # Unknown action — surface but don't fail the apply.
-                    applied.append({**action, "result": "unknown_action"})
-
-            except UniFiError as exc:
-                logger.exception("restore_config: apply failed")
-                if outcome_unknown(exc) and in_flight is not None:
-                    # The write may have landed. Undoing the rest around it
-                    # could leave it on its own (a WLAN whose restored network
-                    # was deleted), so stop and say exactly what is known.
+                    rolled_back = await _rollback()
                     return format_json(
                         {
-                            "error": (
-                                f"restore_config stopped: {exc} Nothing was rolled back: "
-                                f"the {in_flight['action']} of {in_flight['type']} "
-                                f"{in_flight.get('name')!r} may have been applied. Each "
-                                "action in partial carries its result (created, updated, "
-                                "deleted, refused, skipped); check that one with the matching "
-                                "list tool, then run restore_config again."
-                            ),
+                            "error": f"restore_config failed: {exc}",
                             "stub_mode": settings.stub_mode,
                             "controller": controller,
                             "warnings": warnings,
                             "partial": applied,
-                            "outcome_unknown": in_flight,
-                            "rolled_back": [],
-                            "rollback_complete": False,
+                            "rolled_back": rolled_back,
+                            # Deletes have no undo (no copy is kept), so a restore
+                            # that deleted anything is never fully rolled back.
+                            "rollback_complete": all(
+                                a.get("deleted", a.get("reverted")) is True for a in rolled_back
+                            )
+                            and not any(a.get("result") == "deleted" for a in applied),
                         }
                     )
-                rolled_back = await _rollback()
+
+                # A policy refused at confirm changed nothing; say so where the
+                # caller looks first, not only in the per-action list.
+                refused = [a for a in applied if a.get("result") == "refused"]
+                final_warnings = list(warnings) + [
+                    f"Zone policy {a.get('name')!r} ({a.get('source_zone')} -> "
+                    f"{a.get('destination_zone')}) was refused: it changed since the preview, "
+                    "and nothing was written to it. Run restore_config again."
+                    for a in refused
+                ]
                 return format_json(
                     {
-                        "error": f"restore_config failed: {exc}",
-                        "stub_mode": settings.stub_mode,
                         "controller": controller,
-                        "warnings": warnings,
-                        "partial": applied,
-                        "rolled_back": rolled_back,
-                        # Deletes have no undo (no copy is kept), so a restore
-                        # that deleted anything is never fully rolled back.
-                        "rollback_complete": all(
-                            a.get("deleted", a.get("reverted")) is True for a in rolled_back
-                        )
-                        and not any(a.get("result") == "deleted" for a in applied),
+                        "warnings": final_warnings,
+                        "applied": applied,
+                        "summary": (
+                            f"applied {len(applied)} action(s) "
+                            f"({sum(1 for a in applied if a.get('result') == 'created')} "
+                            "created, "
+                            f"{sum(1 for a in applied if a.get('result') == 'updated')} "
+                            "updated, "
+                            f"{sum(1 for a in applied if a.get('result') == 'deleted')} "
+                            f"deleted, {len(refused)} refused)"
+                        ),
                     }
                 )
 
-            # A policy refused at confirm changed nothing; say so where the
-            # caller looks first, not only in the per-action list.
-            refused = [a for a in applied if a.get("result") == "refused"]
-            final_warnings = list(warnings) + [
-                f"Zone policy {a.get('name')!r} ({a.get('source_zone')} -> "
-                f"{a.get('destination_zone')}) was refused: it changed since the preview, "
-                "and nothing was written to it. Run restore_config again."
-                for a in refused
-            ]
-            return format_json(
-                {
-                    "controller": controller,
-                    "warnings": final_warnings,
-                    "applied": applied,
-                    "summary": (
-                        f"applied {len(applied)} action(s) "
-                        f"({sum(1 for a in applied if a.get('result') == 'created')} "
-                        "created, "
-                        f"{sum(1 for a in applied if a.get('result') == 'updated')} "
-                        "updated, "
-                        f"{sum(1 for a in applied if a.get('result') == 'deleted')} "
-                        f"deleted, {len(refused)} refused)"
-                    ),
-                }
-            )
+            return await finish_once_started(_apply)
 
         pending = get_pending_actions().put(
             action="restore_config",

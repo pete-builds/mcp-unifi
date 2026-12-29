@@ -17,6 +17,8 @@ import pytest
 import respx
 from fastmcp import FastMCP
 
+from mcp_unifi.backends import ProtectRealBackend
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.protect import ProtectClient
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import ControllerConfig, Settings
@@ -316,8 +318,9 @@ async def test_real_set_motion_sensitivity_500(
 async def test_real_set_recording_mode_not_found(
     real_protect_server: FastMCP,
 ) -> None:
-    """Empty body coerces to None in ProtectRealBackend.update_camera."""
+    """No record from the write or from the read after it is "not found"."""
     respx.patch(f"{PROTECT_BASE}/cameras/missing").mock(return_value=httpx.Response(200, json={}))
+    respx.get(f"{PROTECT_BASE}/cameras/missing").mock(return_value=httpx.Response(200, json={}))
     result = await _call(
         real_protect_server,
         "set_camera_recording_mode",
@@ -682,3 +685,76 @@ async def test_camera_firmware_on_the_integration_api_says_unknown_not_none(
     assert result["cameras"][0]["update_available"] is None
     assert "not available on the Protect Integration API" in result["summary"]
     assert "update waiting" not in result["summary"]
+
+
+# ---------------------------------------------------------------------------
+# A setting Protect did not confirm is never reported as applied
+# ---------------------------------------------------------------------------
+
+
+@respx.mock
+async def test_real_privacy_mode_the_camera_does_not_show_is_an_error(
+    real_protect_server: FastMCP,
+) -> None:
+    """Protect ignores a field it does not know and still answers 200."""
+    respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(
+        return_value=httpx.Response(200, json={"id": "c1", "name": "Front"})
+    )
+    result = await _call(
+        real_protect_server, "set_camera_privacy_mode", {"camera_id": "c1", "enabled": True}
+    )
+    assert "not confirmed" in result["error"]
+    assert "privacyMask.enabled" in result["error"]
+
+
+@respx.mock
+async def test_real_update_with_an_empty_reply_is_read_back(real_protect_server: FastMCP) -> None:
+    """A 200 with no body was reported as "camera not found"."""
+    respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(200))
+    respx.get(f"{PROTECT_BASE}/cameras/c1").mock(
+        return_value=httpx.Response(200, json={"id": "c1", "recordingSettings": {"mode": "never"}})
+    )
+    result = await _call(
+        real_protect_server, "set_camera_recording_mode", {"camera_id": "c1", "mode": "never"}
+    )
+    assert result["recordingSettings"]["mode"] == "never"
+
+
+@respx.mock
+@pytest.mark.parametrize("failure", [httpx.Response(504), httpx.ReadTimeout("slow")])
+async def test_real_provision_restores_a_step_that_may_have_landed(
+    real_protect_server: FastMCP, failure: httpx.Response | Exception
+) -> None:
+    """A gateway timeout on the last step left the camera's new setting in place, unlisted."""
+    camera: dict[str, object] = {"id": "c1", "motionSettings": {"sensitivity": 50}}
+    respx.get(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(200, json=camera))
+    calls = 0
+
+    def patch(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        camera.update(json.loads(request.content))
+        if calls == 1 and isinstance(failure, Exception):
+            raise failure
+        return failure if calls == 1 else httpx.Response(200, json=camera)  # type: ignore[return-value]
+
+    respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(side_effect=patch)
+    result = await _call(
+        real_protect_server, "provision_camera", {"camera_id": "c1", "sensitivity": 90}
+    )
+    assert "outcome is unknown" in result["error"]
+    assert result["rolled_back"] == [{"sensitivity": "restored"}]
+    assert camera["motionSettings"] == {"sensitivity": 50}
+
+
+@respx.mock
+async def test_an_unreadable_camera_after_an_empty_reply_is_an_unknown_outcome() -> None:
+    respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(200))
+    respx.get(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(403))
+    client = ProtectClient(host="gateway.test", api_key="k")
+    try:
+        with pytest.raises(UniFiError) as caught:
+            await ProtectRealBackend(client).update_camera("c1", {"privacyMask": {"enabled": True}})
+    finally:
+        await client.aclose()
+    assert outcome_unknown(caught.value)

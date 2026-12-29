@@ -25,6 +25,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import CREATE, READ_ONLY, WRITE_IDEMPOTENT
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -36,8 +37,8 @@ from mcp_unifi.modules._params import (
     ResultLimit,
     SmartDetectType,
 )
+from mcp_unifi.modules.network._common import finish_once_started, make_err
 from mcp_unifi.modules.network._common import format_json as _format_json
-from mcp_unifi.modules.network._common import make_err
 from mcp_unifi.redaction import redact
 from mcp_unifi.untrusted import Verbatim
 
@@ -786,9 +787,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             actions: list[dict[str, Any]] = []
             # Restore in reverse order of application so the camera lands in
             # exactly the pre-call state regardless of which step blew up. A
-            # step that raised is not restored (nothing is known to have
-            # landed). A step that returned no record may have applied, so it
-            # is restored too.
+            # step that was refused is not restored. One that may have applied
+            # (no record back, or an unknown outcome) is restored too: putting
+            # the old values back is safe either way.
             for step in reversed(list(patches)):
                 if step not in landed and not (unconfirmed and step == failed_step):
                     continue
@@ -825,29 +826,32 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 }
             )
 
-        for step, patch in patches.items():
-            try:
-                record = await backend.update_camera(camera_id, patch)
-            except UniFiError as exc:
-                return await _fail(step, str(exc))
-            if record is None:
-                # No record back means the camera was not found or the write
-                # did nothing. Either way the step is not confirmed.
-                return await _fail(
-                    step,
-                    "the controller returned no camera record "
-                    "(camera not found, or the write did nothing)",
-                    unconfirmed=True,
-                )
-            applied[step] = record
-            landed.append(step)
+        async def _apply() -> str:
+            for step, patch in patches.items():
+                try:
+                    record = await backend.update_camera(camera_id, patch)
+                except UniFiError as exc:
+                    return await _fail(step, str(exc), unconfirmed=outcome_unknown(exc))
+                if record is None:
+                    # No record back means the camera was not found or the write
+                    # did nothing. Either way the step is not confirmed.
+                    return await _fail(
+                        step,
+                        "the controller returned no camera record "
+                        "(camera not found, or the write did nothing)",
+                        unconfirmed=True,
+                    )
+                applied[step] = record
+                landed.append(step)
 
-        return format_json(
-            {
-                "summary": f"Provisioned camera {camera_id}: {', '.join(asked)}",
-                **applied,
-            }
-        )
+            return format_json(
+                {
+                    "summary": f"Provisioned camera {camera_id}: {', '.join(asked)}",
+                    **applied,
+                }
+            )
+
+        return await finish_once_started(_apply)
 
 
 __all__ = ["register"]

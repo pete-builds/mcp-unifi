@@ -468,17 +468,17 @@ def test_write_lock_is_released_with_its_backend() -> None:
     """Codex round 3: locks keyed by id() outlived their backend."""
     import gc
 
-    from mcp_unifi.modules.network import mdns
+    from mcp_unifi import backends
 
     class FakeBackend:
         pass
 
     backend = FakeBackend()
-    lock = mdns._write_lock(backend)
-    assert mdns._write_lock(backend) is lock
+    lock = backends.write_lock(backend)
+    assert backends.write_lock(backend) is lock
     del backend
     gc.collect()
-    assert all(not isinstance(k, FakeBackend) for k in mdns._WRITE_LOCKS)
+    assert all(not isinstance(k, FakeBackend) for k in backends._WRITE_LOCKS)
 
 
 # --- Opus review notes (PR #295) ----------------------------------------------

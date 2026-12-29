@@ -87,7 +87,7 @@ KNOWN_PRODUCERS: frozenset[tuple[str, str, str]] = frozenset(
         ("modules/network/_common.py", "err", "make_err"),
         # The three composites' failure envelopes, rollback and outcome unknown.
         ("modules/network/composites.py", "_failure", ""),
-        ("modules/network/backup.py", "_execute", "restore_config"),
+        ("modules/network/backup.py", "_apply", "_execute"),
         ("modules/network/clients.py", "update_clients", "register"),
         ("modules/protect/__init__.py", "_fail", "provision_camera"),
         ("scoping.py", "refusal_result", ""),

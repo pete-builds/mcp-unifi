@@ -21,12 +21,14 @@ import copy
 import json
 from typing import Any
 
+import anyio
 import pytest
 from fastmcp import FastMCP
 from hypothesis import HealthCheck, given
 from hypothesis import settings as hyp_settings
 from hypothesis import strategies as st
 
+from mcp_unifi.backends import StubBackend
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import Settings
@@ -1604,6 +1606,31 @@ async def test_an_unknown_outcome_stops_the_restore_without_rolling_back(
     assert any(a.get("result") == "created" and a["type"] == "wlans" for a in result["partial"])
     # The rule did land; the report says it may have.
     assert any(r.get("name") == rule_name for r in fresh_state.firewall_rules)
+
+
+async def test_a_restore_cancelled_midway_still_finishes(
+    fresh_state: StubState, fresh_server: FastMCP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client timeout between two creates left the site with half its records back."""
+    rule_name = fresh_state.firewall_rules[0]["name"]
+    backup_json = json.dumps(await _call(fresh_server, "backup_config", {}))
+    fresh_state.delete_wlan(fresh_state.wlans[0]["_id"])
+    fresh_state.delete_firewall_rule(fresh_state.firewall_rules[0]["_id"])
+    create = StubBackend.create_wlan
+
+    with anyio.CancelScope() as caller:
+
+        async def cancelled_while_creating(self: StubBackend, payload: dict[str, Any]) -> Any:
+            caller.cancel()
+            await anyio.lowlevel.checkpoint()
+            return await create(self, payload)
+
+        monkeypatch.setattr(StubBackend, "create_wlan", cancelled_while_creating)
+        await _restore_applying(fresh_server, backup_json)
+
+    # The rule is created after the WLAN whose create was interrupted.
+    assert rule_name in {r["name"] for r in fresh_state.firewall_rules}
+    assert fresh_state.wlans
 
 
 async def test_a_restore_that_deleted_anything_is_never_fully_rolled_back(
