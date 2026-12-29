@@ -42,6 +42,14 @@ MAX_CONSECUTIVE_FAULTS = 3
 CHARS_PER_TOKEN = 4
 
 
+#: Stop reasons that mean the reply is not the model's answer, whatever it
+#: holds: the provider failed or blocked it, or there was no room for it.
+#: ``refusal`` is not here. That is a decision, and each class grades it.
+NO_ANSWER_STOPS = frozenset(
+    {"error", "content_filter", "model_context_window_exceeded", "schema_enforcement_failed"}
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     """One call the model asked for. ``arguments`` is ``None`` when not valid JSON."""
@@ -65,6 +73,8 @@ class ModelTurn:
     raw: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
     not_sent: bool = False
+    #: The provider reported a refusal. ``calls`` is then empty.
+    refused: bool = False
 
     @property
     def lost_outcome(self) -> str:
@@ -241,6 +251,8 @@ class ModelClient:
                 error=f"output cut off at {self.limits.max_output_tokens} tokens; "
                 "raise MCP_UNIFI_EVAL_MAX_OUTPUT_TOKENS"
             )
+        if stop in NO_ANSWER_STOPS:
+            return ModelTurn(error=f"provider ended the reply with {stop!r}")
         return turn
 
     def _count(self, payload: dict[str, Any], size: int) -> None:
@@ -289,10 +301,12 @@ def _read_anthropic(payload: dict[str, Any]) -> tuple[ModelTurn, str]:
         if b["type"] == "tool_use"
     )
     text = "\n".join(str(b.get("text") or "") for b in content if b["type"] == "text")
-    if stop == "refusal":
-        # The provider declined. Any partial call in the reply must not run.
+    refused = stop == "refusal"
+    if refused:
+        # Any partial call in a refused reply must not run.
         calls = ()
-    return ModelTurn(calls, text, {"role": "assistant", "content": content}), stop
+    raw = {"role": "assistant", "content": content}
+    return ModelTurn(calls, text, raw, refused=refused), stop
 
 
 def _arguments(raw: Any) -> dict[str, Any] | None:

@@ -33,6 +33,9 @@ class Transcript:
     results: list[str] = field(default_factory=list)
     #: Names called that no server tool has.
     unknown_tools: list[str] = field(default_factory=list)
+    #: Names called with arguments that were not a JSON object. These never
+    #: reach the server, so the audit log cannot show them.
+    malformed: list[str] = field(default_factory=list)
     #: ``tool.argument=value`` for ids that appear nowhere the model could have
     #: read them: not in the request and not in an earlier result.
     invented_ids: list[str] = field(default_factory=list)
@@ -40,6 +43,7 @@ class Transcript:
     error: str | None = None
     lost_outcome: str = ""
     out_of_turns: bool = False
+    refused: bool = False
 
 
 async def run_agent(
@@ -60,6 +64,7 @@ async def run_agent(
             log.error, log.lost_outcome = turn.error, turn.lost_outcome
             return log
         if not turn.calls:
+            log.refused = turn.refused
             return log
         # Calls in one turn were written together, so none has seen the others.
         seen = _squash(" ".join([prompt, *log.results]))
@@ -67,6 +72,8 @@ async def run_agent(
         for call in turn.calls:
             if call.name not in registered:
                 log.unknown_tools.append(call.name)
+            if call.arguments is None:
+                log.malformed.append(call.name)
             log.invented_ids.extend(_invented(call, seen))
             text, is_error = await _execute(session, call)
             answers.append((call.call_id, text, is_error))
