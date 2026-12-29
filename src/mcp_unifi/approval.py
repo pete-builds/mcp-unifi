@@ -689,12 +689,17 @@ class ApprovalTickets:
         return None
 
     def finish(self, nonce: str, *, recorded: bool) -> None:
-        """End a claim: remove the ticket once recorded, or leave it for the next run."""
+        """End a claim: remove the ticket once recorded, or leave it for a later run.
+
+        A ticket left behind goes to the back, so one record that can never be
+        written does not keep :meth:`claim_due` from reaching the others.
+        """
         self._recording.discard(nonce)
-        if not recorded:
-            return
         ticket = self._tickets.pop(nonce, None)
         if ticket is None:
+            return
+        if not recorded:
+            self._tickets[nonce] = ticket
             return
         self._forget_old()
         forget_at = time.time() + max(self._ttl, RECORDED_RETENTION_SECONDS)
@@ -1299,7 +1304,9 @@ class ApprovalMiddleware(Middleware):
         of that record (``on_written``), which can be after this run has
         stopped waiting: the audit log writes a queued record in its place even
         if nobody waits (issue #292). Written, the ticket is removed. Failed
-        or dropped, it is released for the next run. So a record is never
+        or dropped, it goes to the back of the store for a later run, and this
+        run stops: a broken sink is tried once per run, not once per ticket,
+        and the next run starts with the others. So a record is never
         written twice and never lost to a write that failed late. A wait past
         the audit log's bound, or a cancelled recorder, leaves the ticket
         claimed for the write to settle. Returns whether every due question

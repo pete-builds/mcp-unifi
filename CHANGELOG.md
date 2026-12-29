@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **One audit record that cannot be written no longer holds up the others (#292).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
+
 ## [0.36.1] - 2026-12-24
 
 > **If you use `MCP_UNIFI_APPROVAL=elicit`, upgrade.** The approval prompt now shows the passphrase or password you are approving. The default `token` mode has no prompt. `audit_open_ports` counts port forwards correctly on Network 11 in both modes.

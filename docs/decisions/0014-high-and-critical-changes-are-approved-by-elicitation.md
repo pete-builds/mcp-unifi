@@ -123,7 +123,8 @@ one expired ticket, drops its queued action, writes the record, and then
 removes the ticket. A write that fails, or a recorder cancelled mid-write
 (natively or by anyio), leaves the ticket, which the next run records; nothing
 is shielded, and after a failed run the recorder waits 30 seconds before
-trying again. The write has no time limit of its own. The file sink writes in
+trying again. A ticket whose write failed goes to the back, so one record that
+can never be written does not hold up the others. The write has no time limit of its own. The file sink writes in
 a thread that no cancel can stop, so a recorder that gave up waiting would
 release the audit lock while its record was still landing: the record would
 arrive after a later one, which the chain verifier reports as reordered, and
