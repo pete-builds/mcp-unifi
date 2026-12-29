@@ -187,10 +187,12 @@ reason of the same kind. The audit and response redaction is unchanged.
 
 **Amended 2026-12-29: arguments the agent left out are named.** The prompt
 listed only what the agent sent, so a `create_port_forward` without `src` said
-nothing about being open to every address. One server line now names each
-argument left out, with the tool's own default. A default that is empty is shown
-as the name alone, because for an update it means "unchanged". Preview tools do
-not need the line: their prompt shows the resolved change.
+nothing about being open to every address. One server line now gives each
+argument left out with the tool's own default. A second line names the ones that
+are not set: an empty default, or the `0` or `-1` a tool uses for "not supplied".
+It says that on a new rule this means no limit, and on an existing item
+unchanged or automatic. Preview tools do not need the lines: their prompt shows
+the resolved change.
 
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).

@@ -469,6 +469,31 @@ def _by_digest(value: Any) -> str:
     return f"({len(text)} characters, SHA-256 {digest}; the plan below is what it changes)"
 
 
+def _is_unset(value: Any) -> bool:
+    """True for a default that stands for "not supplied" and is never sent as a value.
+
+    Tools with an integer argument that may be left out use ``0`` or ``-1`` for
+    it (``width_mhz``, ``pd_size``, ``prefix_id``). Shown as a value, it would
+    read as the setting the change makes.
+    """
+    return value is None or value == "" or (type(value) is int and value <= 0)
+
+
+def _left_out_lines(left_out: Mapping[str, Any]) -> list[str]:
+    """Server text: names and defaults come from the tool's own signature."""
+    unset = sorted(name for name, value in left_out.items() if _is_unset(value))
+    used = [f"{n}={quote_value(v)}" for n, v in sorted(left_out.items()) if n not in unset]
+    lines = []
+    if used:
+        lines.append(f"The agent did not send these, so the tool uses: {', '.join(used)}.")
+    if unset:
+        lines.append(
+            f"Not set: {', '.join(unset)}. On a new rule, not set means no limit (any). "
+            "On an existing item, it means unchanged or automatic."
+        )
+    return lines
+
+
 def build_approval_prompt(
     *,
     tool_name: str,
@@ -507,15 +532,7 @@ def build_approval_prompt(
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
     if left_out:
-        # Server text: names and defaults come from the tool's own signature.
-        lines.append(
-            "Arguments the agent did not send, with the default the tool uses: "
-            + ", ".join(
-                name if value in (None, "") else f"{name}={quote_value(value)}"
-                for name, value in sorted(left_out.items())
-            )
-            + "."
-        )
+        lines.extend(_left_out_lines(left_out))
     secret_shown = _holds_secret(shown)
     lines.extend(
         # Size and digest of the value as sent: the digest identifies the

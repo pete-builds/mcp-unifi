@@ -800,8 +800,10 @@ SERVER_LINES = [
     r"A name or note there is only a label and can be changed without approval\. "
     r"Check the addresses and ids\.",
     # Names and defaults from the tool's own signature, never a value sent.
-    r"Arguments the agent did not send, with the default the tool uses: "
-    r"[a-z_0-9]+(=[a-zA-Z0-9\"./]+)?(, [a-z_0-9]+(=[a-zA-Z0-9\"./]+)?)*\.",
+    r"The agent did not send these, so the tool uses: "
+    r"[a-z_0-9]+=[a-zA-Z0-9\"./]+(, [a-z_0-9]+=[a-zA-Z0-9\"./]+)*\.",
+    r"Not set: [a-z_0-9]+(, [a-z_0-9]+)*\. On a new rule, not set means no limit \(any\)\. "
+    r"On an existing item, it means unchanged or automatic\.",
 ]
 
 
@@ -2673,11 +2675,17 @@ async def test_prompt_names_the_defaults_the_agent_left_out(
             "create_port_forward", {**forward, "src": "192.0.2.7"}, raise_on_error=False
         )
     open_to_all, narrowed = person.prompts
-    line = next(ln for ln in open_to_all.splitlines() if ln.startswith("Arguments the agent did"))
+    line = next(ln for ln in open_to_all.splitlines() if ln.startswith("The agent did not send"))
     assert 'src="any"' in line and "enabled=true" in line
     assert "dry_run" not in line and "controller" not in line
     assert 'src="any"' not in narrowed
     assert f'{DATA_LINE_PREFIX}argument src: "192.0.2.7"' in narrowed
+
+
+def _unset(prompt: str) -> set[str]:
+    """The argument names on the prompt's "Not set" line."""
+    line = next(ln for ln in prompt.splitlines() if ln.startswith("Not set: "))
+    return set(line.removeprefix("Not set: ").split(". ")[0].split(", "))
 
 
 @pytest.mark.asyncio
@@ -2690,4 +2698,53 @@ async def test_prompt_shows_an_empty_default_as_the_name_alone(stub_state: StubS
             {"group_id": "g1", "members": ["10.0.0.1"]},
             raise_on_error=False,
         )
-    assert "with the default the tool uses: name." in person.prompts[0]
+    assert _unset(person.prompts[0]) == {"name"}
+    assert "On an existing item, it means unchanged or automatic." in person.prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_prompt_says_a_new_rule_without_an_address_has_no_limit(
+    stub_state: StubState,
+) -> None:
+    person = Person(DECLINE)
+    rule = {"name": "in", "action": "accept", "ruleset": "WAN_IN", "dst_address": "10.0.0.5"}
+    async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
+        await client.call_tool("create_firewall_rule", rule, raise_on_error=False)
+    unset = _unset(person.prompts[0])
+    assert {"src_address", "src_port"} <= unset
+    assert "dst_address" not in unset
+    assert "On a new rule, not set means no limit (any)." in person.prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_a_placeholder_number_is_never_shown_as_the_value_used(
+    stub_state: StubState,
+) -> None:
+    """``0`` and ``-1`` stand for "not supplied" in these tools.
+
+    The list is exact on purpose: a new tool whose real default is ``0`` or
+    below must not be hidden as "not set" unnoticed.
+    """
+    server = _server(stub_state)
+    placeholders = {
+        (tool.name, name)
+        for tool in await server.list_tools()
+        if risk_of(tool.name) in ("high", "critical")
+        for name, value in approval._left_out(tool, {}).items()
+        if type(value) is int and value <= 0
+    }
+    assert placeholders == {
+        ("set_radio_channel", "width_mhz"),
+        ("set_radio_min_rssi", "rssi_dbm"),
+        ("set_radio_tx_power", "power_dbm"),
+        ("set_lan_ipv6", "prefix_id"),
+        ("set_wan_ipv6", "pd_size"),
+    }
+    for tool_name, name in placeholders:
+        tool = await server.get_tool(tool_name)
+        assert tool is not None
+        prompt = build_approval_prompt(
+            tool_name=tool_name, tier="high", arguments={}, left_out=approval._left_out(tool, {})
+        )
+        assert name in _unset(prompt)
+        assert f"{name}=" not in prompt
