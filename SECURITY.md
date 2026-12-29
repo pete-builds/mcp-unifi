@@ -65,8 +65,11 @@ Behavior depends on transport:
   `password`/`passwd`/`x_password`, `secret`, `token`, `psk`,
   `pre_shared_key`/`preshared_key`, `private_key`/`privkey`, the device
   management and mesh keys `authkey`/`vwirekey`, the OpenVPN key fields, the
-  Access visitor `pass_code`/`passcode`, the Access PIN and card number
-  (`pin_code`, `card_id`, `nfc_id`), and the Protect RTSP alias and stream URL.
+  config files of VPN client networks, WEP and remote syslog keys, the Access
+  visitor `pass_code`/`passcode`, the Access PIN and card number (`pin_code`,
+  `card_id`, `nfc_id`), the Protect RTSP alias and stream URL, and Protect
+  camera share links. The `server` of a Dynamic DNS entry shows only its
+  host, because a custom update URL can hold a secret.
 - The structured logger scrubs those keys from any log record, and the audit
   log applies the same scrub to tool kwargs and results before writing.
 - Every tool response is redacted to `[REDACTED]` by the serialiser it
