@@ -69,7 +69,7 @@ from mcp_unifi.modules.network._zone_policy import (
     service_policy,
     site_is_zone_based,
 )
-from mcp_unifi.redaction import redact
+from mcp_unifi.redaction import marker_refusal, redact
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -410,6 +410,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """
         if not 2 <= vlan_id <= 4094:
             return err(f"vlan_id {vlan_id} out of range (2-4094)")
+        refusal = marker_refusal({"passphrase": passphrase})
+        if refusal:
+            return err(refusal)
 
         iot_subnet = normalize_ip_subnet(
             subnet or settings.iot_subnet_template.format(vlan_id=vlan_id)
@@ -970,6 +973,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """
         if not 2 <= vlan_id <= 4094:
             return err(f"vlan_id {vlan_id} out of range (2-4094)")
+        refusal = marker_refusal({"passphrase": passphrase})
+        if refusal:
+            return err(refusal)
 
         guest_subnet = normalize_ip_subnet(
             subnet or settings.iot_subnet_template.format(vlan_id=vlan_id)
