@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType
 
@@ -50,3 +51,11 @@ def test_the_form_defaults_start_read_only_on_sample_data(
     # An absolute path: a desktop app can start the server in a folder it cannot write to.
     assert env["MCP_UNIFI_AUDIT_PATH"] == f"{tmp_path / 'h'}/.mcp-unifi/audit.jsonl"
     assert not any("${" in text for text in [*command, *env.values()])
+
+
+def test_the_workflow_pins_every_action_by_commit() -> None:
+    """A tag can be moved to other code; a full commit SHA cannot."""
+    text = (REPO_ROOT / ".github/workflows/mcpb-experimental.yml").read_text(encoding="utf-8")
+    uses = re.findall(r"uses:\s*(\S.*)", text)
+    assert len(uses) >= 6, uses
+    assert [u for u in uses if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*", u)] == []
