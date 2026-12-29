@@ -11,7 +11,7 @@ A client that supports MCP can use mcp-unifi in one of two ways. File names and 
 | Setting | Value |
 |---|---|
 | Command | `uvx` |
-| Arguments | `--from`, `git+https://github.com/pete-builds/mcp-unifi@v0.36.1`, `mcp-unifi` |
+| Arguments | `--from`, `git+https://github.com/pete-builds/mcp-unifi@v0.36.2`, `mcp-unifi` |
 | Environment | `MCP_TRANSPORT=stdio`, `STUB_MODE=false`, `MCP_UNIFI_READONLY=true`, `UNIFI_HOST`, `UNIFI_API_KEY` |
 
 Many clients use this JSON shape:
@@ -23,7 +23,7 @@ Many clients use this JSON shape:
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/pete-builds/mcp-unifi@v0.36.1",
+        "git+https://github.com/pete-builds/mcp-unifi@v0.36.2",
         "mcp-unifi"
       ],
       "env": {

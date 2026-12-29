@@ -17,7 +17,7 @@ In the editor, open Cline's **MCP Servers** panel, then **Configure**, then **Co
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/pete-builds/mcp-unifi@v0.36.1",
+        "git+https://github.com/pete-builds/mcp-unifi@v0.36.2",
         "mcp-unifi"
       ],
       "env": {
