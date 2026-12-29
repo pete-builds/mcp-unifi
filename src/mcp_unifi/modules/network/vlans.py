@@ -22,7 +22,7 @@ from mcp_unifi.modules.network._common import (
 )
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._verify import verified_update
-from mcp_unifi.redaction import redact
+from mcp_unifi.redaction import marker_refusal, redact
 from mcp_unifi.untrusted import lookalike_key
 
 if TYPE_CHECKING:
@@ -300,6 +300,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it.
         """
+        refusal = marker_refusal(updates)
+        if refusal:
+            return err(refusal)
         # Same input handling as create_vlan: a network-form subnet
         # (10.0.60.0/24) is promoted to the gateway form UniFi stores
         # (10.0.60.1/24); update_vlan used to write the network form verbatim,
