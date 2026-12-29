@@ -479,17 +479,48 @@ def _is_unset(value: Any) -> bool:
     return value is None or value == "" or (type(value) is int and value <= 0)
 
 
-def _left_out_lines(left_out: Mapping[str, Any]) -> list[str]:
+#: The arguments that narrow what a new rule matches. Only here does leaving one
+#: out widen the change, so only here does the prompt say "any".
+MATCH_ARGUMENTS: Mapping[str, frozenset[str]] = {
+    "create_firewall_rule": frozenset(
+        {
+            "src_address",
+            "dst_address",
+            "src_networkconf_id",
+            "dst_networkconf_id",
+            "src_firewallgroup_ids",
+            "dst_firewallgroup_ids",
+            "src_port",
+            "dst_port",
+        }
+    ),
+    "create_firewall_policy": frozenset(
+        {
+            "source_network_ids",
+            "destination_network_ids",
+            "source_addresses",
+            "destination_addresses",
+            "destination_ports",
+            "connection_states",
+        }
+    ),
+}
+
+
+def _left_out_lines(tool_name: str, left_out: Mapping[str, Any]) -> list[str]:
     """Server text: names and defaults come from the tool's own signature."""
-    unset = sorted(name for name, value in left_out.items() if _is_unset(value))
+    unset = {name for name, value in left_out.items() if _is_unset(value)}
+    no_limit = unset & MATCH_ARGUMENTS.get(tool_name, frozenset())
     used = [f"{n}={quote_value(v)}" for n, v in sorted(left_out.items()) if n not in unset]
     lines = []
     if used:
         lines.append(f"The agent did not send these, so the tool uses: {', '.join(used)}.")
-    if unset:
+    if no_limit:
+        lines.append(f"The rule has no limit (any) on: {', '.join(sorted(no_limit))}.")
+    if unset - no_limit:
         lines.append(
-            f"Not set: {', '.join(unset)}. On a new rule, not set means no limit (any). "
-            "On an existing item, it means unchanged or automatic."
+            "Not sent, so the tool picks a default or leaves it out: "
+            f"{', '.join(sorted(unset - no_limit))}."
         )
     return lines
 
@@ -532,7 +563,7 @@ def build_approval_prompt(
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
     if left_out:
-        lines.extend(_left_out_lines(left_out))
+        lines.extend(_left_out_lines(tool_name, left_out))
     secret_shown = _holds_secret(shown)
     lines.extend(
         # Size and digest of the value as sent: the digest identifies the

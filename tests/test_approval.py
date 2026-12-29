@@ -802,8 +802,8 @@ SERVER_LINES = [
     # Names and defaults from the tool's own signature, never a value sent.
     r"The agent did not send these, so the tool uses: "
     r"[a-z_0-9]+=[a-zA-Z0-9\"./]+(, [a-z_0-9]+=[a-zA-Z0-9\"./]+)*\.",
-    r"Not set: [a-z_0-9]+(, [a-z_0-9]+)*\. On a new rule, not set means no limit \(any\)\. "
-    r"On an existing item, it means unchanged or automatic\.",
+    r"The rule has no limit \(any\) on: [a-z_0-9]+(, [a-z_0-9]+)*\.",
+    r"Not sent, so the tool picks a default or leaves it out: [a-z_0-9]+(, [a-z_0-9]+)*\.",
 ]
 
 
@@ -2682,10 +2682,14 @@ async def test_prompt_names_the_defaults_the_agent_left_out(
     assert f'{DATA_LINE_PREFIX}argument src: "192.0.2.7"' in narrowed
 
 
-def _unset(prompt: str) -> set[str]:
-    """The argument names on the prompt's "Not set" line."""
-    line = next(ln for ln in prompt.splitlines() if ln.startswith("Not set: "))
-    return set(line.removeprefix("Not set: ").split(". ")[0].split(", "))
+NO_LIMIT = "The rule has no limit (any) on: "
+NOT_SENT = "Not sent, so the tool picks a default or leaves it out: "
+
+
+def _names(prompt: str, head: str) -> set[str]:
+    """The argument names on the prompt line that starts with ``head``, if there is one."""
+    lines = [ln for ln in prompt.splitlines() if ln.startswith(head)]
+    return {n for ln in lines for n in ln.removeprefix(head).rstrip(".").split(", ")}
 
 
 @pytest.mark.asyncio
@@ -2698,8 +2702,8 @@ async def test_prompt_shows_an_empty_default_as_the_name_alone(stub_state: StubS
             {"group_id": "g1", "members": ["10.0.0.1"]},
             raise_on_error=False,
         )
-    assert _unset(person.prompts[0]) == {"name"}
-    assert "On an existing item, it means unchanged or automatic." in person.prompts[0]
+    assert _names(person.prompts[0], NOT_SENT) == {"name"}
+    assert "any" not in person.prompts[0]
 
 
 @pytest.mark.asyncio
@@ -2710,10 +2714,51 @@ async def test_prompt_says_a_new_rule_without_an_address_has_no_limit(
     rule = {"name": "in", "action": "accept", "ruleset": "WAN_IN", "dst_address": "10.0.0.5"}
     async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
         await client.call_tool("create_firewall_rule", rule, raise_on_error=False)
-    unset = _unset(person.prompts[0])
-    assert {"src_address", "src_port"} <= unset
-    assert "dst_address" not in unset
-    assert "On a new rule, not set means no limit (any)." in person.prompts[0]
+    assert _names(person.prompts[0], NO_LIMIT) == {
+        "src_address",
+        "src_networkconf_id",
+        "dst_networkconf_id",
+        "src_firewallgroup_ids",
+        "dst_firewallgroup_ids",
+        "src_port",
+        "dst_port",
+    }
+    assert _names(person.prompts[0], NOT_SENT) == set()
+
+
+@pytest.mark.asyncio
+async def test_a_service_without_ports_does_not_read_as_all_ports(stub_state: StubState) -> None:
+    """``ports`` left out creates only the lease, so "any" would be the opposite of true."""
+    person = Person(DECLINE)
+    network_id = stub_state.networks[0]["_id"]
+    service = {
+        "name": "plex",
+        "mac": "aa:bb:cc:00:00:01",
+        "ip": "10.0.0.5",
+        "network_id": network_id,
+    }
+    async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
+        await client.call_tool("provision_homelab_service", service, raise_on_error=False)
+    assert _names(person.prompts[0], NOT_SENT) == {"ports"}
+    assert "no limit" not in person.prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_only_match_fields_of_the_two_rule_tools_are_called_unlimited(
+    stub_state: StubState,
+) -> None:
+    server = _server(stub_state)
+    for tool in await server.list_tools():
+        if risk_of(tool.name) not in ("high", "critical"):
+            continue
+        left_out = approval._left_out(tool, {})
+        prompt = build_approval_prompt(
+            tool_name=tool.name, tier="high", arguments={}, left_out=left_out
+        )
+        unlimited = _names(prompt, NO_LIMIT)
+        assert unlimited == approval.MATCH_ARGUMENTS.get(tool.name, frozenset()), tool.name
+        unset = {n for n, v in left_out.items() if approval._is_unset(v)}
+        assert unlimited | _names(prompt, NOT_SENT) == unset
 
 
 @pytest.mark.asyncio
@@ -2746,5 +2791,5 @@ async def test_a_placeholder_number_is_never_shown_as_the_value_used(
         prompt = build_approval_prompt(
             tool_name=tool_name, tier="high", arguments={}, left_out=approval._left_out(tool, {})
         )
-        assert name in _unset(prompt)
+        assert name in _names(prompt, NOT_SENT)
         assert f"{name}=" not in prompt
