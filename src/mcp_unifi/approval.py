@@ -469,6 +469,62 @@ def _by_digest(value: Any) -> str:
     return f"({len(text)} characters, SHA-256 {digest}; the plan below is what it changes)"
 
 
+def _is_unset(value: Any) -> bool:
+    """True for a default that stands for "not supplied" and is never sent as a value.
+
+    Tools with an integer argument that may be left out use ``0`` or ``-1`` for
+    it (``width_mhz``, ``pd_size``, ``prefix_id``). Shown as a value, it would
+    read as the setting the change makes.
+    """
+    return value is None or value == "" or (type(value) is int and value <= 0)
+
+
+#: The arguments that narrow what a new rule matches. Only here does leaving one
+#: out widen the change, so only here does the prompt say "any".
+MATCH_ARGUMENTS: Mapping[str, frozenset[str]] = {
+    "create_firewall_rule": frozenset(
+        {
+            "src_address",
+            "dst_address",
+            "src_networkconf_id",
+            "dst_networkconf_id",
+            "src_firewallgroup_ids",
+            "dst_firewallgroup_ids",
+            "src_port",
+            "dst_port",
+        }
+    ),
+    "create_firewall_policy": frozenset(
+        {
+            "source_network_ids",
+            "destination_network_ids",
+            "source_addresses",
+            "destination_addresses",
+            "destination_ports",
+            "connection_states",
+        }
+    ),
+}
+
+
+def _left_out_lines(tool_name: str, left_out: Mapping[str, Any]) -> list[str]:
+    """Server text: names and defaults come from the tool's own signature."""
+    unset = {name for name, value in left_out.items() if _is_unset(value)}
+    no_limit = unset & MATCH_ARGUMENTS.get(tool_name, frozenset())
+    used = [f"{n}={quote_value(v)}" for n, v in sorted(left_out.items()) if n not in unset]
+    lines = []
+    if used:
+        lines.append(f"The agent did not send these, so the tool uses: {', '.join(used)}.")
+    if no_limit:
+        lines.append(f"The rule has no limit (any) on: {', '.join(sorted(no_limit))}.")
+    if unset - no_limit:
+        lines.append(
+            "Not sent, so the tool picks a default or leaves it out: "
+            f"{', '.join(sorted(unset - no_limit))}."
+        )
+    return lines
+
+
 def build_approval_prompt(
     *,
     tool_name: str,
@@ -476,6 +532,7 @@ def build_approval_prompt(
     arguments: Mapping[str, Any],
     target: Mapping[str, Any] | None = None,
     controller: str | None = None,
+    left_out: Mapping[str, Any] | None = None,
 ) -> str:
     """Build the question shown to the person, entirely server side.
 
@@ -483,7 +540,8 @@ def build_approval_prompt(
     only asks about a registered, tiered tool). Everything else is data and
     goes on :data:`DATA_LINE_PREFIX` lines, whole. ``controller`` is the name
     the call resolves to; when the agent asked for it by another name (the
-    ``default`` alias), that name is shown too.
+    ``default`` alias), that name is shown too. ``left_out`` maps each argument
+    the agent did not send to the tool's own default (:func:`_left_out`).
 
     Raises:
         PromptTooLargeError: the whole change does not fit in one prompt.
@@ -504,6 +562,8 @@ def build_approval_prompt(
         lines.extend(_value_lines("controller as the agent named it", requested))
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
+    if left_out:
+        lines.extend(_left_out_lines(tool_name, left_out))
     secret_shown = _holds_secret(shown)
     lines.extend(
         # Size and digest of the value as sent: the digest identifies the
@@ -840,6 +900,21 @@ def _is_dry_run(tool: Tool, arguments: Mapping[str, Any]) -> bool:
     return value is True
 
 
+def _left_out(tool: Tool, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The defaults that apply to this call because the agent did not send a value.
+
+    A port forward sent without ``src`` is open to every address, and the person
+    is told so. ``controller`` has its own prompt line, and a call with
+    ``dry_run`` on is never asked about.
+    """
+    properties = (tool.parameters or {}).get("properties") or {}
+    return {
+        name: spec.get("default")
+        for name, spec in properties.items()
+        if name not in arguments and name not in ("controller", "dry_run")
+    }
+
+
 #: One argument checker per tool function, built on first use.
 _CHECKERS: dict[Any, TypeAdapter[Any]] = {}
 
@@ -1023,7 +1098,11 @@ class ApprovalMiddleware(Middleware):
                     context, call_next, fastmcp_context, tool_name, tier, arguments, modern
                 )
             prompt = _prompt_or_refuse(
-                tool_name=tool_name, tier=tier, arguments=arguments, controller=controller
+                tool_name=tool_name,
+                tier=tier,
+                arguments=arguments,
+                controller=controller,
+                left_out=_left_out(tool, arguments),
             )
             if modern:
                 return self._ask_modern(tool_name, arguments, prompt, pending=None)

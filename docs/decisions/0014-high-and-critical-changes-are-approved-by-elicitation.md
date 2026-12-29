@@ -186,6 +186,16 @@ So a live record shows how many private pre-shared keys there are and which
 network each grants, and never a password. A new path is added only with a
 reason of the same kind. The audit and response redaction is unchanged.
 
+**Amended 2026-12-29: arguments the agent left out are named.** The prompt
+listed only what the agent sent, so a `create_port_forward` without `src` said
+nothing about being open to every address. One server line now gives each
+argument left out with the tool's own default. The ones with no value (an empty
+default, or the `0` or `-1` a tool uses for "not supplied") are named apart. For
+a match field of `create_firewall_rule` or `create_firewall_policy` the prompt
+says the rule has no limit on it. For every other argument it says that the tool
+picks a default or leaves it out. Preview tools do not need the lines: their
+prompt shows the resolved change.
+
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).
 A change that cannot be shown whole is refused, never asked about in part:

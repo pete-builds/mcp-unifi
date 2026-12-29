@@ -138,3 +138,25 @@ def test_mismatches_reports_each_kind_of_drift(
         assert problems == []
     else:
         assert any(expected in p for p in problems), problems
+
+
+#: Workflows whose every action is pinned by full commit SHA. A tag can be moved to
+#: other code by whoever controls the action's repository; a SHA cannot. Dependabot
+#: updates the SHA and the version in the comment together.
+SHA_PINNED_WORKFLOWS = (
+    "ci.yml",
+    "dependabot-auto-merge.yml",
+    "lockfile-drift.yml",
+    "lockfile-recompile.yml",
+)
+
+_USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S.*)$", re.MULTILINE)
+_PINNED = re.compile(r"[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*")
+
+
+@pytest.mark.parametrize("workflow", SHA_PINNED_WORKFLOWS)
+def test_every_action_in_the_workflow_is_pinned_by_sha(workflow: str) -> None:
+    text = (REPO_ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+    uses = _USES.findall(text)
+    assert uses, "the pattern no longer finds any action"
+    assert [u for u in uses if not _PINNED.fullmatch(u.strip())] == []
