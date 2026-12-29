@@ -144,9 +144,18 @@ class ProtectClient:
 
     @staticmethod
     def _ensure_list(result: Any) -> list[UniFiRecord]:
+        """A list read's records. No body is an empty list; any other shape raises.
+
+        Turned into ``[]``, an error object read as "no cameras" or "no motion".
+        """
+        if result is None:
+            return []
         if isinstance(result, list):
             return [item for item in result if isinstance(item, dict)]
-        return []
+        raise UniFiError(
+            f"Protect returned {type(result).__name__} where a list was expected; "
+            "the console's API may have changed"
+        )
 
     def _require_internal(self, operation: str) -> None:
         if self.api_mode == "integration":

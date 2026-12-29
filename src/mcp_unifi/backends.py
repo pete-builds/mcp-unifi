@@ -957,7 +957,16 @@ class RealBackend:
         return await self.client.get_setting(key)
 
     async def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord:
-        return await self.client.set_setting(key, patch)
+        record = await self.client.set_setting(key, patch)
+        # A 2xx with no record is still a successful write. Tools report the
+        # state from this record, and an empty one reads as "off".
+        if record:
+            return record
+        try:
+            return await self.client.get_setting(key)
+        except UniFiError as exc:
+            exc.outcome_unknown = True
+            raise
 
     async def get_global_network_config(self) -> UniFiRecord:
         return await self.client.get_global_network_config()

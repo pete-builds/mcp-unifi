@@ -139,6 +139,21 @@ def _hours_window(hours_back: int) -> tuple[int, int]:
     return start_ms, end_ms
 
 
+def _page_limit_error(fetched: int, matched: int, hours_back: int) -> str | None:
+    """Why "no matching events" cannot be claimed, or ``None`` when it can.
+
+    The filters run on one page of the newest events. A full page with no match
+    says nothing about the older events in the window, so ``[]`` would read as
+    a quiet camera.
+    """
+    if matched or fetched < MAX_LIMIT:
+        return None
+    return (
+        f"none of the {MAX_LIMIT} newest events match, and Protect returns at most that many, "
+        f"so older events in the last {hours_back} h were not read. Use a smaller hours_back."
+    )
+
+
 def _filter_by_camera(events: list[dict[str, Any]], camera_id: str) -> list[dict[str, Any]]:
     if not camera_id:
         return events
@@ -332,7 +347,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             # camera filter ask for the widest page, filter, sort, then cut.
             fetch = MAX_LIMIT if camera_id else limit
             events = await backend.list_events(["motion"], start_ms, end_ms, fetch)
+            fetched = len(events)
             events = _filter_by_camera(events, camera_id)
+            if camera_id and (msg := _page_limit_error(fetched, len(events), hours_back)):
+                return err(msg)
             return format_json(_newest_first(events)[:limit])
         except UniFiError as exc:
             logger.exception("list_motion_events failed")
@@ -375,6 +393,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             raw = await backend.list_events(["smartDetectZone"], start_ms, end_ms, MAX_LIMIT)
             filtered = [evt for evt in raw if detection_type in (evt.get("smartDetectTypes") or [])]
             filtered = _filter_by_camera(filtered, camera_id)
+            if msg := _page_limit_error(len(raw), len(filtered), hours_back):
+                return err(msg)
             return format_json(_newest_first(filtered)[:limit])
         except UniFiError as exc:
             logger.exception("list_smart_detections failed")
@@ -628,6 +648,11 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         try:
             backend = resolve_backend(registry, controller, "protect")
             cameras = await backend.list_cameras()
+            if cameras and not any("isDoorbell" in c for c in cameras):
+                return err(
+                    "no camera record carries the isDoorbell field on this Protect API, so "
+                    "doorbells cannot be told apart from other cameras; use list_cameras"
+                )
             doorbells = [
                 {
                     "id": c.get("id") or c.get("_id"),
