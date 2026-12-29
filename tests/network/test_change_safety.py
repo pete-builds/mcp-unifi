@@ -193,6 +193,33 @@ async def test_a_composite_undoes_or_names_a_record_it_could_not_read_back(
         assert {kind: None, "external_id": "v1-new", "deleted": False} in result["rolled_back"]
 
 
+@pytest.mark.parametrize("kind", ["network", "wlan"])
+async def test_a_rollback_never_deletes_a_record_with_another_external_id(
+    stub_server: FastMCP, stub_state: StubState, kind: str
+) -> None:
+    """Every Network 11 record has an external_id, so only an exact match is ours."""
+
+    def records() -> list[dict[str, Any]]:
+        return stub_state.networks if kind == "network" else stub_state.wlans
+
+    records()[0]["external_id"] = "v1-theirs"
+    before = [r["_id"] for r in records()]
+    create = getattr(stub_state, f"create_{kind}")
+    ours: list[str] = []
+
+    def lands_unread(payload: dict[str, Any]) -> Any:
+        create(payload)
+        records()[-1]["external_id"] = "v1-ours"
+        ours.append(records()[-1]["_id"])
+        raise CreatedButUnreadError(kind, "v1-ours", "list failed")
+
+    setattr(stub_state, f"create_{kind}", lands_unread)
+    result = await _call(stub_server, "create_iot_network", IOT)
+
+    assert [r["_id"] for r in records()] == before
+    assert [a for a in result["rolled_back"] if kind in a] == [{kind: ours[0], "deleted": True}]
+
+
 # --- Overlapping writes -------------------------------------------------------
 
 
