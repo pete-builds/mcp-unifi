@@ -498,14 +498,14 @@ async def test_backup_with_hostile_names_restores_with_no_difference(
     network.wlans[0]["name"] = HOSTILE
     network.port_forwards[0]["name"] = "fwd\u2066x\u2069"
     network.firewall_groups[0]["name"] = "grp\x00\n"
-    network.networks[-1]["x_probe_note"] = BIG
+    network.networks[-1]["probe_note"] = BIG
 
     text = _text(await server.call_tool("backup_config", {}))
     # The text block is ASCII JSON: no hostile character renders raw in it.
     assert text.isascii()
     envelope = json.loads(text)
     assert envelope["resources"]["wlans"][0]["name"] == HOSTILE
-    assert envelope["resources"]["networks"][-1]["x_probe_note"] == BIG
+    assert envelope["resources"]["networks"][-1]["probe_note"] == BIG
 
     dry = await _call(server, "restore_config", {"backup_json": text, "dry_run": True})
     assert "error" not in dry, dry
@@ -708,7 +708,7 @@ PROBE_CLEAN = f"probe{REPLACEMENT} end"
 
 def _inject(obj: Any) -> None:
     if isinstance(obj, dict):
-        obj["x_probe_text"] = PROBE
+        obj["probe_text"] = PROBE
         for v in list(obj.values()):
             _inject(v)
     elif isinstance(obj, list):
