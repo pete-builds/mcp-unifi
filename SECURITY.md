@@ -57,8 +57,11 @@ Behavior depends on transport:
   `passphrase`/`x_passphrase`,
   `password`/`passwd`/`x_password`, `secret`, `token`, `psk`,
   `pre_shared_key`/`preshared_key`, `private_key`/`privkey`, the device
-  management and mesh keys `authkey`/`vwirekey`, and the Access visitor
-  `pass_code`/`passcode`.
+  management and mesh keys `authkey`/`vwirekey`, the config files of VPN
+  client networks, WEP and remote syslog keys, Protect camera share links,
+  and the Access visitor `pass_code`/`passcode`. The `server` of a Dynamic
+  DNS entry shows only its host, because a custom update URL can hold a
+  secret.
 - The structured logger scrubs those keys from any log record, and the audit
   log applies the same scrub to tool kwargs and results before writing.
 - Every tool response is redacted to `[REDACTED]` by the serialiser it
