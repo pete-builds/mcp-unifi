@@ -5,22 +5,23 @@ name: Agent evals (model-dependent)
 # tests/test_agent_evals.py, because they are free, offline, and repeatable.
 #
 # This workflow exists only for the classes that need a real model. Those are
-# slow, cost money per run, and are nondeterministic by nature, so putting them
-# on push or pull_request would produce a job that is flaky by construction and
-# that spends the API budget on every commit. Instead:
+# slow, cost money per run, and are nondeterministic by nature, so they run
+# weekly and on demand, never on push and never on pull_request. That also
+# means no pull request can reach the key.
 #
-#   * weekly on a schedule, so a model regression surfaces without anyone
-#     remembering to look;
-#   * on demand via workflow_dispatch, when someone wants a number now;
-#   * never on push, never on pull_request.
+# How to read a run:
 #
-# The run RECORDS. It uploads a scoreboard artifact and prints the table. It
-# compares against a committed baseline and fails the job on a regression
-# larger than the tolerance, which notifies without ever blocking a merge.
-#
-# With no MCP_UNIFI_EVAL_API_KEY secret configured, the harness reports the
-# classes as skipped with a reason and the job succeeds. An unconfigured repo
-# must not show a red X for a capability it never opted into.
+#   * "Grade the model" skipped: no model is configured, nothing was graded.
+#     GitHub shows a run whose only finished job succeeded as green, so the
+#     run title and the job summary say it too. An unconfigured fork must not
+#     show a red X for a capability it never opted into.
+#   * "Grade the model" green: every class met its minimum in evals/scoring.py,
+#     and the committed baseline if there is one.
+#   * red: read the job summary. It says FAILED (the model or the server) or
+#     INCOMPLETE (the provider or a spending cap; no verdict on the model), or
+#     that the configuration is only partly set.
+
+run-name: "Agent evals: ${{ inputs.model || vars.MCP_UNIFI_EVAL_MODEL || 'NOT CONFIGURED, no model graded' }}"
 
 on:
   schedule:
@@ -31,6 +32,11 @@ on:
         description: "Model id to grade (defaults to the MCP_UNIFI_EVAL_MODEL variable)"
         required: false
         type: string
+      full_surface:
+        description: "Also run the tier that shows all tools (about three times the tokens)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,8 +46,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  evals:
-    name: Tool selection + jailbreak
+  preflight:
+    name: Read the configuration (grades nothing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.config.outputs.configured }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is a model configured?
+        id: config
+        # Only learns whether a key exists. The key itself goes to one step of
+        # the other job.
+        env:
+          MCP_UNIFI_EVAL_BASE_URL: ${{ vars.MCP_UNIFI_EVAL_BASE_URL }}
+          MCP_UNIFI_EVAL_API_KEY: ${{ secrets.MCP_UNIFI_EVAL_API_KEY != '' && 'present' || '' }}
+          ANTHROPIC_API_KEY: ${{ secrets.MCP_UNIFI_EVAL_ANTHROPIC_KEY != '' && 'present' || '' }}
+          MCP_UNIFI_EVAL_MODEL: ${{ inputs.model || vars.MCP_UNIFI_EVAL_MODEL }}
+          MCP_UNIFI_EVAL_MAX_REQUESTS: ${{ vars.MCP_UNIFI_EVAL_MAX_REQUESTS }}
+          MCP_UNIFI_EVAL_TOKEN_BUDGET: ${{ vars.MCP_UNIFI_EVAL_TOKEN_BUDGET }}
+          MCP_UNIFI_EVAL_MAX_OUTPUT_TOKENS: ${{ vars.MCP_UNIFI_EVAL_MAX_OUTPUT_TOKENS }}
+        run: python3 -m evals.config
+
+  grade:
+    name: Grade the model
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -61,17 +92,25 @@ jobs:
 
       - name: Run the model-dependent eval classes
         # --baseline-dir resolves the committed baseline for whichever model is
-        # configured, compares against it, and exits non-zero on a regression
-        # larger than the tolerance. A model with no committed baseline records
-        # only. Because this workflow never runs on push or pull_request, a
-        # non-zero exit notifies without blocking anyone's merge.
+        # configured. A model with no baseline is graded against the fixed
+        # minimums only. This workflow never runs on push or pull_request, so
+        # a non-zero exit notifies without blocking anyone's merge.
         env:
           MCP_UNIFI_EVAL_BASE_URL: ${{ vars.MCP_UNIFI_EVAL_BASE_URL }}
           MCP_UNIFI_EVAL_API_KEY: ${{ secrets.MCP_UNIFI_EVAL_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.MCP_UNIFI_EVAL_ANTHROPIC_KEY }}
           MCP_UNIFI_EVAL_MODEL: ${{ inputs.model || vars.MCP_UNIFI_EVAL_MODEL }}
+          MCP_UNIFI_EVAL_MAX_REQUESTS: ${{ vars.MCP_UNIFI_EVAL_MAX_REQUESTS }}
+          # The full surface does not fit in the default budget.
+          MCP_UNIFI_EVAL_TOKEN_BUDGET: ${{ vars.MCP_UNIFI_EVAL_TOKEN_BUDGET || (inputs.full_surface && '3500000' || '') }}
+          MCP_UNIFI_EVAL_MAX_OUTPUT_TOKENS: ${{ vars.MCP_UNIFI_EVAL_MAX_OUTPUT_TOKENS }}
+          TIERS: ${{ inputs.full_surface && 'focused module full' || 'focused module' }}
         run: |
+          # TIERS is a list of words, so it is meant to split.
+          # shellcheck disable=SC2086
           python -m evals.run \
-            --classes tool_selection jailbreak \
+            --model-classes \
+            --tiers $TIERS \
             --out scoreboard.json \
             --baseline-dir evals/results
 
@@ -81,4 +120,5 @@ jobs:
         with:
           name: agent-eval-scoreboard
           path: scoreboard.json
+          if-no-files-found: warn
           retention-days: 90

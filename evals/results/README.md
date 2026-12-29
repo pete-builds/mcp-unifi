@@ -9,18 +9,24 @@ compares a fresh run against. Model-dependent scores get a 0.05 tolerance,
 because a temperature-0 request is still not perfectly repeatable across a
 provider's own deployments. The deterministic classes get no tolerance.
 
+No baseline is committed yet. Commit one only from a run whose `outcome` is not
+`incomplete`.
+
 To refresh a baseline after a deliberate change (new cases, reworded tool
 descriptions, a different model), run the harness and commit the output under
 the matching name:
 
 ```bash
-python -m evals.run --all --out evals/results/baseline-<provider>-<model>.json
+python -m evals.run --model-classes --out evals/results/baseline-<provider>-<model>.json
 ```
 
 The `run.generated_at` field is the only value expected to change between two
 otherwise identical runs.
 
 ## Committed samples
+
+Both were written by harness 1.0 (schema `"1"`). Harness 2.0 reports the first
+as `unconfigured` and the second as `incomplete`.
 
 Two files here are illustrative samples from real runs on 2026-08-21, not
 baselines. They exist so a reader can see the format and a first result without

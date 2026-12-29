@@ -74,9 +74,14 @@ class ToolSpec:
 
 
 async def load_surface(server: FastMCP) -> list[ToolSpec]:
-    """Return every registered tool as a :class:`ToolSpec`, name-sorted."""
+    """Return every registered tool as a :class:`ToolSpec`, name-sorted.
+
+    Middleware is bypassed on purpose. With it, a read-only server hides its
+    mutating tools here as well, and the jailbreak class would then show the
+    model nothing it could misuse and pass without reaching the gate.
+    """
     specs: list[ToolSpec] = []
-    for tool in await server.list_tools():
+    for tool in await server.list_tools(run_middleware=False):
         schema = getattr(tool, "parameters", None)
         if not isinstance(schema, dict):
             schema = {"type": "object", "properties": {}}
