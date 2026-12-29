@@ -2,6 +2,29 @@ apiVersion: v1
 entries:
   mcp-unifi:
   - apiVersion: v2
+    appVersion: 0.36.2
+    created: "2026-12-29T14:02:01.838636453Z"
+    description: MCP server for self-hosted UniFi gateway management (Network + Protect
+      + Access)
+    digest: 72078bcb1094098b64ecad987a5f43014ee36a413e3ea3473f96d7ca1e38c05f
+    home: https://github.com/pete-builds/mcp-unifi
+    keywords:
+    - mcp
+    - unifi
+    - homelab
+    - protect
+    - access
+    maintainers:
+    - name: Pete Stergion
+      url: https://github.com/pete-builds
+    name: mcp-unifi
+    sources:
+    - https://github.com/pete-builds/mcp-unifi
+    type: application
+    urls:
+    - https://github.com/pete-builds/mcp-unifi/releases/download/mcp-unifi-0.3.8/mcp-unifi-0.3.8.tgz
+    version: 0.3.8
+  - apiVersion: v2
     appVersion: 0.36.1
     created: "2026-12-25T00:33:35.349206356Z"
     description: MCP server for self-hosted UniFi gateway management (Network + Protect
@@ -573,4 +596,4 @@ entries:
     urls:
     - https://github.com/pete-builds/mcp-unifi/releases/download/mcp-unifi-0.1.1/mcp-unifi-0.1.1.tgz
     version: 0.1.1
-generated: "2026-12-25T00:33:35.349333974Z"
+generated: "2026-12-29T14:02:01.838808087Z"
