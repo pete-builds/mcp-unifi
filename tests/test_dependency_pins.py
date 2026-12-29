@@ -144,10 +144,16 @@ def test_mismatches_reports_each_kind_of_drift(
 #: other code by whoever controls the action's repository; a SHA cannot. Dependabot
 #: updates the SHA and the version in the comment together.
 SHA_PINNED_WORKFLOWS = (
+    "assertion-guard.yml",
     "ci.yml",
     "dependabot-auto-merge.yml",
+    "docs.yml",
+    "helm-release.yml",
     "lockfile-drift.yml",
     "lockfile-recompile.yml",
+    "mcpb-experimental.yml",
+    "publish-mcp.yml",
+    "release.yml",
 )
 
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S.*)$", re.MULTILINE)

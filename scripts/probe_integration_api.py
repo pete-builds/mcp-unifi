@@ -392,7 +392,7 @@ def _is_ports(text: str) -> bool:
 
 def _cut(items: list[Any]) -> list[Any]:
     """The first few entries, and always the gateway: several tools need that one."""
-    from mcp_unifi.modules.network.firmware import GATEWAY_TYPES
+    from mcp_unifi.clients.stats_shape import GATEWAY_TYPES
 
     kept = items[:CAPTURE_LIST_LIMIT]
     for item in items[CAPTURE_LIST_LIMIT:]:

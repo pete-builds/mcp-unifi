@@ -1997,7 +1997,11 @@ async def test_a_native_cancel_of_the_recorder_loses_no_record(tmp_path: Path) -
     assert len(gate.tickets) == 2
     stuck.set()
     sink.write = real_write  # type: ignore[method-assign]
-    await asyncio.sleep(0.05)
+    # The write ends on a real disk, which can be slow on a CI machine.
+    for _ in range(200):
+        if len(gate.tickets) == 1:
+            break
+        await asyncio.sleep(0.05)
     assert len(gate.tickets) == 1, "the written record did not settle its ticket"
     assert await gate.record_abandoned() is True
     records = _approval_records(path)

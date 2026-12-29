@@ -234,10 +234,12 @@ def test_a_write_cut_off_by_the_loop_ending_is_not_written_twice(tmp_path: Path)
 async def test_shutdown_writes_the_queued_records(tmp_path: Path) -> None:
     """Records still queued when the server stops are written, one slow write at a time."""
     path = tmp_path / "a.jsonl"
-    log = AuditLog(sink=SlowSink(path, 0.03), write_bound=0.1)
+    # Far enough apart that a slow disk on a CI machine does not make one write
+    # pass the bound.
+    log = AuditLog(sink=SlowSink(path, 0.4), write_bound=1.2)
     audit.set_audit_log(log)
     try:
-        # Queued, nobody waiting: the backlog (0.12s) is longer than the bound,
+        # Queued, nobody waiting: the backlog (1.6s) is longer than the bound,
         # but no single write is, so the log is slow, not stalled.
         callers = [asyncio.ensure_future(_emit(log, i)) for i in range(4)]
         await asyncio.sleep(0)
