@@ -23,7 +23,11 @@ from typing import Any, Literal
 
 import httpx
 
-from mcp_unifi.clients.errors import describe_error_body, parse_json_body
+from mcp_unifi.clients.errors import (
+    describe_error_body,
+    mark_gateway_ambiguous,
+    parse_json_body,
+)
 from mcp_unifi.clients.ids import path_segment
 from mcp_unifi.clients.retry import request_with_retry
 from mcp_unifi.clients.unifi import UniFiError
@@ -104,13 +108,15 @@ class ProtectClient:
             json=json,
         )
         if resp.status_code >= 400:
-            raise UniFiError(
+            error = UniFiError(
                 f"Protect {method} {path} returned {resp.status_code}"
                 f"{describe_error_body(resp, json)}"
             )
+            mark_gateway_ambiguous(error, method, resp.status_code, read=False)
+            raise error
         if not resp.content:
             return None
-        return parse_json_body(resp, f"Protect {method} {path}")
+        return parse_json_body(resp, f"Protect {method} {path}", writes=method != "GET")
 
     async def _request_bytes(self, method: str, path: str) -> bytes:
         """Issue a binary-returning request (snapshots, thumbnails) with one retry.

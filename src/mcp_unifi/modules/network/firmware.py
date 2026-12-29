@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY
 from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.mac import same_mac
+from mcp_unifi.clients.stats_shape import GATEWAY_TYPES
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -79,9 +80,6 @@ logger = logging.getLogger("mcp_unifi.network.firmware")
 
 #: Device types the rolling update installs, in the order they run.
 UPDATE_ORDER: tuple[str, ...] = ("uap", "usw")
-
-#: Gateway device types. Listed in the plan, never updated by the job.
-GATEWAY_TYPES: frozenset[str] = frozenset({"ugw", "udm", "uxg"})
 
 #: UniFi device ``state`` for "connected".
 STATE_CONNECTED = 1

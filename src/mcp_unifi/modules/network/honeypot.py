@@ -24,6 +24,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import CREATE, DESTRUCTIVE, READ_ONLY
+from mcp_unifi.backends import write_lock
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -197,41 +198,45 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         if subnet_err is not None:
             return err(subnet_err)
 
-        try:
-            record = await backend.get_setting("ips")
-        except UniFiError as exc:
-            logger.exception("create_honeypot ips lookup failed")
-            return err(str(exc))
+        # The honeypot list is written back whole.
+        async with write_lock(backend):
+            try:
+                record = await backend.get_setting("ips")
+            except UniFiError as exc:
+                logger.exception("create_honeypot ips lookup failed")
+                return err(str(exc))
 
-        existing = list(record.get("honeypot", []) or [])
-        for entry in existing:
-            if not isinstance(entry, dict):
-                continue
-            # The same network named by its other id is the same honeypot.
-            if entry.get("ip_address") == ip and same_network(
-                networks, entry.get("network_id"), network_id
-            ):
-                return err(f"honeypot already exists at {ip} on {network_id}")
+            existing = list(record.get("honeypot", []) or [])
+            for entry in existing:
+                if not isinstance(entry, dict):
+                    continue
+                # The same network named by its other id is the same honeypot.
+                if entry.get("ip_address") == ip and same_network(
+                    networks, entry.get("network_id"), network_id
+                ):
+                    return err(f"honeypot already exists at {ip} on {network_id}")
 
-        new_entry = {"network_id": network_id, "ip_address": ip, "version": "v4"}
-        updated = [*existing, new_entry]
-        patch: dict[str, Any] = {"honeypot": updated, "honeypot_enabled": True}
+            new_entry = {"network_id": network_id, "ip_address": ip, "version": "v4"}
+            updated = [*existing, new_entry]
+            patch: dict[str, Any] = {"honeypot": updated, "honeypot_enabled": True}
 
-        if dry_run:
-            return format_json(
-                {
-                    "dry_run": True,
-                    "controller": controller,
-                    "would_patch": {"setting_key": "ips", "patch": patch},
-                    "summary": (f"Would add honeypot {ip} on {network.get('name', network_id)}"),
-                }
-            )
+            if dry_run:
+                return format_json(
+                    {
+                        "dry_run": True,
+                        "controller": controller,
+                        "would_patch": {"setting_key": "ips", "patch": patch},
+                        "summary": (
+                            f"Would add honeypot {ip} on {network.get('name', network_id)}"
+                        ),
+                    }
+                )
 
-        try:
-            await backend.set_setting("ips", patch)
-        except UniFiError as exc:
-            logger.exception("create_honeypot failed")
-            return err(str(exc))
+            try:
+                await backend.set_setting("ips", patch)
+            except UniFiError as exc:
+                logger.exception("create_honeypot failed")
+                return err(str(exc))
         return format_json(_enrich(new_entry, networks))
 
     @mcp.tool(annotations=DESTRUCTIVE)
@@ -296,18 +301,19 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                 # so a snapshot taken at preview time would drop any honeypot
                 # added while the token was outstanding (and could switch the
                 # feature off). Only the previewed entry is removed.
-                current = await backend.get_setting("ips")
-                entries = list(current.get("honeypot", []) or [])
-                remaining = [
-                    e for e in entries if not (isinstance(e, dict) and _honeypot_id(e) == id)
-                ]
-                if len(remaining) == len(entries):
-                    return err(f"honeypot {id} not found")
-                patch: dict[str, Any] = {
-                    "honeypot": remaining,
-                    "honeypot_enabled": bool(remaining),
-                }
-                await backend.set_setting("ips", patch)
+                async with write_lock(backend):
+                    current = await backend.get_setting("ips")
+                    entries = list(current.get("honeypot", []) or [])
+                    remaining = [
+                        e for e in entries if not (isinstance(e, dict) and _honeypot_id(e) == id)
+                    ]
+                    if len(remaining) == len(entries):
+                        return err(f"honeypot {id} not found")
+                    patch: dict[str, Any] = {
+                        "honeypot": remaining,
+                        "honeypot_enabled": bool(remaining),
+                    }
+                    await backend.set_setting("ips", patch)
                 return format_json({"deleted": True, "honeypot_id": id})
             except UniFiError as exc:
                 logger.exception("delete_honeypot failed", extra={"honeypot_id": id})

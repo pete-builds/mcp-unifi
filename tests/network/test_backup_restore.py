@@ -21,12 +21,15 @@ import copy
 import json
 from typing import Any
 
+import anyio
 import pytest
 from fastmcp import FastMCP
 from hypothesis import HealthCheck, given
 from hypothesis import settings as hyp_settings
 from hypothesis import strategies as st
 
+from mcp_unifi.backends import StubBackend
+from mcp_unifi.clients.integration import CreatedButUnreadError
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import Settings
@@ -1621,6 +1624,31 @@ async def test_an_unknown_outcome_stops_the_restore_without_rolling_back(
     assert any(r.get("name") == rule_name for r in fresh_state.firewall_rules)
 
 
+async def test_a_restore_cancelled_midway_still_finishes(
+    fresh_state: StubState, fresh_server: FastMCP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client timeout between two creates left the site with half its records back."""
+    rule_name = fresh_state.firewall_rules[0]["name"]
+    backup_json = json.dumps(await _call(fresh_server, "backup_config", {}))
+    fresh_state.delete_wlan(fresh_state.wlans[0]["_id"])
+    fresh_state.delete_firewall_rule(fresh_state.firewall_rules[0]["_id"])
+    create = StubBackend.create_wlan
+
+    with anyio.CancelScope() as caller:
+
+        async def cancelled_while_creating(self: StubBackend, payload: dict[str, Any]) -> Any:
+            caller.cancel()
+            await anyio.lowlevel.checkpoint()
+            return await create(self, payload)
+
+        monkeypatch.setattr(StubBackend, "create_wlan", cancelled_while_creating)
+        await _restore_applying(fresh_server, backup_json)
+
+    # The rule is created after the WLAN whose create was interrupted.
+    assert rule_name in {r["name"] for r in fresh_state.firewall_rules}
+    assert fresh_state.wlans
+
+
 async def test_a_restore_that_deleted_anything_is_never_fully_rolled_back(
     fresh_state: StubState, fresh_server: FastMCP
 ) -> None:
@@ -1635,3 +1663,46 @@ async def test_a_restore_that_deleted_anything_is_never_fully_rolled_back(
 
     assert any(a.get("result") == "deleted" for a in result["partial"]), result["partial"]
     assert result["rollback_complete"] is False
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["found-later", "never-listed"])
+@pytest.mark.parametrize("kind", ["network", "wlan"])
+async def test_a_record_created_but_not_read_back_is_undone_or_named(
+    fresh_state: StubState, fresh_server: FastMCP, kind: str, listed: bool
+) -> None:
+    """The restore reported a complete rollback with the new record still on the site."""
+
+    def records() -> list[dict[str, Any]]:
+        return fresh_state.networks if kind == "network" else fresh_state.wlans
+
+    create = getattr(fresh_state, f"create_{kind}")
+    lost = create({"name": "Lab", "purpose": "corporate"})
+    backup_json = json.dumps(await _call(fresh_server, "backup_config", {}))
+    getattr(fresh_state, f"delete_{kind}")(lost["_id"])
+    names = [r["name"] for r in records()]
+
+    def lands_unread(payload: dict[str, Any]) -> Any:
+        create(payload)
+        if listed:
+            records()[-1]["external_id"] = "v1-lab"
+        raise CreatedButUnreadError(kind, "v1-lab", "list failed")
+
+    setattr(fresh_state, f"create_{kind}", lands_unread)
+    result = await _restore_applying(fresh_server, backup_json)
+
+    assert "v1 id v1-lab" in result["error"]
+    if listed:
+        assert result["rollback_complete"] is True
+        assert [r["name"] for r in records()] == names
+        assert [a["deleted"] for a in result["rolled_back"]] == [True]
+    else:
+        assert result["rollback_complete"] is False
+        assert result["rolled_back"] == [
+            {
+                "type": f"{kind}s",
+                "external_id": "v1-lab",
+                "deleted": False,
+                "reason": "created, but not found again by its Integration API id",
+            }
+        ]
+    assert [a["external_id"] for a in result["partial"] if "external_id" in a] == ["v1-lab"]

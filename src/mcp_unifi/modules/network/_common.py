@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Callable, Iterable
+import logging
+from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
+import anyio
+import anyio.lowlevel
+
+from mcp_unifi.clients.errors import UniFiError
 from mcp_unifi.config import Settings
 from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
@@ -14,6 +19,48 @@ from mcp_unifi.untrusted import neutralize_untrusted_text
 if TYPE_CHECKING:
     from mcp_unifi.backends import Backend
     from mcp_unifi.models import UniFiRecord
+
+
+logger = logging.getLogger("mcp_unifi.network.common")
+
+
+async def finish_once_started(apply: Callable[[], Awaitable[str]]) -> str:
+    """Run a multi-step change to its end even if the caller goes away.
+
+    A client timeout or a cancel arrives as a cancellation at the next
+    ``await``. It is not a :class:`UniFiError`, so in the middle of a composite
+    it skipped both the remaining steps and the rollback: an SSID was left
+    broadcasting with no isolation rule, and nothing told the caller. A change
+    already cancelled before it starts writes nothing. One that has started
+    finishes or rolls back, and its result reaches the audit log. Every request
+    has its own timeout, so this cannot hang.
+
+    It does not cover the server process itself being stopped.
+    """
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    with anyio.CancelScope(shield=True):
+        result = await apply()
+    return result
+
+
+async def created_private_id(
+    lister: Callable[[], Awaitable[list[UniFiRecord]]], external_id: str
+) -> str | None:
+    """The private ``_id`` of a record known only by its Integration API id.
+
+    For a rollback after :class:`CreatedButUnreadError`: by then the private
+    API usually shows the record. ``None`` when it does not, or cannot be read.
+    """
+    try:
+        for record in await lister():
+            found = record.get("_id")
+            if record.get("external_id") == external_id and isinstance(found, str) and found:
+                return found
+    except UniFiError as exc:
+        logger.error(
+            "rollback lookup failed", extra={"external_id": external_id, "error": str(exc)}
+        )
+    return None
 
 
 def dump_json(data: object) -> str:

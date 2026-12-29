@@ -88,10 +88,14 @@ def _created_id(created: Any, what: str) -> str:
     v1_id = created.get("id") if isinstance(created, dict) else None
     if isinstance(v1_id, str) and v1_id:
         return v1_id
-    raise UniFiError(
+    error = UniFiError(
         f"Integration API accepted the {what} create but returned no id; not retried on "
         f"the private API because the console may already hold the new {what}"
     )
+    # A caller that rolls back must say the object may be there, not that
+    # everything was undone.
+    error.outcome_unknown = True
+    raise error
 
 
 class IntegrationRejectedError(UniFiError):
@@ -188,7 +192,7 @@ class IntegrationWrites:
             raise error
         if not resp.content:
             return None
-        return parse_json_body(resp, f"UniFi Integration {method} {path}")
+        return parse_json_body(resp, f"UniFi Integration {method} {path}", writes=is_write)
 
     async def _site(self) -> str | None:
         if self._site_id is None:
@@ -288,6 +292,24 @@ class IntegrationWrites:
                 self._fallback("create", exc, "networks")
         return await self.client.create_network(payload)
 
+    @staticmethod
+    async def _read_back_updated(
+        lister: Callable[[], Awaitable[list[UniFiRecord]]], private_id: str, patch: dict[str, Any]
+    ) -> UniFiRecord:
+        """The private record after a PUT that landed, or what was written.
+
+        The change is on the console by now. A failed read here must not turn
+        into "update failed", nor a record missing from the list into "not
+        found": both invite a retry of a change already made.
+        """
+        try:
+            for record in await lister():
+                if record.get("_id") == private_id:
+                    return record
+        except UniFiError as exc:
+            logger.warning("update landed but could not be read back", extra={"error": str(exc)})
+        return {"_id": private_id, **patch}
+
     async def update_network(self, network_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
         if self._enabled("networks"):
             try:
@@ -310,10 +332,9 @@ class IntegrationWrites:
                     if body is not None:
                         await self._request("PUT", url, json=body)
                         self._used("update", "networks", v1_id)
-                        for record in await self.client.list_networks():
-                            if record.get("_id") == network_id:
-                                return record
-                        return None
+                        return await self._read_back_updated(
+                            self.client.list_networks, network_id, patch
+                        )
             except IntegrationRejectedError as exc:
                 self._fallback("update", exc, "networks")
         return await self.client.update_network(network_id, patch)
@@ -390,10 +411,7 @@ class IntegrationWrites:
                     if body is not None:
                         await self._request("PUT", url, json=body)
                         self._used("update", "wifi", v1_id)
-                        for record in await self.client.list_wlans():
-                            if record.get("_id") == wlan_id:
-                                return record
-                        return None
+                        return await self._read_back_updated(self.client.list_wlans, wlan_id, patch)
             except IntegrationRejectedError as exc:
                 self._fallback("update", exc, "wifi")
         return await self.client.update_wlan(wlan_id, patch)

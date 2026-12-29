@@ -12,16 +12,20 @@ audit + dry-run uniformly.
 
 from __future__ import annotations
 
+import asyncio
 import time
+import weakref
 from typing import Any, Protocol, runtime_checkable
 
 from mcp_unifi.clients.access import AccessClient
 from mcp_unifi.clients.access_stubs import AccessStubState
+from mcp_unifi.clients.errors import mark_accepted_but_unread
 from mcp_unifi.clients.integration import IntegrationWrites, WriteApi, ZoneFirewallState
 from mcp_unifi.clients.mac import normalize_mac, same_mac
 from mcp_unifi.clients.protect import ProtectClient
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from mcp_unifi.clients.stats_shape import (
+    GATEWAY_TYPES,
     shape_client_stats,
     shape_device_stats,
     shape_gateway_stats,
@@ -38,6 +42,24 @@ from mcp_unifi.clients.system_log import (
 from mcp_unifi.clients.unifi import UniFiClient, UniFiError
 from mcp_unifi.clients.zone_firewall_stubs import v1_network_id as stub_v1_network_id
 from mcp_unifi.models import UniFiRecord
+
+#: One lock per controller around a read, edit and write-back of a whole list
+#: or record. Two calls in this process would otherwise read the same list and
+#: the second write would drop the first one's edit (Codex review, PR #295).
+#: Keyed by the backend object, not the controller name, so "default" and the
+#: controller's own name share one lock (Codex review round 2).
+#: Weak keys: a lock lives exactly as long as its backend, so a rebuilt server
+#: never inherits a lock bound to an old event loop (Codex review round 3).
+#: It cannot see an edit made in the UniFi UI at the same moment.
+_WRITE_LOCKS: weakref.WeakKeyDictionary[object, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def write_lock(backend: object) -> asyncio.Lock:
+    """The lock for ``backend``. Not reentrant: never take it twice in one call."""
+    lock = _WRITE_LOCKS.get(backend)
+    if lock is None:
+        lock = _WRITE_LOCKS[backend] = asyncio.Lock()
+    return lock
 
 
 @runtime_checkable
@@ -632,6 +654,20 @@ class RealBackend:
         poe_mode: str | None,
         portconf_id: str | None,
     ) -> UniFiRecord | None:
+        # The whole override list is read, edited and sent back. Two ports set
+        # at once would each start from the same list, and the second write
+        # would undo the first.
+        async with write_lock(self.client):
+            return await self._set_port_state(device_mac, port_idx, enable, poe_mode, portconf_id)
+
+    async def _set_port_state(
+        self,
+        device_mac: str,
+        port_idx: int,
+        enable: bool | None,
+        poe_mode: str | None,
+        portconf_id: str | None,
+    ) -> UniFiRecord | None:
         devices = await self.client.list_devices()
         target = next((d for d in devices if same_mac(d.get("mac"), device_mac)), None)
         if target is None:
@@ -920,7 +956,7 @@ class RealBackend:
     async def get_gateway_stats(self) -> UniFiRecord:
         devices = await self.client.list_devices()
         gateway = next(
-            (d for d in devices if isinstance(d, dict) and d.get("type") in ("ugw", "udm")),
+            (d for d in devices if isinstance(d, dict) and d.get("type") in GATEWAY_TYPES),
             None,
         )
         if gateway is None:
@@ -1048,7 +1084,30 @@ class ProtectRealBackend:
     async def update_camera(self, camera_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
         record = await self.client.update_camera(camera_id, patch)
         if not record:
+            # A 2xx with no body says nothing about what was stored: read it.
+            try:
+                record = await self.client.get_camera(camera_id)
+            except UniFiError as exc:
+                mark_accepted_but_unread(exc)
+                raise
+        if not record:
             return None
+        # Protect can answer 200 and leave out a setting it does not know. For
+        # the privacy mask, "it worked" would then mean a camera still filming.
+        missed = [
+            f"{section}.{key}"
+            for section, inner in patch.items()
+            for key, value in inner.items()
+            if not isinstance(record.get(section), dict) or record[section].get(key) != value
+        ]
+        if missed:
+            error = UniFiError(
+                f"Protect accepted the request, but the camera record does not show "
+                f"{', '.join(missed)} as requested, so the change is not confirmed. This "
+                f"Protect version may not support it. Check the camera in the Protect app."
+            )
+            error.outcome_unknown = True
+            raise error
         return record
 
     async def list_events(

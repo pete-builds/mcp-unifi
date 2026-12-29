@@ -18,6 +18,9 @@ from typing import Any
 
 from mcp_unifi.models import UniFiRecord
 
+#: UniFi device ``type`` values that are gateways: the one definition.
+GATEWAY_TYPES: frozenset[str] = frozenset({"ugw", "udm", "uxg"})
+
 
 def _to_float(value: Any) -> float | None:
     """Coerce a controller stat (often a numeric string) to float, or None."""

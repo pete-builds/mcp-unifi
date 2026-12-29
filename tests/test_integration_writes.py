@@ -23,6 +23,7 @@ import pytest
 import respx
 from fastmcp import FastMCP
 
+from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.integration import CreatedButUnreadError, IntegrationWrites
 from mcp_unifi.clients.unifi import UniFiClient, UniFiError
 from mcp_unifi.config import Settings
@@ -185,9 +186,10 @@ async def test_v1_create_network_without_an_id_is_not_replayed_on_the_private_ap
         return_value=_priv([{"_id": "second-copy"}])
     )
 
-    with pytest.raises(UniFiError, match="returned no id"):
+    with pytest.raises(UniFiError, match="returned no id") as caught:
         await IntegrationWrites(client).create_network(dict(VLAN_PAYLOAD))
 
+    assert outcome_unknown(caught.value)
     assert v1_post.call_count == 1
     assert not priv_post.called
 
@@ -204,9 +206,10 @@ async def test_v1_create_wlan_without_an_id_is_not_replayed_on_the_private_api(
         return_value=_priv([{"_id": "second-copy"}])
     )
 
-    with pytest.raises(UniFiError, match="returned no id"):
+    with pytest.raises(UniFiError, match="returned no id") as caught:
         await IntegrationWrites(client).create_wlan(dict(WLAN_PAYLOAD))
 
+    assert outcome_unknown(caught.value)
     assert v1_post.call_count == 1
     assert not priv_post.called
 
@@ -450,6 +453,32 @@ async def test_update_network_puts_the_merged_readback(client: UniFiClient) -> N
     assert sent["name"] == "IoT-2"
     assert "id" not in sent and "metadata" not in sent and "default" not in sent
     assert sent["ipv4Configuration"] == V1_NETWORK["ipv4Configuration"]
+
+
+@respx.mock
+@pytest.mark.parametrize("after", [httpx.Response(400), _priv([])])
+async def test_an_update_that_landed_survives_a_failed_read_back(
+    client: UniFiClient, after: httpx.Response
+) -> None:
+    """The PUT is done: a failed or empty read after it said "failed" or "not found"."""
+    _mock_site()
+    respx.get(f"{PRIV}/rest/networkconf").mock(side_effect=[_priv([NETWORK_RECORD]), after])
+    respx.get(f"{PRIV}/rest/wlanconf").mock(side_effect=[_priv([WLAN_RECORD]), after])
+    for path, body in (
+        (f"networks/{NET_V1_ID}", V1_NETWORK),
+        (f"wifi/broadcasts/{WLAN_V1_ID}", V1_WLAN),
+    ):
+        respx.get(f"{INT}/{path}").mock(return_value=httpx.Response(200, json=body))
+        respx.put(f"{INT}/{path}").mock(return_value=httpx.Response(200, json=body))
+    writes = IntegrationWrites(client)
+    assert await writes.update_network(NET_PRIV_ID, {"name": "n"}) == {
+        "_id": NET_PRIV_ID,
+        "name": "n",
+    }
+    assert await writes.update_wlan(WLAN_PRIV_ID, {"name": "n"}) == {
+        "_id": WLAN_PRIV_ID,
+        "name": "n",
+    }
 
 
 @respx.mock
