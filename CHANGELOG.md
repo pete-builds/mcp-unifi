@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A secret field that is not on the list yet is hidden too.** The leaks fixed in 0.36.2 came from field names missing from a list. Now every field whose name starts with `x_`, the controller's mark for a secret, is hidden unless it is known to be public, and any text that holds a private or pre-shared key is hidden whatever its field is called.
+
 ## [0.36.2] - 2026-12-29
 
 > **Upgrade if your controller has a VPN client network, a Dynamic DNS entry with a custom URL, a WEP WLAN, a remote syslog key, or a shared Protect camera.** Then replace those secrets and look for old copies: see advisory [GHSA-4m28-37x9-jf5x](https://github.com/pete-builds/mcp-unifi/security/advisories/GHSA-4m28-37x9-jf5x).

@@ -497,3 +497,45 @@ def test_a_near_copy_of_a_marker_is_refused_too(marker: str, spell: str) -> None
     assert masked_fields({"x_passphrase": changed}) == ["x_passphrase"]
     assert masked_fields({"server": changed}) == ["server"]
     assert masked_fields({"server": f"ddns.example.net/{changed}"}) == ["server"]
+
+
+def test_an_x_field_nobody_listed_is_hidden() -> None:
+    """The controller names its secrets ``x_...``. A new one must not wait for a list."""
+    record = {"X_Next_Firmware_Field": "s3cret", "peers": [{"x_wgkey": "s3cret"}], "name": "Home"}
+    assert "s3cret" not in str(redact(record)) + str(scrub(record))
+    assert redact(record)["name"] == "Home"
+
+
+@pytest.mark.parametrize("key", sorted(k for k in NON_SECRET_KEYS if k.startswith("x_")))
+def test_an_x_field_known_to_be_public_stays_visible(key: str) -> None:
+    assert redact({key: "shown"}) == {key: "shown"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-----BEGIN PRIVATE KEY-----\nMIIE",
+        "client\n<key>\n-----BEGIN RSA PRIVATE KEY-----\nMIIE",
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIE",
+        "#\n-----BEGIN OpenVPN Static key V1-----\n6acef03f",
+        "[Interface]\r\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
+        "[Peer]\n  presharedkey=yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
+    ],
+)
+def test_text_that_holds_a_key_is_hidden_in_any_field(text: str) -> None:
+    assert redact({"notes": [text]}) == {"notes": [REDACTED_OUTPUT]}
+    assert scrub({"brand_new_file_field": text}) == {"brand_new_file_field": REDACTED}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-----BEGIN CERTIFICATE-----\nMIID",
+        "-----BEGIN PUBLIC KEY-----\nMIIB",
+        "PublicKey = qNh/JvdfYBnr9ahMYLFFB4+kJFSx06n5qq49xFZ74DM=",
+        "Set PrivateKey in the config file",
+        "x_wireguard_private_key was rejected",
+    ],
+)
+def test_public_material_and_prose_stay_visible(text: str) -> None:
+    assert redact({"notes": text}) == {"notes": text}
