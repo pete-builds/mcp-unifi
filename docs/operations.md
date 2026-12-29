@@ -36,7 +36,7 @@ actually waits for.
 | `mcp.tool.name` | string | always | Which tool was called |
 | `mcp.tool.mutates` | bool | always | Was this a write attempt |
 | `mcp.tool.dry_run` | bool | the tool has a preview mode and the caller passed the flag | Was the change previewed or applied |
-| `mcp.tool.denied_by` | string | the call was refused | Which control refused it: `readonly`, `scope` or `schema` |
+| `mcp.tool.denied_by` | string | the call was refused | Which control refused it: `readonly`, `scope`, `policy`, `schema`, `approval` or `audit` |
 | `mcp.tool.controller` | string | always | Which named controller it was routed to |
 | `mcp.tool.client_id` | string | HTTP transport with auth enabled | Which caller |
 | `mcp.tool.outcome` | string | always | `ok`, `error`, or `refused` |
@@ -191,7 +191,7 @@ container with one replica, no failover, sharing a host with everything else in
 a homelab, and it can never be more available than the gateway it talks to. A
 UniFi gateway firmware update reboots the controller for several minutes;
 99.99% is 4 minutes 19 seconds of budget for a whole month, so one routine
-firmware reboot would exhaust the year's budget in a single evening. A target
+firmware reboot would exhaust the month's budget in a single evening. A target
 that a normal maintenance action breaks is not an objective, it is a
 decoration.
 
@@ -482,10 +482,11 @@ first. Those issue more than one request by construction, and the count varies
 with the payload. Measuring them properly needs per-endpoint mocks rather than a
 catch-all, which is worth doing and is not done here.
 
-Every write in this server except network and WLAN writes rides the private UniFi
-surface (`/rest/*`, `/cmd/*`, `/set/*`) rather than the documented integration
-API; those two go through the Integration API where they map onto it (ADR 0008),
-which also adds a site lookup and a private list read per write. That is a
+Most Network writes ride the private UniFi surface (`/rest/*`, `/cmd/*`,
+`/set/*`) rather than the documented Integration API. The exceptions are zone
+policy writes, which use the Integration API only (ADR 0009), and network and
+WLAN writes, which use it where they map onto it (ADR 0008). That last path also
+adds a site lookup and a private list read per write. The private surface is a
 compatibility risk, not a cost one, but it is the same set of endpoints these
 counts are taken against, so a firmware change can move both at once.
 
@@ -505,7 +506,8 @@ throughput is the controller, not this container.
 
 Worth stating explicitly because MCP servers on this fleet have leaked before,
 badly enough to be worth a memory note of its own: the historical leak was in
-per-session state, and the current protocol revision removed sessions entirely.
+per-session state. The HTTP transport here still keeps sessions. This measurement
+counts calls, not sessions opened and closed, so it says nothing about those.
 Steady-state RSS with no growth over a few thousand calls is the evidence that
 the tool path itself holds nothing.
 

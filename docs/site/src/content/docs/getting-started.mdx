@@ -4,7 +4,7 @@ title: Getting Started
 description: What mcp-unifi is, prerequisites, and the four install paths.
 ---
 
-`mcp-unifi` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that gives any MCP-aware client (Claude Desktop, Claude Code, Cursor, Cline, custom agents) a typed surface area over a self-hosted UniFi gateway. It speaks to the gateway over the local API key, runs entirely on your network, and does not require a Site Manager / cloud account.
+`mcp-unifi` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that gives any MCP-aware client (Claude Desktop, Claude Code, Codex, Cursor, Cline, custom agents) typed tools for a self-hosted UniFi gateway. It speaks to the gateway over the local API key, runs entirely on your network, and does not require a Site Manager / cloud account.
 
 The server covers three UniFi apps:
 
@@ -12,11 +12,11 @@ The server covers three UniFi apps:
 - **Protect** (opt-in): cameras, motion events, smart detections, snapshots, recordings, recording mode, privacy mask, motion sensitivity, plus a `provision_camera` composite.
 - **Access** (opt-in): doors, credentials, visitors, badge events, hubs / readers.
 
-The full, always-current tool list is in the auto-generated [Tool Manifest](/mcp-unifi/tools/). Every destructive tool accepts `dry_run=True` to preview the change set without applying it. Every call lands in a JSONL audit log with secrets scrubbed. Every tool accepts an optional `controller` parameter so one server instance can manage multiple sites.
+The [Tool Manifest](/mcp-unifi/tools/) lists every tool and is generated from the code. Tools that change configuration accept `dry_run=True` to preview the change without applying it. Every tool call is written to a JSONL audit log with secrets scrubbed. An optional `controller` parameter lets one server manage several sites.
 
 ## Prerequisites
 
-- A UniFi OS gateway running UniFi Network 9.x or newer (UDM, UDM Pro, UDM SE, UCG-Fiber, UCG-Ultra, UDR, UDW, UniFi OS Server) reachable on your network. The server talks to the legacy controller API at `/proxy/network/api/s/<site>/...` and, for the Zone-Based Firewall, traffic rules and content filtering, the v2 API at `/proxy/network/v2/api/site/<site>/...`. Verified against a UCG-Fiber on UniFi OS 5.1.33 running UniFi Network 10.6.101 (2026-09-13). Firewall reads cover both the legacy rulesets (`list_firewall_rules`) and the Zone-Based Firewall (`list_firewall_policies`, `list_firewall_zones`), and `audit_open_ports` checks both. UniFi Network 11.0.97 moved every site to the Zone-Based Firewall, so on current consoles the policy lives in the zone tools and the legacy list is empty. Legacy firewall writes (`create_firewall_rule` and friends) target `/rest/firewallrule` and apply only to consoles older than 11.0.97; zone policy writes (`create_firewall_policy`, `update_firewall_policy`, `delete_firewall_policy`) go through the official Integration API only, and the provisioning composites create a zone policy instead of a legacy rule on a zone-based site ([ADR 0009](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0009-zone-policy-writes-use-the-integration-api-only.md)). Network and WLAN writes go through the official Integration API where the request maps onto it exactly, and fall back to the private API otherwise; `UNIFI_WRITE_API=private` keeps every write private ([ADR 0008](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0008-network-and-wlan-writes-use-the-integration-api.md)).
+- A UniFi OS gateway running UniFi Network 9.x or newer, reachable on your network. See [Compatibility](/mcp-unifi/reference/compatibility/) for the consoles and versions it has been run on. If your console runs Network 11, read [UniFi Network 11](/mcp-unifi/guides/network-11/) first: every site there uses the Zone-Based Firewall.
 - A **local API key**: log into the gateway UI, go to **Settings → Control Plane → Integrations**, click **Create API Key**, give it a name, copy the key. The key never leaves your network.
 - For Protect tools: a UniFi Protect application running on the same gateway.
 

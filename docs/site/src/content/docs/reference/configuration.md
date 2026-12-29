@@ -117,8 +117,8 @@ setting decides what the server is willing to attempt.
 
 Classification is per tool and explicit: each tool declares `mutates=True` or
 `mutates=False` at registration, and the server refuses to start if any
-registered tool has not declared one. It is not inferred from tool names —
-twelve mutating tools (`confirm_destructive_action`, `restore_config`,
+registered tool has not declared one. It is not inferred from tool names:
+several mutating tools (`confirm_destructive_action`, `restore_config`,
 `block_client`, `restart_device`, `locate_device`, `trigger_speedtest`, and
 others) carry no `create_`/`update_`/`delete_`/`set_` prefix, so a name-based
 gate would leave them callable.
@@ -245,4 +245,4 @@ Three groups of variables are read from the process environment only, and a `.en
 
 ## Inspecting the resolved config
 
-On startup, the server logs a `safe_repr()` of its resolved config. Per-controller `api_key` values are never included; each controller gets an `api_key_set: true/false` boolean instead, plus the path of any `*_file` secret it loaded (the path, never the contents). Grep startup logs for `safe_repr` to confirm what the server actually loaded.
+On startup, the server logs its resolved config in the line `MCP UniFi starting`. API key values are never included. The line shows the path of any `*_file` secret it loaded, never the contents. Search the startup log for that message to see which controllers, transport and mode the server uses.
