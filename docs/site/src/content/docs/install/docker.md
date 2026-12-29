@@ -86,7 +86,7 @@ The container runs as **UID 1000**, a system account with no login shell and no 
 
 Because the root filesystem is read-only, the default audit file (`audit.jsonl` under `/app`) cannot be written, so both compose files set `MCP_UNIFI_AUDIT_SINK=stdout`. The audit log goes to the container log: read it with `docker compose logs mcp-unifi`. `/tmp` is scratch space, not where the audit log lives. To keep a file instead, set `MCP_UNIFI_AUDIT_SINK=file` and `MCP_UNIFI_AUDIT_PATH` to a path on a volume you mount writable for UID 1000.
 
-`.env.example` sets `MCP_UNIFI_READONLY=true`, so a first install cannot change anything on the controller. (Copies made from 0.36.1 or earlier say `false`.) Mutating tools are then hidden from `tools/list` and refused on `tools/call`; reads are unaffected. Set it to `false` when you want changes made. Pair it with a read-only UniFi API key rather than treating either as sufficient alone — see the [Security guide](/mcp-unifi/guides/security/#read-only-mode).
+`.env.example` sets `MCP_UNIFI_READONLY=true`, so a first install cannot change anything on the controller. (Copies made from 0.36.2 or earlier say `false`.) Mutating tools are then hidden from `tools/list` and refused on `tools/call`; reads are unaffected. Set it to `false` when you want changes made. Pair it with a read-only UniFi API key rather than treating either as sufficient alone — see the [Security guide](/mcp-unifi/guides/security/#read-only-mode).
 
 ## Verify
 
@@ -120,7 +120,7 @@ Get the API key from **Settings → Control Plane → Integrations → Create AP
 
 ### Check the connection
 
-`/health` says only that the server process is up. It never contacts the gateway, so a wrong API key still looks healthy. To check the gateway itself (in releases after 0.36.1), run the check command in the container. It uses the container's own settings, sends read requests only, and prints the fix under each line that needs one:
+`/health` says only that the server process is up. It never contacts the gateway, so a wrong API key still looks healthy. To check the gateway itself (in releases after 0.36.2), run the check command in the container. It uses the container's own settings, sends read requests only, and prints the fix under each line that needs one:
 
 ```bash
 docker exec <container> python -m mcp_unifi.cli.check

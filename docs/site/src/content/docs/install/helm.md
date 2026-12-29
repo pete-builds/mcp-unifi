@@ -153,7 +153,7 @@ curl -sS -X POST http://localhost:3714/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 ```
 
-The answer names the server (`"serverInfo":{"name":"UniFi"`), and a `401` means the token is wrong. This does not contact the gateway. In releases after 0.36.1, check that the gateway answers and accepts the key with:
+The answer names the server (`"serverInfo":{"name":"UniFi"`), and a `401` means the token is wrong. This does not contact the gateway. In releases after 0.36.2, check that the gateway answers and accepts the key with:
 
 ```bash
 kubectl exec deploy/unifi-mcp-unifi -- python -m mcp_unifi.cli.check
