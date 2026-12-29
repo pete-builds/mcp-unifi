@@ -7,7 +7,11 @@ description: The Desktop Extension bundle. Built for Linux x86_64 only today; on
 :::caution[Built for Linux x86_64 only today]
 On macOS or Windows, use the [Claude Desktop recipe](/mcp-unifi/recipes/claude-desktop/) (`uvx`) instead.
 
-The release workflow builds the `.dxt` on a Linux x86_64 machine with `pip install --target`, so the compiled Python packages inside it (pydantic-core, cryptography, PyYAML and others) are Linux builds. Started on macOS (Apple silicon, Python 3.13), the 0.28.0 bundle stops at its first import with `ImportError: cannot import name 'ArgsKwargs' from 'pydantic_core._pydantic_core'`. Windows has not been tried, but it needs Windows builds of the same packages, which the bundle does not contain. Claude Desktop for Linux exists as a beta (Ubuntu 22.04 or later and Debian 12 or later, on x86_64 and arm64, per [Anthropic's Linux page](https://code.claude.com/docs/en/desktop-linux)); this bundle only has x86_64 builds, and it has not been tried on Linux. From 0.29.0 the bundle's manifest declares Linux as its only platform and Python 3.13 exactly. One bundle per platform is planned follow-up work.
+The release workflow builds the `.dxt` on a Linux x86_64 machine with `pip install --target`, so the compiled Python packages inside it (pydantic-core, cryptography, PyYAML and others) are Linux builds. Started on macOS (Apple silicon, Python 3.13), the 0.28.0 bundle stops at its first import with `ImportError: cannot import name 'ArgsKwargs' from 'pydantic_core._pydantic_core'`. Windows has not been tried, but it needs Windows builds of the same packages, which the bundle does not contain. Claude Desktop for Linux exists as a beta (Ubuntu 22.04 or later and Debian 12 or later, on x86_64 and arm64, per [Anthropic's Linux page](https://code.claude.com/docs/en/desktop-linux)); this bundle only has x86_64 builds, and it has not been tried on Linux. From 0.29.0 the bundle's manifest declares Linux as its only platform and Python 3.13 exactly.
+:::
+
+:::note[A cross-platform bundle is being tried]
+The project's CI also builds an experimental `.mcpb` bundle that carries no compiled packages: Claude Desktop is meant to fetch Python and the right packages for your machine. CI starts it on macOS, Windows and Linux. Nobody has installed it in Claude Desktop yet, so it is not on the releases page. If you can test it, [open an issue](https://github.com/pete-builds/mcp-unifi/issues).
 :::
 
 The Desktop Extension bundle (`.dxt`) installs mcp-unifi into Claude Desktop from one file, configured through a built-in form instead of JSON. The bundle includes the server and its Python dependencies, but not a Python interpreter: its manifest launches `python`, which must be a Python 3.13 (the compiled packages are built for 3.13 exactly).
@@ -49,7 +53,8 @@ If tools don't appear, check **Settings → Extensions** for an enable toggle an
 Where the bundle runs, compared to a hand-edited `claude_desktop_config.json` pointing at `uvx`, it:
 
 - Needs no JSON editing. Settings are entered in the extension's configuration form.
-- Marks the API key field sensitive in its manifest, so the key is not something you paste into a plaintext config file.
+- Marks the API key field sensitive in its manifest. Claude Desktop [stores such values](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) in the operating system's secure storage (Keychain, Credential Manager or the Linux keyring), not in a plaintext config file.
+- Keeps the audit log at `~/.mcp-unifi/audit.jsonl` (after 0.36.2; before that it went to the folder Claude Desktop started the server in).
 - Sets `MCP_TRANSPORT=stdio` for you, so there is no transport setting to get wrong.
 
 For macOS and Windows today, and whenever you'd rather hand-edit `claude_desktop_config.json`, see the [Claude Desktop recipe](/mcp-unifi/recipes/claude-desktop/).
