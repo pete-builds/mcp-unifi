@@ -2191,6 +2191,43 @@ async def test_a_failed_write_keeps_the_ticket_for_the_next_run(tmp_path: Path) 
     assert len(gate.tickets) == 0
 
 
+@pytest.mark.asyncio
+async def test_one_unwritable_record_does_not_hold_up_the_rest(tmp_path: Path) -> None:
+    """A record that always fails goes to the back, so the next run writes the others.
+
+    Each run still stops at its first failure, so a broken sink is tried once
+    per run and not once per ticket (issue #292).
+    """
+    path = tmp_path / "poison.jsonl"
+    sink = _GatedSink(path, block=False)
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    poison = _abandon(gate, 3)[0]
+    await asyncio.sleep(0.05)
+    real_write = sink.write
+    failures = 0
+
+    async def write(event: Any) -> None:
+        nonlocal failures
+        if event.args["vlan_id"] == 0:
+            failures += 1
+            raise OSError("this record cannot be written")
+        await real_write(event)
+
+    sink.write = write  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is False
+    assert failures == 1 and len(gate.tickets) == 3, "the run went on past a failure"
+    assert await gate.record_abandoned() is False
+    assert [r["args"]["vlan_id"] for r in _approval_records(path)] == [1, 2]
+    assert failures == 2 and len(gate.tickets) == 1
+    # The failed one is kept, still answers a late retry, and lands once it can.
+    assert gate.tickets.recorded_operation(poison) == (False, None)
+    sink.write = real_write  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is True
+    assert [r["args"]["vlan_id"] for r in _approval_records(path)] == [1, 2, 0]
+    assert len(gate.tickets) == 0
+
+
 class _SlowFileSink(FileSink):
     """The real file sink, whose thread is slow to append an abandonment record."""
 
