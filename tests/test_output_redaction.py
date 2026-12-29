@@ -207,3 +207,29 @@ async def test_every_callable_tool_redacts_secret_shaped_keys(
                 "confirm_",
             )
         ), f"unexpected tool skipped by the sweep: {name}"
+
+
+async def test_vpn_client_files_and_device_keys_never_reach_a_response(
+    monkeypatch: pytest.MonkeyPatch, stub_state: StubState
+) -> None:
+    """A VPN client network holds the provider's config file, private key inside, as a string."""
+    monkeypatch.delenv("STUB_MODE", raising=False)
+    network = stub_state.networks[0]
+    network["openvpn_configuration"] = f"<key>{MARK}</key>"
+    network["openvpn_configuration_filename"] = "provider.ovpn"
+    network["wireguard_client_configuration_file"] = f"PrivateKey = {MARK}"
+    stub_state.wlans[0]["x_wep"] = MARK
+    stub_state.devices[0]["syslog_key"] = MARK
+    server = build_server(
+        Settings(stub_mode=True, log_format="text", auth_required=False), stub=stub_state
+    )
+    calls: list[tuple[str, dict[str, Any]]] = [
+        ("list_networks", {}),
+        ("get_network_details", {"network_id": network["_id"]}),
+        ("list_wlans", {}),
+        ("list_devices", {"compact": False}),
+        ("backup_config", {}),
+    ]
+    outputs = {name: _text(await server.call_tool(name, args)) for name, args in calls}
+    assert [name for name, out in outputs.items() if MARK in out] == []
+    assert "provider.ovpn" in outputs["get_network_details"]

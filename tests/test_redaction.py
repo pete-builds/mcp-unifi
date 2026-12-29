@@ -61,6 +61,14 @@ SECRET_KEYS = [
     "X-API-Key",  # the header spelling; api_key does not contain it
     "auth_token",
     "client_secret",
+    "openvpn_configuration",  # networkconf: a VPN client's whole .ovpn, keys inline
+    "wireguard_client_configuration_file",  # networkconf: the whole .conf, PrivateKey in it
+    "x_wep",  # wlanconf: WEP key
+    "syslog_key",  # device: remote syslog encryption key
+    "x_quickpay_apikey",  # guest_access setting: payment gateway credentials
+    "x_merchantwarrior_apikey",
+    "x_authorize_transactionkey",
+    "x_paypal_signature",
 ]
 
 # Fields that look adjacent to a secret but are references, labels, or
@@ -101,6 +109,10 @@ NON_SECRET_KEYS = [
     "auth_token_file",
     # a flag that contains ``preshared_key``: whether per-client PSKs are on
     "private_preshared_keys_enabled",
+    # the name of an uploaded VPN client file, not its contents
+    "openvpn_configuration_filename",
+    "wireguard_client_configuration_filename",
+    "wep_idx",
     # identity and shape
     "x_ipsec_esp_dh_group",
     "wpa_mode",

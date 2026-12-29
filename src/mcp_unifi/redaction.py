@@ -152,6 +152,18 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
         "x_shared_client_key",
         "x_auth_key",
         "x_iapp_key",
+        # VPN client networks keep the provider's whole config file as one
+        # string, and that file holds the private key.
+        "openvpn_configuration",
+        "wireguard_client_configuration_file",
+        "x_wep",
+        # The key a device encrypts its remote syslog with.
+        "syslog_key",
+        # Guest-portal payment gateways whose credential matches nothing above.
+        "x_quickpay_apikey",
+        "x_merchantwarrior_apikey",
+        "x_authorize_transactionkey",
+        "x_paypal_signature",
         # The whole-backup argument restore_config takes. backup_config strips
         # secrets before it emits an envelope, but the argument is whatever
         # the caller pasted, and the audit log would otherwise keep it whole.
@@ -193,6 +205,9 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
 #:   per-client PSKs are on. ``preshared_key`` matched it, so the flag came
 #:   out as ``[REDACTED]``. The key list itself (``private_preshared_keys``)
 #:   still matches and stays hidden.
+#: * ``openvpn_configuration_filename``,
+#:   ``wireguard_client_configuration_filename`` → the name of the uploaded
+#:   VPN client file. The file's contents match and stay hidden.
 NON_SECRET_KEYS: frozenset[str] = frozenset(
     {
         "secrets_stripped",
@@ -201,6 +216,8 @@ NON_SECRET_KEYS: frozenset[str] = frozenset(
         "os_password_file",
         "auth_token_file",
         "private_preshared_keys_enabled",
+        "openvpn_configuration_filename",
+        "wireguard_client_configuration_filename",
     }
 )
 
