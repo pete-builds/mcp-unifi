@@ -99,6 +99,8 @@ def test_each_kind_of_break_is_reported(edit: Callable[[Any], Any], expected: st
         lambda t: t.update(new_tool={"type": "object", "properties": {}}),
         lambda t: t["t"]["properties"].update(extra={"type": "string", "default": ""}),
         lambda t: t["t"]["required"].clear(),
+        lambda t: (t["t"]["required"].clear(), t["t"]["properties"]["name"].update(default="x")),
+        lambda t: t["t"]["properties"]["vlan"]["anyOf"][0].update(type="number"),
         lambda t: t["t"]["properties"]["mode"].update(enum=["a", "b", "c"]),
         lambda t: t["t"]["properties"]["name"].update(maxLength=64),
         lambda t: t["t"]["properties"]["name"].pop("maxLength"),
@@ -120,6 +122,13 @@ def test_prose_is_ignored_but_a_parameter_called_title_is_not() -> None:
     assert seen["tools"] == BASE["tools"]
 
 
+def test_dropping_a_rule_is_growth_and_adding_one_is_not() -> None:
+    ruled = copy.deepcopy(BASE)
+    ruled["tools"]["t"]["properties"]["name"]["pattern"] = "^x"
+    assert tool_interface.breaking_changes(ruled, BASE) == []
+    assert tool_interface.breaking_changes(BASE, ruled) == ["t.name: pattern changed"]
+
+
 def test_a_refresh_refuses_to_hide_a_break(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -129,10 +138,14 @@ def test_a_refresh_refuses_to_hide_a_break(
     snapshot.write_text(json.dumps(saved), encoding="utf-8")
     monkeypatch.setattr(tool_interface, "SNAPSHOT", snapshot)
     monkeypatch.setattr(tool_interface, "ROOT", tmp_path)
-    monkeypatch.setattr(tool_interface, "interface", lambda _: {"version": "9.9.9", "tools": {}})
+    release = "0.99.0"
+    monkeypatch.setattr(tool_interface, "interface", lambda _: {"version": release, "tools": {}})
 
     assert tool_interface.main(["--write"]) == 1
     assert "a_tool_that_was_dropped: tool removed" in capsys.readouterr().out
+    assert tool_interface.main(["--write", "--accept-breaking"]) == 1
+    assert "needs a new major version" in capsys.readouterr().out
     assert _load(snapshot) == saved
+    release = "1.0.0"
     assert tool_interface.main(["--write", "--accept-breaking"]) == 0
-    assert _load(snapshot)["version"] == "9.9.9"
+    assert _load(snapshot)["version"] == "1.0.0"

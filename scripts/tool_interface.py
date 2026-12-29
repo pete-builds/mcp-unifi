@@ -9,7 +9,7 @@ narrowing one is not.
 Usage:
     python scripts/tool_interface.py            # list breaking changes, exit 1 if there are any
     python scripts/tool_interface.py --write    # refresh the snapshot, part of every release PR
-    python scripts/tool_interface.py --write --accept-breaking   # only for a planned break
+    python scripts/tool_interface.py --write --accept-breaking   # only in a new major version
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ def _variants(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
             schema["type"] if isinstance(schema.get("type"), list) else [schema.get("type")]
         )
     ]
-    return {str(b.get("type", b.get("$ref", "any"))): b for b in branches}
+    out = {str(b.get("type", b.get("$ref", "any"))): b for b in branches}
+    if "number" in out:  # a number parameter still takes every integer
+        out.setdefault("integer", {**out["number"], "type": "integer"})
+    return out
 
 
 def _narrowed(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -74,7 +77,8 @@ def _narrowed(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
                 out.append(f"{key} tightened from {old.get(key, 'none')} to {new[key]}")
     handled = {"enum", "default", *LOWER, *UPPER}
     rest = [k for k in sorted(set(old) | set(new)) if k not in handled and old.get(k) != new.get(k)]
-    return out + [f"{key} changed" for key in rest]
+    # Dropping a rule only widens. Adding or editing one needs a person to look.
+    return out + [f"{key} changed" for key in rest if key in new]
 
 
 def breaking_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -97,7 +101,12 @@ def breaking_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
                 out.append(f"{name}.{param}: parameter removed or renamed")
                 continue
             now = props[param]
-            if param not in required and was.get("default") != now.get("default"):
+            optional_before = param not in before.get("required", [])
+            if (
+                optional_before
+                and param not in required
+                and was.get("default") != now.get("default")
+            ):
                 out.append(
                     f"{name}.{param}: default changed from {was.get('default')!r} "
                     f"to {now.get('default')!r}"
@@ -114,10 +123,16 @@ def breaking_changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 def main(argv: list[str]) -> int:
     current = interface(json.loads(MANIFEST.read_text(encoding="utf-8")))
     broken = []
+    new_major = False
     if SNAPSHOT.exists():
-        broken = breaking_changes(json.loads(SNAPSHOT.read_text(encoding="utf-8")), current)
+        saved = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+        broken = breaking_changes(saved, current)
+        new_major = int(current["version"].split(".")[0]) > int(saved["version"].split(".")[0])
     for line in broken:
         print(line)
+    if broken and "--accept-breaking" in argv and not new_major:
+        print("--accept-breaking needs a new major version in pyproject.toml")
+        return 1
     if broken and "--accept-breaking" not in argv:
         return 1
     if "--write" in argv:
