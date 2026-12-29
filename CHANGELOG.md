@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **One audit record that cannot be written no longer holds up the others (#292).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
 
+## [0.36.2] - 2026-12-29
+
+> **Upgrade if your controller has a VPN client network, a Dynamic DNS entry with a custom URL, a WEP WLAN, a remote syslog key, or a shared Protect camera.** Then replace those secrets and look for old copies: see advisory [GHSA-4m28-37x9-jf5x](https://github.com/pete-builds/mcp-unifi/security/advisories/GHSA-4m28-37x9-jf5x).
+
+### Security
+
+- **Some secrets were returned in clear.** Tool responses and the audit log hid most keys, but not these: the config file of an OpenVPN or WireGuard client network (it can hold the private key), a WEP key, a device's remote syslog key, the public share link of a Protect camera, and a secret inside a custom Dynamic DNS update URL. They are now hidden. Old audit logs and saved backups can still hold them.
+- **A Dynamic DNS `server` now shows only its host**, for example `ddns.example.net/[REDACTED]`. A value with no well-formed host, or one that contains `@`, is hidden whole.
+- **A hidden value can no longer be written back as the real one.** An agent that read `[REDACTED]` and sent it back could set it as the Dynamic DNS password, WiFi passphrase or VPN key. The Dynamic DNS, WLAN and VLAN tools and the IoT and guest network tools now refuse the marker.
+- `restore_config` restores a network or WLAN whose secret was hidden as disabled, as before. This now includes VPN client networks and WEP WLANs.
+
+### Dependencies
+
+- fastmcp 4.2.10, mcp 2.4.0, uvicorn 0.58.0, pyyaml 6.0.5, python-multipart 0.0.37.
+- Lockfiles recompiled: annotated-types 0.9.0, caio 1.0.1, httpcore2 2.18.4, httpx2 2.18.4, sse-starlette 5.0.0, uncalled-for 0.8.0.
+
 ## [0.36.1] - 2026-12-24
 
 > **If you use `MCP_UNIFI_APPROVAL=elicit`, upgrade.** The approval prompt now shows the passphrase or password you are approving. The default `token` mode has no prompt. `audit_open_ports` counts port forwards correctly on Network 11 in both modes.

@@ -62,7 +62,7 @@ from mcp_unifi import audit
 from mcp_unifi.audit import CUT_MARKER, AuditEvent, AuditLog, FileSink, parse_jsonl
 from mcp_unifi.config import Settings, describe_validation_error
 from mcp_unifi.logging_setup import configure_logging
-from mcp_unifi.redaction import REDACTED
+from mcp_unifi.redaction import REDACTED, masked_fields
 
 logger = logging.getLogger("mcp_unifi.cli.replay")
 
@@ -144,7 +144,7 @@ def _redacted_arguments(value: Any) -> bool:
     if isinstance(value, str):
         return value == REDACTED
     if isinstance(value, dict):
-        return any(_redacted_arguments(v) for v in value.values())
+        return bool(masked_fields(value)) or any(_redacted_arguments(v) for v in value.values())
     if isinstance(value, list | tuple):
         return any(_redacted_arguments(v) for v in value)
     return False

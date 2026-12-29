@@ -170,6 +170,21 @@ async def test_backup_strips_wlan_passphrases(stub_server: FastMCP) -> None:
         assert wlan.get("x_passphrase") == REDACTED_OUTPUT
 
 
+@pytest.mark.parametrize("marker", ["[redacted]", " [REDACTED]\n", "%5BREDACTED%5D"])
+async def test_restore_disables_a_wlan_with_a_near_copy_of_a_marker(
+    fresh_state: StubState, fresh_server: FastMCP, marker: str
+) -> None:
+    """An agent that retypes a backup may change how the marker is spelled."""
+    envelope = await _call(fresh_server, "backup_config", {})
+    envelope["resources"]["wlans"][0].update(x_passphrase=marker, enabled=True)
+    name = envelope["resources"]["wlans"][0]["name"]
+    fresh_state.wlans[:] = [w for w in fresh_state.wlans if w["name"] != name]
+    result = await _restore_applying(fresh_server, json.dumps(envelope))
+    assert "error" not in result
+    (restored,) = [w for w in fresh_state.wlans if w["name"] == name]
+    assert restored["enabled"] is False
+
+
 async def test_backup_drops_internal_ids(stub_server: FastMCP) -> None:
     """``_id`` is dropped from everything except networks and firewall groups.
 
