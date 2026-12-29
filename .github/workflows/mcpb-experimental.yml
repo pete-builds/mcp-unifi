@@ -78,4 +78,9 @@ jobs:
           name: mcp-unifi-experimental-mcpb
 
       - name: Initialize, list tools and call one over stdio
+        env:
+          # Most users have no Python. Make uv ignore the one installed above
+          # (it only runs the script) and fetch its own into an empty folder.
+          UV_PYTHON_PREFERENCE: only-managed
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
         run: python scripts/mcpb_bundle.py smoke mcp-unifi-experimental.mcpb

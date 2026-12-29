@@ -39,7 +39,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ENTRY_POINT = "src/mcp_unifi/server.py"
 FILES = ("pyproject.toml", "README.md", "LICENSE")
 
-#: How long the first start may take. It downloads Python and every package.
+#: How long the first start may take. It downloads every package, and Python too
+#: when uv finds none it may use (the CI smoke test makes sure it finds none).
 START_TIMEOUT_SECONDS = 300
 
 
