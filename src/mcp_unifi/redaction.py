@@ -223,7 +223,33 @@ NON_SECRET_KEYS: frozenset[str] = frozenset(
         "private_preshared_keys_enabled",
         "openvpn_configuration_filename",
         "wireguard_client_configuration_filename",
+        # The ``x_`` fields known to hold no secret: see SECRET_KEY_PREFIX.
+        "x_aes_gcm",
+        "x_ca_crt",
+        "x_fingerprint",
+        "x_has_ssh_hostkey",
+        "x_ipsec_esp_dh_group",
+        "x_server_crt",
+        "x_ssh_hostkey_fingerprint",
     }
+)
+
+#: The controller starts the name of a secret field with ``x_``. A field that
+#: does is hidden even if no pattern lists it, unless ``NON_SECRET_KEYS`` does.
+#: Several leaks came from a field nobody had listed yet; with this rule a new one
+#: is hidden until somebody decides it is safe, not shown until somebody notices.
+SECRET_KEY_PREFIX = "x_"  # noqa: S105 - a field name prefix, not a secret
+
+#: Fields a person types prose into. Their text is shown as it is: a backup is
+#: restored by comparing and rewriting them, so a marker here would replace it.
+FREE_TEXT_KEYS: frozenset[str] = frozenset({"name", "note", "description"})
+
+#: Text that holds a private or pre-shared key, in any field but the free-text
+#: ones: a PEM or OpenVPN key block, or a key line of a WireGuard config file.
+_KEY_TEXT = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|OPENVPN [A-Z0-9 -]*KEY)"
+    r"|(?:^|\\n|[\r\n])[ \t]*(?:PrivateKey|PresharedKey)[ \t]*=[ \t]*[A-Za-z0-9+/]",
+    re.IGNORECASE,
 )
 
 #: Sentinel written in place of a redacted value on **output** paths.
@@ -309,8 +335,15 @@ def _holds_marker(value: Any) -> bool:
     return isinstance(value, str) and is_marker(value)
 
 
+def _is_hidden_text(value: Any) -> bool:
+    """True for a marker, or a list with one in it, under a name that is not secret."""
+    if isinstance(value, list | tuple):
+        return any(_is_hidden_text(item) for item in value)
+    return isinstance(value, str) and value in (REDACTED_OUTPUT, REDACTED_ON_BACKUP)
+
+
 def masked_fields(values: Any) -> list[str]:
-    """The secret-bearing fields in ``values``, at any depth, that hold a marker.
+    """The hidden fields in ``values``, at any depth, that hold a marker.
 
     A caller reads a record with its secrets masked. Sent back in a write, the
     marker would replace the real secret on the controller. Field names are
@@ -329,6 +362,9 @@ def masked_fields(values: Any) -> list[str]:
         elif name.lower() in URL_KEYS and isinstance(value, str):
             if _is_masked_url(value):
                 found.append(name)
+        elif name.lower() not in FREE_TEXT_KEYS and _is_hidden_text(value):
+            # Hidden for its text, not its name. ``***`` could be a real value here.
+            found.append(name)
         else:
             found.extend(masked_fields(value))
     return found
@@ -351,12 +387,16 @@ def is_sensitive(key: str) -> bool:
     lowered = key.lower()
     if lowered in NON_SECRET_KEYS:
         return False
-    return any(pattern in lowered for pattern in SENSITIVE_KEY_PATTERNS)
+    return lowered.startswith(SECRET_KEY_PREFIX) or any(
+        pattern in lowered for pattern in SENSITIVE_KEY_PATTERNS
+    )
 
 
 def _walk_item(key: str, value: Any, sentinel: str) -> Any:
     if is_sensitive(key):
         return sentinel
+    if key.lower() in FREE_TEXT_KEYS and isinstance(value, str):
+        return value
     if key.lower() in URL_KEYS:
         if isinstance(value, str):
             return mask_url(value, sentinel)
@@ -372,16 +412,18 @@ def _walk(value: Any, sentinel: str) -> Any:
         return [_walk(item, sentinel) for item in value]
     if isinstance(value, tuple):
         return tuple(_walk(item, sentinel) for item in value)
+    if isinstance(value, str) and _KEY_TEXT.search(value):
+        return sentinel
     return value
 
 
 def redact(value: Any, sentinel: str = REDACTED_OUTPUT) -> Any:
     """Recursively redact sensitive values for **output to a caller**.
 
-    Dict values whose key matches :data:`SENSITIVE_KEY_PATTERNS` are replaced
-    with ``sentinel``. Lists and tuples are walked element-wise; scalars pass
-    through. The returned structure is always a fresh object, so callers may
-    mutate it without affecting their input.
+    Dict values whose key :func:`is_sensitive` are replaced with ``sentinel``,
+    and so is text that holds a private key. Lists and tuples are walked
+    element-wise; other scalars pass through. The returned structure is always
+    a fresh object, so callers may mutate it without affecting their input.
 
     Use this on every tool response that carries controller records. It is
     cheap (a dict walk over a payload already destined for ``json.dumps``) and
@@ -400,11 +442,13 @@ def scrub(value: Any) -> Any:
 
 
 __all__ = [
+    "FREE_TEXT_KEYS",
     "NON_SECRET_KEYS",
     "REDACTED",
     "REDACTED_ON_BACKUP",
     "REDACTED_OUTPUT",
     "REDACTION_MARKERS",
+    "SECRET_KEY_PREFIX",
     "SENSITIVE_KEY_PATTERNS",
     "URL_KEYS",
     "is_marker",

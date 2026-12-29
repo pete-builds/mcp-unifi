@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A secret field that is not on the list yet is hidden too.** The leaks fixed in 0.36.2 came from field names missing from a list. Now every field whose name starts with `x_`, the controller's mark for a secret, is hidden unless it is known to be public, and text that holds a private or pre-shared key is hidden in any field except `name`, `note` and `description`. Such a hidden value cannot be written back.
+
 ### Fixed
 
 - **One audit record that cannot be written no longer holds up the others (#292).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.

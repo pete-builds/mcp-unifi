@@ -70,6 +70,11 @@ Behavior depends on transport:
   `card_id`, `nfc_id`), the Protect RTSP alias and stream URL, and Protect
   camera share links. The `server` of a Dynamic DNS entry shows only its
   host, because a custom update URL can hold a secret.
+- Two rules catch a secret that the list does not name yet. A field whose name
+  starts with `x_`, which is how the controller marks a secret, is hidden
+  unless it is on a short list of public ones. Text that holds a private or
+  pre-shared key is hidden in any field except `name`, `note` and
+  `description`, which are shown as typed.
 - The structured logger scrubs those keys from any log record, and the audit
   log applies the same scrub to tool kwargs and results before writing.
 - Every tool response is redacted to `[REDACTED]` by the serialiser it
