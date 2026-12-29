@@ -22,6 +22,7 @@ Transport: Streamable HTTP via FastMCP (current MCP spec).
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
@@ -57,13 +58,15 @@ from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.clients.unifi import UniFiClient
 from mcp_unifi.config import (
     SIMULATED_DATA_NOTICE,
+    ConfigurationError,
     Settings,
     load_settings,
     log_bare_name_warnings,
+    log_config_mistakes,
     log_legacy_shape_warnings,
     log_stub_mode_warning,
 )
-from mcp_unifi.dispatcher import build_registry, register_modules
+from mcp_unifi.dispatcher import UnknownModuleError, build_registry, register_modules
 from mcp_unifi.logging_setup import configure_logging
 from mcp_unifi.modules.network._pending import TOKEN_TTL_SECONDS
 from mcp_unifi.origin_guard import BrowserOriginGuard
@@ -195,6 +198,9 @@ def build_server(
     # A gateway configured while stub mode answers: the simulator's devices
     # look real, so say so loudly at boot (and on every result, below).
     log_stub_mode_warning(settings)
+    # A setting that loads but cannot mean what it says (a misspelled name, a
+    # port inside the host): say so here, not on the first tool call.
+    log_config_mistakes(settings)
 
     registry = build_registry(
         settings,
@@ -382,7 +388,7 @@ def _build_auth_provider(settings: Settings) -> StaticTokenVerifier | None:
     tokens = settings.auth_token_map
     if not tokens:
         if settings.auth_required:
-            raise ValueError(
+            raise ConfigurationError(
                 "HTTP transport requires MCP_UNIFI_AUTH_TOKENS. Generate a "
                 "token with `openssl rand -hex 32` and set the env var. To "
                 "opt out (NOT RECOMMENDED beyond a single-host trusted "
@@ -430,8 +436,21 @@ def main() -> None:
     - ``stdio``: per-session subprocess (Claude Desktop, or ``uvx --from`` the
       GitHub repo; the package is not on PyPI).
     """
+    try:
+        _serve()
+    except (ConfigurationError, UnknownModuleError) as exc:
+        # The operator's mistake, not a crash: the message alone, no traceback.
+        raise SystemExit(f"mcp-unifi cannot start: {exc}") from None
+
+
+def _serve() -> None:
     if fastmcp.settings.http_session_idle_timeout is None:
         fastmcp.settings.http_session_idle_timeout = SESSION_IDLE_TIMEOUT
+    # FastMCP's startup banner asks pypi.org for its latest version and tells
+    # the reader to upgrade FastMCP by hand, which would break the pin here.
+    # This server should contact nothing but the controller unless told to.
+    if "FASTMCP_SHOW_SERVER_BANNER" not in os.environ:
+        fastmcp.settings.show_server_banner = False
     settings = load_settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     # Ahead of safe_repr, which parses the auth settings: a stray bare

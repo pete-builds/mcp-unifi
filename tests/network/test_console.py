@@ -287,3 +287,36 @@ async def test_console_health_resolves_the_alias_and_names_an_unknown_controller
 
     typo = await _call(office_only_server, "get_console_health", {"controller": "offcie"})
     assert "Unknown controller 'offcie'" in typo["error"]
+
+
+@pytest.mark.parametrize("sent", [True, False], ids=["key sent", "key set aside"])
+@respx.mock
+async def test_console_health_blames_the_gateway_only_for_a_key_it_was_sent(sent: bool) -> None:
+    """A key that cannot be sent is set aside, so the gateway never rejected it."""
+    key = "office-key-1234" if sent else "office-key\n1234"
+    server = build_server(
+        Settings(
+            stub_mode=False,
+            mcp_transport="stdio",
+            controllers=[
+                ControllerConfig(name="office", host="office.test", api_key=SecretStr(key))
+            ],
+        )
+    )
+    respx.get("https://office.test:443/api/system").mock(
+        return_value=httpx.Response(200, json=_HEALTHY_SYSTEM)
+    )
+    respx.get("https://office.test:443/api/apps").mock(
+        return_value=httpx.Response(200, json={"apps": []})
+    )
+    network = respx.route(path__startswith="/proxy/network/").mock(return_value=httpx.Response(401))
+
+    health = await _call(server, "get_console_health")
+
+    assert health["state"] == "credentials_invalid"
+    assert all(("X-API-Key" in call.request.headers) is sent for call in network.calls)
+    assert ("rejected the configured API key" in health["summary"]) is sent
+    assert ("api_key (UNIFI_API_KEY) contains a line break" in health["summary"]) is not sent
+    if not sent:
+        assert "error" not in await _call(server, "get_console_info")
+        assert "contains a line break" in (await _call(server, "diagnose_site"))["error"]

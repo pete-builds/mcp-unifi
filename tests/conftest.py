@@ -119,8 +119,13 @@ def clean_unifi_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def config_warnings(caplog: pytest.LogCaptureFixture) -> Callable[[], list[str]]:
+def config_warnings(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], list[str]]:
     """The WARNING lines ``mcp_unifi.config`` has emitted so far, as messages."""
+    # Importing scripts/generate_tool_manifest.py (as its test does) leaves every
+    # module enabled for the rest of the process, and Access without a hub warns.
+    monkeypatch.delenv("MCP_UNIFI_MODULES_ENABLED", raising=False)
     caplog.set_level(logging.WARNING)
 
     def _messages() -> list[str]:
