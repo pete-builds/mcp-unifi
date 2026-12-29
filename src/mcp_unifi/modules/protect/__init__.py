@@ -793,10 +793,19 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             for step in reversed(list(patches)):
                 if step not in landed and not (unconfirmed and step == failed_step):
                     continue
-                try:
-                    restored = await backend.update_camera(
-                        camera_id, {restore_section[step]: originals[step]}
+                section = restore_section[step]
+                asked_keys = patches[step][section]
+                # A key the camera did not have has no old value to put back.
+                absent = [f"{section}.{key}" for key in asked_keys if key not in originals[step]]
+                if absent:
+                    not_restored = (
+                        f"not_restored: {', '.join(absent)} had no value before this call"
                     )
+                if len(absent) == len(asked_keys):
+                    actions.append({step: not_restored})
+                    continue
+                try:
+                    restored = await backend.update_camera(camera_id, {section: originals[step]})
                 except UniFiError as restore_exc:
                     logger.error(
                         "provision_camera rollback failed",
@@ -806,6 +815,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                     continue
                 if restored is None:
                     actions.append({step: "restore_unconfirmed: controller returned no record"})
+                elif absent:
+                    actions.append({step: f"{not_restored}; the rest was restored"})
                 else:
                     actions.append({step: "restored"})
             logger.warning(

@@ -25,6 +25,14 @@ from tests.network.conftest import BASE, _call
 
 ROOT = BASE.removesuffix("/api/s/default")
 LAN = {"_id": "lan", "name": "Default", "ip_subnet": "192.168.1.1/24"}
+SERVICE = {
+    "name": "plex",
+    "mac": "aa:bb:cc:00:00:01",
+    "ip": "192.168.1.10",
+    "network_id": "lan",
+    "ports": [32400],
+    "wan_expose": True,
+}
 IOT = {"name": "iot", "vlan_id": 50, "passphrase": "hunter2hunter2"}
 
 
@@ -61,10 +69,12 @@ def _legacy_site(on_post: Callable[[str], None] = lambda kind: None) -> dict[str
 
 @respx.mock
 @pytest.mark.parametrize("cancel_during", ["networkconf", "wlanconf", "firewallrule"])
+@pytest.mark.parametrize("tool", ["create_iot_network", "create_guest_network"])
 async def test_a_cancelled_composite_is_never_left_half_applied(
-    real_server: FastMCP, cancel_during: str
+    real_server: FastMCP, tool: str, cancel_during: str
 ) -> None:
     """A client timeout during the SSID step left it broadcasting with no isolation rule."""
+    args = {**IOT, "ssid": "guest"} if tool == "create_guest_network" else IOT
     with anyio.CancelScope() as caller:
 
         def cancel(kind: str) -> None:
@@ -72,8 +82,36 @@ async def test_a_cancelled_composite_is_never_left_half_applied(
                 caller.cancel()
 
         live = _legacy_site(cancel)
-        await _call(real_server, "create_iot_network", IOT)
+        await _call(real_server, tool, args)
     assert set(live) == {"networkconf", "wlanconf", "firewallrule"}
+
+
+@respx.mock
+@pytest.mark.parametrize("cancel_during", ["user", "firewallrule"])
+async def test_a_cancelled_service_is_never_left_half_applied(
+    real_server: FastMCP, cancel_during: str
+) -> None:
+    landed: list[str] = []
+    with anyio.CancelScope() as caller:
+
+        def cancel(kind: str) -> None:
+            if kind == cancel_during:
+                caller.cancel()
+
+        _legacy_site(cancel)
+        respx.get(f"{BASE}/list/user").mock(return_value=_ok([]))
+        for path in ("user", "firewallrule", "portforward"):
+
+            async def write(request: httpx.Request, path: str = path) -> httpx.Response:
+                landed.append(path)
+                cancel(path)
+                await asyncio.sleep(0)
+                return _ok([{"_id": path}])
+
+            respx.post(f"{BASE}/rest/{path}").mock(side_effect=write)
+            respx.put(f"{BASE}/rest/{path}/{path}").mock(return_value=_ok([{"_id": path}]))
+        await _call(real_server, "provision_homelab_service", SERVICE)
+    assert landed == ["user", "firewallrule", "portforward"]
 
 
 @respx.mock
@@ -117,14 +155,7 @@ async def test_a_rule_created_without_an_id_is_reported_as_left_behind(
     result = await _call(
         real_server,
         "provision_homelab_service",
-        {
-            "name": "plex",
-            "mac": "aa:bb:cc:00:00:01",
-            "ip": "192.168.1.10",
-            "network_id": "lan",
-            "ports": [32400],
-            "wan_expose": True,
-        },
+        SERVICE,
     )
     assert result["rollback_complete"] is False
     left = [a for a in result["rolled_back"] if "firewall_rule" in a]
@@ -193,9 +224,12 @@ async def test_two_radios_set_at_once_both_keep_their_change(real_server: FastMC
     assert [r["channel"] for r in device["radio_table"]] == [6, 44]
 
 
-@respx.mock
-async def test_two_honeypots_created_at_once_are_both_kept(real_server: FastMCP) -> None:
-    stored: dict[str, Any] = {"key": "ips", "honeypot": []}
+def _honeypot_store(ips: list[str]) -> dict[str, Any]:
+    """The honeypot setting, whose write replaces the whole list."""
+    stored: dict[str, Any] = {
+        "key": "ips",
+        "honeypot": [{"network_id": "lan", "ip_address": ip, "version": "v4"} for ip in ips],
+    }
 
     async def read(request: httpx.Request) -> httpx.Response:
         body = _ok([dict(stored)])
@@ -209,6 +243,12 @@ async def test_two_honeypots_created_at_once_are_both_kept(real_server: FastMCP)
     respx.get(f"{BASE}/rest/networkconf").mock(return_value=_ok([LAN]))
     respx.get(f"{BASE}/rest/setting/ips").mock(side_effect=read)
     respx.post(f"{BASE}/set/setting/ips").mock(side_effect=write)
+    return stored
+
+
+@respx.mock
+async def test_two_honeypots_created_at_once_are_both_kept(real_server: FastMCP) -> None:
+    stored = _honeypot_store([])
     await asyncio.gather(
         *(
             _call(real_server, "create_honeypot", {"network_id": "lan", "ip": ip})
@@ -216,6 +256,22 @@ async def test_two_honeypots_created_at_once_are_both_kept(real_server: FastMCP)
         )
     )
     assert [h["ip_address"] for h in stored["honeypot"]] == ["192.168.1.10", "192.168.1.11"]
+
+
+@respx.mock
+async def test_two_honeypots_deleted_at_once_are_both_gone(real_server: FastMCP) -> None:
+    stored = _honeypot_store(["192.168.1.10", "192.168.1.11", "192.168.1.12"])
+    previews = [
+        await _call(real_server, "delete_honeypot", {"id": f"lan:{ip}"})
+        for ip in ("192.168.1.10", "192.168.1.11")
+    ]
+    await asyncio.gather(
+        *(
+            _call(real_server, "confirm_destructive_action", {"token": preview["token"]})
+            for preview in previews
+        )
+    )
+    assert [h["ip_address"] for h in stored["honeypot"]] == ["192.168.1.12"]
 
 
 # --- A 2xx that does not say what happened ------------------------------------

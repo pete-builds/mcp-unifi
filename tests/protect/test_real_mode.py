@@ -8,17 +8,18 @@ exercised end-to-end.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import copy
 import json
 from collections.abc import AsyncIterator, Iterator
 
+import anyio
 import httpx
 import pytest
 import respx
 from fastmcp import FastMCP
 
-from mcp_unifi.backends import ProtectRealBackend
-from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.protect import ProtectClient
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import ControllerConfig, Settings
@@ -748,13 +749,111 @@ async def test_real_provision_restores_a_step_that_may_have_landed(
 
 
 @respx.mock
-async def test_an_unreadable_camera_after_an_empty_reply_is_an_unknown_outcome() -> None:
+async def test_an_unreadable_camera_after_an_empty_reply_is_an_unknown_outcome(
+    real_protect_server: FastMCP,
+) -> None:
+    """The caller saw only "GET returned 403", which reads as "nothing changed"."""
     respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(200))
     respx.get(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(403))
-    client = ProtectClient(host="gateway.test", api_key="k")
-    try:
-        with pytest.raises(UniFiError) as caught:
-            await ProtectRealBackend(client).update_camera("c1", {"privacyMask": {"enabled": True}})
-    finally:
-        await client.aclose()
-    assert outcome_unknown(caught.value)
+    result = await _call(
+        real_protect_server, "set_camera_privacy_mode", {"camera_id": "c1", "enabled": True}
+    )
+    assert "The write was accepted" in result["error"]
+    assert "returned 403" in result["error"]
+    assert "The outcome is unknown" in result["error"]
+
+
+RECORDING = {"mode": "motion", "retentionDurationMs": 86_400_000}
+
+
+@pytest.mark.parametrize(
+    ("args", "before", "expected"),
+    [
+        (
+            {"privacy_enabled": True},
+            {},
+            {"privacy": "not_restored: privacyMask.enabled had no value before this call"},
+        ),
+        (
+            {"sensitivity": 90},
+            {"motionSettings": {"other": 1}},
+            {
+                "sensitivity": "not_restored: motionSettings.sensitivity had no value "
+                "before this call"
+            },
+        ),
+        (
+            {"recording_mode": "always"},
+            {},
+            {"recording": "not_restored: recordingSettings.mode had no value before this call"},
+        ),
+        (
+            {"recording_mode": "always", "retention_days": 9},
+            {"recordingSettings": {"mode": "motion"}},
+            {
+                "recording": "not_restored: recordingSettings.retentionDurationMs had no value "
+                "before this call; the rest was restored"
+            },
+        ),
+        (
+            {"recording_mode": "always", "retention_days": 9},
+            {"recordingSettings": RECORDING},
+            {"recording": "restored"},
+        ),
+    ],
+)
+@respx.mock
+async def test_a_setting_the_camera_did_not_have_is_not_reported_as_restored(
+    real_protect_server: FastMCP,
+    args: dict[str, object],
+    before: dict[str, dict[str, object]],
+    expected: dict[str, str],
+) -> None:
+    """There is no old value to put back, so "restored" was false."""
+    camera: dict[str, object] = {"id": "c1", **copy.deepcopy(before)}
+    respx.get(f"{PROTECT_BASE}/cameras/c1").mock(
+        side_effect=lambda request: httpx.Response(200, json=camera)
+    )
+    calls = 0
+
+    def patch(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        for section, inner in json.loads(request.content).items():
+            camera[section] = {**camera.get(section, {}), **inner}  # type: ignore[dict-item]
+        return httpx.Response(504) if calls == 1 else httpx.Response(200, json=camera)
+
+    respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(side_effect=patch)
+    result = await _call(real_protect_server, "provision_camera", {"camera_id": "c1", **args})
+    assert result["rolled_back"] == [expected]
+    # Every value the camera did have is back.
+    for section, inner in before.items():
+        assert inner.items() <= camera[section].items()  # type: ignore[attr-defined]
+
+
+@respx.mock
+async def test_a_cancelled_provision_camera_still_applies_every_step(
+    real_protect_server: FastMCP,
+) -> None:
+    camera: dict[str, object] = {"id": "c1"}
+    respx.get(f"{PROTECT_BASE}/cameras/c1").mock(return_value=httpx.Response(200, json=camera))
+    with anyio.CancelScope() as caller:
+
+        async def patch(request: httpx.Request) -> httpx.Response:
+            camera.update(json.loads(request.content))
+            caller.cancel()
+            await asyncio.sleep(0)  # where a pending cancellation is delivered
+            return httpx.Response(200, json=camera)
+
+        respx.patch(f"{PROTECT_BASE}/cameras/c1").mock(side_effect=patch)
+        await _call(
+            real_protect_server,
+            "provision_camera",
+            {
+                "camera_id": "c1",
+                "recording_mode": "always",
+                "sensitivity": 90,
+                "privacy_enabled": False,
+            },
+        )
+    assert {"recordingSettings", "motionSettings", "privacyMask"} <= set(camera)
