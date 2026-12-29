@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.lowlevel
 
+from mcp_unifi.clients.errors import UniFiError
 from mcp_unifi.config import Settings
 from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
@@ -17,6 +19,9 @@ from mcp_unifi.untrusted import neutralize_untrusted_text
 if TYPE_CHECKING:
     from mcp_unifi.backends import Backend
     from mcp_unifi.models import UniFiRecord
+
+
+logger = logging.getLogger("mcp_unifi.network.common")
 
 
 async def finish_once_started(apply: Callable[[], Awaitable[str]]) -> str:
@@ -36,6 +41,26 @@ async def finish_once_started(apply: Callable[[], Awaitable[str]]) -> str:
     with anyio.CancelScope(shield=True):
         result = await apply()
     return result
+
+
+async def created_private_id(
+    lister: Callable[[], Awaitable[list[UniFiRecord]]], external_id: str
+) -> str | None:
+    """The private ``_id`` of a record known only by its Integration API id.
+
+    For a rollback after :class:`CreatedButUnreadError`: by then the private
+    API usually shows the record. ``None`` when it does not, or cannot be read.
+    """
+    try:
+        for record in await lister():
+            found = record.get("_id")
+            if record.get("external_id") == external_id and isinstance(found, str) and found:
+                return found
+    except UniFiError as exc:
+        logger.error(
+            "rollback lookup failed", extra={"external_id": external_id, "error": str(exc)}
+        )
+    return None
 
 
 def dump_json(data: object) -> str:

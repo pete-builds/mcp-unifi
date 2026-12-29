@@ -139,6 +139,7 @@ from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY
 from mcp_unifi.backends import Backend
 from mcp_unifi.clients import zone_policy as zp
 from mcp_unifi.clients.errors import outcome_unknown
+from mcp_unifi.clients.integration import CreatedButUnreadError
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
 from mcp_unifi.modules._audit import audited
@@ -147,6 +148,7 @@ from mcp_unifi.modules._params import (
 )
 from mcp_unifi.modules.network import _backup_zbf as zbf
 from mcp_unifi.modules.network._common import (
+    created_private_id,
     finish_once_started,
     format_json,
     format_round_trip_json,
@@ -1223,6 +1225,24 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                     actions.append({"type": zbf.POLICIES, "id": policy_id, "reverted": True})
                 for rtype, record in reversed(created_for_rollback):
                     resource_id = record.get("_id")
+                    external_id = record.get("external_id")
+                    if not resource_id and external_id:
+                        lister = (
+                            backend.list_networks if rtype == "networks" else backend.list_wlans
+                        )
+                        resource_id = await created_private_id(lister, external_id)
+                        if resource_id is None:
+                            actions.append(
+                                {
+                                    "type": rtype,
+                                    "external_id": external_id,
+                                    "deleted": False,
+                                    "reason": (
+                                        "created, but not found again by its Integration API id"
+                                    ),
+                                }
+                            )
+                            continue
                     if not resource_id:
                         actions.append(
                             {
@@ -1345,7 +1365,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
                             if rtype in ("wlans", "networks"):
                                 payload = _force_disable_if_redacted(payload)
 
-                            record = await _create_by_type(backend, rtype, payload)
+                            try:
+                                record = await _create_by_type(backend, rtype, payload)
+                            except CreatedButUnreadError as exc:
+                                # It exists: rollback has to find it by its v1 id.
+                                created_for_rollback.append((rtype, {"external_id": exc.v1_id}))
+                                applied.append(
+                                    {**action, "result": "created", "external_id": exc.v1_id}
+                                )
+                                raise
                             created_for_rollback.append((rtype, record))
                             new_id = record.get("_id")
                             if isinstance(new_id, str):

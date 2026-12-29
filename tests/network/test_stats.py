@@ -21,6 +21,7 @@ from fastmcp.exceptions import ValidationError
 
 from mcp_unifi import backends
 from mcp_unifi.clients.stats_shape import (
+    GATEWAY_TYPES,
     shape_client_stats,
     shape_device_stats,
     shape_gateway_stats,
@@ -28,6 +29,7 @@ from mcp_unifi.clients.stats_shape import (
     shape_system_info,
 )
 from mcp_unifi.clients.stubs import StubState
+from mcp_unifi.modules.network import firmware
 from tests.network.conftest import BASE, _call
 
 # ---------------------------------------------------------------------------
@@ -446,3 +448,30 @@ async def test_real_client_stats_and_sessions_accept_dash_separated_macs(
     assert result["hostname"] == "phone"
     await _call(real_server, "get_client_sessions", {"mac": "AA-BB-CC-00-00-01", "hours": 24})
     assert captured["body"]["mac"] == "aa:bb:cc:00:00:01"
+
+
+@pytest.mark.parametrize("gateway_type", sorted(GATEWAY_TYPES))
+@respx.mock
+async def test_real_gateway_stats_know_every_gateway_type(
+    real_server: FastMCP, gateway_type: str
+) -> None:
+    """A UXG was answered with an empty record."""
+    device = {"_id": "g", "type": gateway_type, "mac": "aa:bb:cc:00:00:01", "name": "Edge"}
+    respx.get(f"{BASE}/stat/device").mock(
+        return_value=httpx.Response(200, json={"meta": {"rc": "ok"}, "data": [device]})
+    )
+    assert (await _call(real_server, "get_gateway_stats"))["name"] == "Edge"
+
+
+@pytest.mark.parametrize("gateway_type", sorted(GATEWAY_TYPES))
+async def test_stub_gateway_stats_know_every_gateway_type(
+    stub_server: FastMCP, stub_state: StubState, gateway_type: str
+) -> None:
+    gateway = next(d for d in stub_state.devices if d["type"] == "ugw")
+    gateway["type"] = gateway_type
+    assert (await _call(stub_server, "get_gateway_stats"))["name"] == gateway["name"]
+
+
+def test_the_firmware_plan_uses_the_same_gateway_types() -> None:
+    assert "uxg" in GATEWAY_TYPES
+    assert firmware.GATEWAY_TYPES is GATEWAY_TYPES

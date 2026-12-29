@@ -49,6 +49,7 @@ from mcp_unifi.modules._params import (
 from mcp_unifi.modules.network._common import (
     NetworkRefError,
     check_composite_subnet,
+    created_private_id,
     finish_once_started,
     format_json,
     make_err,
@@ -140,17 +141,8 @@ async def _undo_create(backend: Backend, kind: str, record: dict[str, Any]) -> d
         return await _undo(backend, kind, None)
     if not resource_id:
         lister = backend.list_networks if kind == "network" else backend.list_wlans
-        try:
-            resource_id = next(
-                (r.get("_id") for r in await lister() if r.get("external_id") == external_id),
-                None,
-            )
-        except UniFiError as exc:
-            logger.error(
-                "rollback lookup failed",
-                extra={"kind": kind, "external_id": external_id, "error": str(exc)},
-            )
-        if not isinstance(resource_id, str) or not resource_id:
+        resource_id = await created_private_id(lister, str(external_id))
+        if resource_id is None:
             return {kind: None, "external_id": external_id, "deleted": False}
     return await _undo(backend, kind, resource_id)
 

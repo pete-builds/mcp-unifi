@@ -19,7 +19,8 @@ import respx
 from fastmcp import FastMCP
 
 from mcp_unifi.clients.errors import UniFiError, outcome_unknown
-from mcp_unifi.clients.integration import IntegrationWrites
+from mcp_unifi.clients.integration import CreatedButUnreadError, IntegrationWrites
+from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.clients.unifi import UniFiClient
 from tests.network.conftest import BASE, _call
 
@@ -162,6 +163,34 @@ async def test_a_rule_created_without_an_id_is_reported_as_left_behind(
     assert left == [
         {"firewall_rule": None, "deleted": False, "reason": "the controller returned no id"}
     ]
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["found-later", "never-listed"])
+@pytest.mark.parametrize("kind", ["network", "wlan"])
+@pytest.mark.parametrize("tool", ["create_iot_network", "create_guest_network"])
+async def test_a_composite_undoes_or_names_a_record_it_could_not_read_back(
+    stub_server: FastMCP, stub_state: StubState, tool: str, kind: str, listed: bool
+) -> None:
+    def records() -> list[dict[str, Any]]:
+        return stub_state.networks if kind == "network" else stub_state.wlans
+
+    before = len(records())
+    create = getattr(stub_state, f"create_{kind}")
+
+    def lands_unread(payload: dict[str, Any]) -> Any:
+        create(payload)
+        if listed:
+            records()[-1]["external_id"] = "v1-new"
+        raise CreatedButUnreadError(kind, "v1-new", "list failed")
+
+    setattr(stub_state, f"create_{kind}", lands_unread)
+    args = {**IOT, "ssid": "guest"} if tool == "create_guest_network" else IOT
+    result = await _call(stub_server, tool, args)
+    assert "v1 id v1-new" in result["error"]
+    assert result["rollback_complete"] is listed
+    assert len(records()) == before + (0 if listed else 1)
+    if not listed:
+        assert {kind: None, "external_id": "v1-new", "deleted": False} in result["rolled_back"]
 
 
 # --- Overlapping writes -------------------------------------------------------

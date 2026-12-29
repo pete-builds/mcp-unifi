@@ -25,6 +25,7 @@ from mcp_unifi.clients.mac import normalize_mac, same_mac
 from mcp_unifi.clients.protect import ProtectClient
 from mcp_unifi.clients.protect_stubs import ProtectStubState
 from mcp_unifi.clients.stats_shape import (
+    GATEWAY_TYPES,
     shape_client_stats,
     shape_device_stats,
     shape_gateway_stats,
@@ -955,7 +956,7 @@ class RealBackend:
     async def get_gateway_stats(self) -> UniFiRecord:
         devices = await self.client.list_devices()
         gateway = next(
-            (d for d in devices if isinstance(d, dict) and d.get("type") in ("ugw", "udm")),
+            (d for d in devices if isinstance(d, dict) and d.get("type") in GATEWAY_TYPES),
             None,
         )
         if gateway is None:
