@@ -1016,7 +1016,8 @@ class Settings(BaseSettings):
         """Return a redacted dict suitable for logging at startup.
 
         Crucially: ``api_key`` values are NEVER included. Each controller
-        gets an ``api_key_set`` boolean instead.
+        gets a ``key_set`` boolean instead. The boolean's name must not look
+        like a secret's: ``api_key_set`` was redacted, so the answer was lost.
         """
         return {
             "stub_mode": self.stub_mode,
@@ -1038,14 +1039,14 @@ class Settings(BaseSettings):
                     "pinned_cert_sha256": c.pinned_cert_sha256,
                     "protect_api": c.protect_api,
                     "write_api": c.write_api,
-                    "api_key_set": bool(c.api_key.get_secret_value()),
+                    "key_set": bool(c.api_key.get_secret_value()),
                     "api_key_file": _path_or_none(c.api_key_file),
                     "os_username_set": bool(c.os_username),
-                    "os_password_set": bool(c.os_password and c.os_password.get_secret_value()),
+                    "os_pass_set": bool(c.os_password and c.os_password.get_secret_value()),
                     "os_password_file": _path_or_none(c.os_password_file),
                     "access_host": c.access_host,
                     "access_port": c.access_port,
-                    "access_api_key_set": bool(
+                    "access_key_set": bool(
                         c.access_api_key and c.access_api_key.get_secret_value()
                     ),
                     "access_api_key_file": _path_or_none(c.access_api_key_file),

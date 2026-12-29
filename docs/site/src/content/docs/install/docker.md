@@ -164,4 +164,4 @@ Streamable HTTP sessions live in the server process. After a container restart e
 
 ## Verify the image signature
 
-Published images are signed with [cosign](https://docs.sigstore.dev/cosign/overview/) keyless OIDC. See the [Security Model guide](/mcp-unifi/guides/security/) for the verification command and SBOM download.
+Published images are signed with [cosign](https://docs.sigstore.dev/cosign/signing/overview/) keyless OIDC. See the [Security Model guide](/mcp-unifi/guides/security/) for the verification command and SBOM download.

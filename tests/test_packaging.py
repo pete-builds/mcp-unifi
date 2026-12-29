@@ -416,3 +416,18 @@ def test_chart_sets_the_approval_mode_from_its_values() -> None:
         r"- name: MCP_UNIFI_APPROVAL\n\s+value: \{\{ \.Values\.approval \| quote \}\}",
         deployment,
     )
+
+
+def test_install_pages_never_run_whatever_main_holds() -> None:
+    """A git install with no ``@tag`` runs unreleased code. ``test_docs_drift``
+    checks that a pin is current; this checks that there is one."""
+    pages = sorted((REPO_ROOT / "docs/site/src/content/docs/install").glob("*.md"))
+    urls = [
+        url
+        for page in pages
+        for url in re.findall(
+            r"git\+https://github\.com/pete-builds/mcp-unifi\S*", page.read_text(encoding="utf-8")
+        )
+    ]
+    assert len(urls) >= 4, urls
+    assert [url for url in urls if "mcp-unifi@" not in url] == []

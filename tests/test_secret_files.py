@@ -384,9 +384,24 @@ def test_safe_repr_reports_paths_and_never_contents(tmp_path: Path) -> None:
     for path_name in ("api_key", "access", "console", "token"):
         assert str(tmp_path / path_name) in rendered
     (controller,) = s.safe_repr()["controllers"]  # type: ignore[misc]
-    assert controller["api_key_set"] is True
-    assert controller["access_api_key_set"] is True
-    assert controller["os_password_set"] is True
+    assert controller["key_set"] is True
+    assert controller["access_key_set"] is True
+    assert controller["os_pass_set"] is True
+
+
+def test_the_startup_line_keeps_its_yes_or_no_answers(tmp_path: Path) -> None:
+    """The log formatter redacts by field name, so ``api_key_set: true`` came
+    out as ``[REDACTED]`` and the operator could not see whether a key loaded."""
+    config = _all_file_settings(tmp_path).safe_repr()
+    logged = redact(config)
+
+    def answers(fields: dict[str, object]) -> dict[str, object]:
+        return {k: v for k, v in fields.items() if isinstance(v, bool)}
+
+    assert answers(logged) == answers(config)
+    (before,), (after,) = config["controllers"], logged["controllers"]  # type: ignore[misc]
+    assert {"key_set", "access_key_set", "os_pass_set"} <= answers(before).keys()
+    assert answers(after) == answers(before)
 
 
 def _file_fields() -> set[str]:
