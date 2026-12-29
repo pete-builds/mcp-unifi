@@ -31,8 +31,10 @@ Design credit: the ``_default_tls_policy`` validator in PR #154 by
 
 from __future__ import annotations
 
+import difflib
 import logging
 import os
+import re
 import ssl
 from collections.abc import Mapping
 from pathlib import Path
@@ -82,6 +84,58 @@ _CONTROLLER_SECRET_FILES: tuple[tuple[str, str], ...] = (
     ("access_api_key", "access_api_key_file"),
     ("os_password", "os_password_file"),
 )
+
+
+#: Where a person creates the key, as the UniFi console names it.
+_CREATE_KEY = "Settings, Control Plane, Integrations, Create API Key on the gateway"
+
+#: A character an HTTP header cannot carry. A key holding one never worked:
+#: httpx refused the request, and its message quoted the key.
+_NOT_HEADER_SAFE = re.compile(r"[^\t\x20-\x7e]")
+
+
+def _secret_text(value: Any) -> Any:
+    """Strip the whitespace a copy and paste adds around a key. Not for passwords."""
+    if isinstance(value, SecretStr):
+        return SecretStr(value.get_secret_value().strip())
+    return value.strip() if isinstance(value, str) else value
+
+
+def _configured_path(path: Path, label: str) -> Path:
+    """Refuse a file setting that is present but blank.
+
+    ``UNIFI_API_KEY_FILE=`` with no value reads as ``Path("")``, which prints
+    as ``.``. It is refused rather than treated as unset: for a pin or a
+    policy file, "unset" would mean running without the protection.
+    """
+    if path == Path():
+        raise ValueError(f"{label} is set but empty. Give it a file path, or remove the setting.")
+    return path
+
+
+def host_problem(host: str) -> str | None:
+    """Say why ``host`` cannot be a gateway address, or ``None`` when it can.
+
+    The text never quotes the value: a pasted URL can carry a password.
+    """
+    bare = "give only the address, for example 192.168.1.1 or unifi.example.com"
+    if not host:
+        return f"is empty; {bare}"
+    if "://" in host:
+        return f"starts with a URL scheme; UniFi consoles are always dialled over HTTPS, so {bare}"
+    if "@" in host:
+        return f"contains '@'; {bare}"
+    if "/" in host:
+        return f"contains a path; {bare}"
+    if host.startswith("["):
+        return None if host.endswith("]") else "contains a port; move it to the port setting"
+    if host.count(":") > 1:
+        return "is an IPv6 address without brackets; write it as [2001:db8::1]"
+    if ":" in host:
+        return "contains a port; move it to the port setting"
+    if any(ch.isspace() or ch in "<>?#%\\\"'" for ch in host):
+        return f"contains a character no host name has; {bare}"
+    return None
 
 
 class ControllerConfig(BaseModel):
@@ -196,6 +250,29 @@ class ControllerConfig(BaseModel):
         ),
     )
 
+    #: Keys of this controller's YAML entry that are not settings, so were ignored.
+    _unknown_fields: tuple[str, ...] = PrivateAttr(default=())
+
+    @field_validator("host", "access_host", mode="before")
+    @classmethod
+    def _tidy_host(cls, value: Any) -> Any:
+        """Accept an address copied from the browser: ``https://192.168.1.1/``.
+
+        Only the parts with one possible meaning are dropped. Anything else
+        is left as it is and reported by :func:`config_mistakes`.
+        """
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        if value.lower().startswith("https://"):
+            value = value[len("https://") :]
+        return value.rstrip("/")
+
+    @field_validator("api_key", "access_api_key", mode="before")
+    @classmethod
+    def _tidy_key(cls, value: Any) -> Any:
+        return _secret_text(value)
+
     @model_validator(mode="before")
     @classmethod
     def _resolve_secret_files(cls, data: Any) -> Any:
@@ -222,7 +299,9 @@ class ControllerConfig(BaseModel):
             "pinned_cert",
         ):
             if resolved.get(path_field) is not None:
-                resolved[path_field] = Path(resolved[path_field]).expanduser()
+                resolved[path_field] = _configured_path(
+                    Path(resolved[path_field]).expanduser(), f"controller '{name}' {path_field}"
+                )
         for value_field, file_field in _CONTROLLER_SECRET_FILES:
             path = resolved.get(file_field)
             if path is not None:
@@ -665,7 +744,10 @@ class Settings(BaseSettings):
                     "the client name only applies to a file-backed token."
                 )
             return ""
-        contents = tls.read_text_file(self.auth_token_file, "MCP_UNIFI_AUTH_TOKEN_FILE").strip()
+        contents = tls.read_text_file(
+            _configured_path(self.auth_token_file, "MCP_UNIFI_AUTH_TOKEN_FILE"),
+            "MCP_UNIFI_AUTH_TOKEN_FILE",
+        ).strip()
         client_id = self.client_id.strip()
         if ":" in contents or "," in contents:
             if client_id:
@@ -818,7 +900,9 @@ class Settings(BaseSettings):
             if self.controllers_file is not None:
                 self.controllers = _load_controllers_from_yaml(self.controllers_file)
                 self._gateway_config_source = "MCP_UNIFI_CONTROLLERS_FILE"
-            elif self.unifi_host and (self.unifi_api_key or self.unifi_api_key_file is not None):
+            elif self.unifi_host and (
+                self.unifi_api_key.strip() or self.unifi_api_key_file is not None
+            ):
                 self._gateway_config_source = "UNIFI_HOST and an API key"
                 self.controllers = [
                     ControllerConfig(
@@ -865,12 +949,10 @@ class Settings(BaseSettings):
                     )
                 ]
             else:
-                raise ValueError(
-                    "Real mode requires controller config. Set either "
-                    "MCP_UNIFI_CONTROLLERS_FILE (YAML) or the legacy "
-                    "UNIFI_HOST + UNIFI_API_KEY (or UNIFI_API_KEY_FILE) env vars. "
-                    "Set STUB_MODE=true to run with mock data instead."
-                )
+                raise ValueError(self._missing_controller_message())
+
+        if not self.stub_mode:
+            _refuse_unsendable_keys(self.controllers)
 
         # Uniqueness check (applies to all sources, including caller-provided lists).
         names = [c.name for c in self.controllers]
@@ -891,6 +973,25 @@ class Settings(BaseSettings):
             raise ValueError("Real mode requires at least one controller.")
 
         return self
+
+    def _missing_controller_message(self) -> str:
+        """Name the half of the single-controller config that is missing."""
+        lead = "Real mode requires controller config."
+        if self.unifi_host:
+            return (
+                f"{lead} UNIFI_HOST is set but there is no API key. Set UNIFI_API_KEY (or "
+                f"UNIFI_API_KEY_FILE). Create the key under {_CREATE_KEY}."
+            )
+        if self.unifi_api_key.strip() or self.unifi_api_key_file is not None:
+            return (
+                f"{lead} An API key is set but UNIFI_HOST is not. Set UNIFI_HOST to the "
+                f"gateway's address, for example 192.168.1.1."
+            )
+        return (
+            f"{lead} Set either MCP_UNIFI_CONTROLLERS_FILE (YAML) or the legacy "
+            "UNIFI_HOST + UNIFI_API_KEY (or UNIFI_API_KEY_FILE) env vars. "
+            "Set STUB_MODE=true to run with mock data instead."
+        )
 
     @property
     def stub_mode_hides_gateway(self) -> bool:
@@ -963,6 +1064,127 @@ class Settings(BaseSettings):
             "auth_token_file": _path_or_none(self.auth_token_file),
             "auth_client_ids": sorted(meta["client_id"] for meta in self.auth_token_map.values()),
         }
+
+
+def _refuse_unsendable_keys(controllers: list[ControllerConfig]) -> None:
+    """Fail startup on an API key that cannot be sent as an HTTP header.
+
+    Such a key never worked. A line break inside one was worse than useless:
+    the HTTP library's error quoted the whole key, and that text became the
+    tool result the model reads. The message names the setting, never the key.
+    """
+    for c in controllers:
+        for field, secret in (("api_key", c.api_key), ("access_api_key", c.access_api_key)):
+            if secret is not None and _NOT_HEADER_SAFE.search(secret.get_secret_value()):
+                raise ValueError(
+                    f"controller '{c.name}' {field} contains a line break or a character that "
+                    f"is not plain ASCII, so it cannot be sent. Copy the key again, on one line."
+                )
+
+
+#: Settings read straight from the environment, outside the :class:`Settings` model.
+_ENV_ONLY_NAMES: frozenset[str] = frozenset(
+    {
+        "MCP_UNIFI_MODULES_ENABLED",
+        "MCP_UNIFI_AUDIT_SINK",
+        "MCP_UNIFI_AUDIT_PATH",
+        "MCP_UNIFI_AUDIT_SYSLOG_ADDRESS",
+        "MCP_UNIFI_OTEL_ENABLED",
+        "MCP_UNIFI_OTEL_SERVICE_NAME",
+    }
+)
+
+
+def known_env_names() -> set[str]:
+    """Every environment variable name the server reads."""
+    names = set(_ENV_ONLY_NAMES)
+    for field_name, field_info in Settings.model_fields.items():
+        alias = field_info.validation_alias
+        if isinstance(alias, AliasChoices):
+            names |= {choice.upper() for choice in alias.choices if isinstance(choice, str)}
+        else:
+            names.add(field_name.upper())
+    return names
+
+
+def _misspelled_env_names(present: set[str]) -> list[tuple[str, str]]:
+    """``(name set, name probably meant)`` for near misses of a setting's name.
+
+    Only near misses. The prefix is not ours alone: Kubernetes injects
+    ``MCP_UNIFI_SERVICE_HOST`` and friends for a Service of that name.
+    """
+    known = known_env_names()
+    # Not UNIFI_OS_*: other tools use UNIFI_USERNAME and UNIFI_PASSWORD, and this
+    # must not steer anyone into supplying a console login they do not need.
+    targets = sorted(
+        n for n in known if n.startswith((_PREFIX, "UNIFI_")) and not n.startswith("UNIFI_OS_")
+    )
+    pairs: list[tuple[str, str]] = []
+    for name in sorted(present - known):
+        if name.startswith((_PREFIX, "UNIFI_")):
+            close = difflib.get_close_matches(name, targets, n=1, cutoff=0.88)
+            if close and close[0] not in present:
+                pairs.append((name, close[0]))
+    return pairs
+
+
+def _present_env_names(env: Mapping[str, str] | None, env_file: str | Path | None) -> set[str]:
+    """Upper-cased names set in the environment or in the ``.env`` file Settings reads."""
+    present = {key.upper() for key in (os.environ if env is None else env)}
+    dotenv_path = Path(env_file if env_file is not None else str(Settings.model_config["env_file"]))
+    if dotenv_path.is_file():
+        present |= {key.upper() for key in dotenv_values(dotenv_path)}
+    return present
+
+
+def config_mistakes(
+    settings: Settings,
+    env: Mapping[str, str] | None = None,
+    env_file: str | Path | None = None,
+) -> list[str]:
+    """Settings that load but cannot mean what they say, one sentence each.
+
+    None of these is refused, because a server can be running with one today
+    (one bad entry among several controllers, say). Each used to surface
+    only as a confusing failure on a tool call, or, for a misspelled
+    ``MCP_UNIFI_READONLY`` or ``pinned_cert``, not at all. No value is quoted.
+    """
+    found = [
+        f"{name} is set, but it is not a setting and is ignored. Did you mean {meant}?"
+        for name, meant in _misspelled_env_names(_present_env_names(env, env_file))
+    ]
+    for c in settings.controllers:
+        found.extend(
+            f"controller '{c.name}': '{field}' in the controllers file is not a setting and is "
+            f"ignored. Check the spelling."
+            for field in c._unknown_fields
+        )
+    if settings.stub_mode:
+        return found
+    for c in settings.controllers:
+        hosts = [("host (UNIFI_HOST)", c.host)]
+        if c.access_host:
+            hosts.append(("access_host (UNIFI_ACCESS_HOST)", c.access_host))
+        for label, host in hosts:
+            problem = host_problem(host)
+            if problem:
+                found.append(f"controller '{c.name}': {label} {problem}.")
+    modules = (os.environ if env is None else env).get("MCP_UNIFI_MODULES_ENABLED", "")
+    if "access" in {part.strip() for part in modules.split(",")} and not any(
+        c.access_host and c.access_api_key for c in settings.controllers
+    ):
+        found.append(
+            "The access module is enabled but no controller has an Access hub, so every Access "
+            "tool will fail. Set UNIFI_ACCESS_HOST and UNIFI_ACCESS_API_KEY, or remove access "
+            "from MCP_UNIFI_MODULES_ENABLED."
+        )
+    return found
+
+
+def log_config_mistakes(settings: Settings) -> None:
+    """Log every :func:`config_mistakes` line once at startup."""
+    for line in config_mistakes(settings):
+        logger.warning("%s", line)
 
 
 def log_legacy_shape_warnings(settings: Settings) -> None:
@@ -1093,11 +1315,7 @@ def log_bare_name_warnings(
     Looks at the process environment and at the ``.env`` file Settings reads,
     since either can supply a bare name. Returns the bare names warned about.
     """
-    source = os.environ if env is None else env
-    present = {key.upper() for key in source}
-    dotenv_path = Path(env_file if env_file is not None else str(Settings.model_config["env_file"]))
-    if dotenv_path.is_file():
-        present |= {key.upper() for key in dotenv_values(dotenv_path)}
+    present = _present_env_names(env, env_file)
     warned: list[str] = []
     for prefixed, bare in _bare_name_aliases():
         if bare in present and prefixed not in present:
@@ -1136,6 +1354,7 @@ def _load_controllers_from_yaml(path: Path) -> list[ControllerConfig]:
 
     Raises ValueError if the file can't be read or parsed.
     """
+    _configured_path(path, "MCP_UNIFI_CONTROLLERS_FILE")
     if not path.exists():
         raise ValueError(f"controllers_file does not exist: {path}")
     try:
@@ -1166,7 +1385,25 @@ def _load_controllers_from_yaml(path: Path) -> list[ControllerConfig]:
             f"controllers_file must contain a list (or a dict with 'controllers:' key): {path}"
         )
 
-    return [ControllerConfig(**item) for item in items]
+    return [_controller_from_entry(number, item) for number, item in enumerate(items, start=1)]
+
+
+def _controller_from_entry(number: int, item: Any) -> ControllerConfig:
+    """Build one controller, naming its entry when it is wrong and never its values."""
+    if not isinstance(item, dict):
+        raise ValueError(
+            f"controllers_file entry {number} is not a set of 'name: value' lines. Each entry "
+            f"needs name, host, and api_key or api_key_file."
+        )
+    try:
+        controller = ControllerConfig(**{str(key): value for key, value in item.items()})
+    except ValidationError as exc:
+        where = f"controllers_file entry {number} ('{item.get('name', 'no name')}')"
+        raise ValueError(f"{where}: {describe_validation_error(exc)}") from None
+    controller._unknown_fields = tuple(
+        sorted(str(key) for key in item if str(key) not in ControllerConfig.model_fields)
+    )
+    return controller
 
 
 class ConfigurationError(ValueError):

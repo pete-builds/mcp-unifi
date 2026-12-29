@@ -38,7 +38,11 @@ unifi:
   site: default
   stubMode: false
 
-modulesEnabled: "network,protect,access"
+# Start read-only. Set it to false when you want changes made.
+readOnly: true
+
+# Add protect if the console runs it. Access needs its own key, see below.
+modulesEnabled: "network"
 
 auth:
   required: true
@@ -64,6 +68,7 @@ kubectl create secret generic unifi-creds \
 
 helm install unifi mcp-unifi/mcp-unifi \
   --set unifi.host=192.168.1.1 \
+  --set readOnly=true \
   --set existingSecret=unifi-creds
 ```
 
@@ -136,7 +141,7 @@ kubectl logs deploy/unifi-mcp-unifi
 
 ## Verify
 
-Port-forward the service and send a `tools/list` request. Include the bearer token you set above:
+Port-forward the service and open an MCP session. Include the bearer token you set above:
 
 ```bash
 kubectl port-forward svc/unifi-mcp-unifi 3714:3714
@@ -145,10 +150,16 @@ curl -sS -X POST http://localhost:3714/mcp \
   -H "Authorization: Bearer $MCP_UNIFI_TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 ```
 
-You should see the Network tools listed (Protect and Access tools appear when `modulesEnabled` includes them). The always-current per-module tool count is in the [Tool Manifest](/mcp-unifi/tools/).
+The answer names the server (`"serverInfo":{"name":"UniFi"`), and a `401` means the token is wrong. This does not contact the gateway. In releases after 0.36.1, check that the gateway answers and accepts the key with:
+
+```bash
+kubectl exec deploy/unifi-mcp-unifi -- python -m mcp_unifi.cli.check
+```
+
+Your MCP client should then list the Network tools (Protect and Access tools appear when `modulesEnabled` includes them). The always-current per-module tool count is in the [Tool Manifest](/mcp-unifi/tools/).
 
 ## Defaults worth knowing
 
