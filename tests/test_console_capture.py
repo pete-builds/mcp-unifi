@@ -12,6 +12,7 @@ import importlib.util
 import json
 import re
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,41 @@ def test_numbers_that_identify_are_replaced() -> None:
     assert numbers == {"1.5", "1", "1000000"}
 
 
+@pytest.mark.parametrize("field", ["pin", "door_pin", "unlockPin", "otp"])
+@pytest.mark.parametrize("value", [1234, "1234"])
+def test_a_code_is_redacted_even_as_a_small_number(field: str, value: Any) -> None:
+    out = probe_mod.Sanitiser(WORDS | {field}).body({field: value})
+    assert out == {field: "<redacted>"}
+
+
+def test_an_allowed_x_field_still_loses_its_value() -> None:
+    """``x_`` is how the console marks a secret, so ``--allow`` keeps only the name."""
+    out = probe_mod.Sanitiser(WORDS | {"x_new_thing"}).body({"x_new_thing": 4711})
+    assert out == {"x_new_thing": "<redacted>"}
+
+
+@pytest.mark.parametrize("field", ["lat", "lng", "latitude", "geo_info"])
+def test_a_whole_number_location_is_replaced_in_a_known_field(field: str) -> None:
+    assert probe_mod.Sanitiser(WORDS | {field}).body({field: -76}) == {field: 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("80,443,8000-8100", True),
+        ("65535", True),
+        ("65536", False),
+        ("607-555-1234", False),
+        ("80,", False),
+    ],
+)
+def test_a_port_field_keeps_only_ports(text: str, kept: bool) -> None:
+    assert (_clean({"dst_port": text}) == {"dst_port": text}) is kept
+    if not kept:
+        with pytest.raises(probe_mod.NotCleanError):
+            probe_mod.check_clean({"dst_port": text}, WORDS)
+
+
 def test_the_same_value_keeps_the_same_replacement() -> None:
     """Without this a client no longer points at its access point."""
     ap, net = "f4:e2:c6:00:00:02", "88a83e2a-5611-4d56-9a4e-4dc5d6cd2f43"
@@ -151,6 +187,13 @@ def test_a_long_list_is_cut() -> None:
     assert len(_clean([{"port_idx": i} for i in range(50)])) == probe_mod.CAPTURE_LIST_LIMIT
 
 
+@pytest.mark.parametrize("kind", ["ugw", "udm", "uxg"])
+def test_a_long_device_list_keeps_the_gateway(kind: str) -> None:
+    out = _clean([{"type": "uap"}] * 9 + [{"type": kind}])
+    assert len(out) == probe_mod.CAPTURE_LIST_LIMIT
+    assert {"type": kind} in out
+
+
 def test_an_unknown_name_is_reported_and_can_be_allowed() -> None:
     body = {"zz_new_field": "Kitchen camera", "type": "zz-new-type"}
     first = probe_mod.Sanitiser(WORDS)
@@ -162,10 +205,18 @@ def test_an_unknown_name_is_reported_and_can_be_allowed() -> None:
     assert out == {"zz_new_field": "text-1", "type": "zz-new-type"}
 
 
-def test_a_secret_looking_value_is_not_repeated_on_the_terminal() -> None:
+def test_a_value_that_could_be_private_is_reported_by_field_only(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     clean = probe_mod.Sanitiser(WORDS)
-    clean.body({"type": "hunter2-hunter2", "security": "correct horse battery"})
-    assert clean.unknown == set()
+    clean.body({"type": "hunter2-hunter2", "model": "U9PG4"})
+    assert clean.unknown == {("value of type", ""), ("value of model", "")}
+
+    probe_mod._explain_unknown(clean.unknown)
+    err = capsys.readouterr().err
+    assert "value of model: (not shown)" in err
+    assert "--allow" in err
+    assert "hunter2" not in err and "U9PG4" not in err
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +341,21 @@ def test_the_command_does_not_record_when_a_control_fails(
 ) -> None:
     _use(monkeypatch, _console([], wrong_key_status=200))
     assert probe_mod.main(CAPTURE) == probe_mod.EXIT_CONTROL_FAILED
-    assert probe_mod.CAPTURE_FORMAT not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "control check failed" in captured.err
+    assert "pete" not in captured.err.lower()
+
+
+def test_a_site_that_is_not_found_is_not_named(
+    seen: list[httpx.Request], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """People paste this message into an issue."""
+    monkeypatch.setenv("UNIFI_SITE", "petes-other-house")
+    assert probe_mod.main(CAPTURE) == probe_mod.EXIT_CONFIG
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "UNIFI_SITE" in captured.err and "petes" not in captured.err
 
 
 @pytest.mark.parametrize("console", [None, "", "pete@example.org"])
@@ -328,54 +393,149 @@ TOOL_ROUTES: dict[str, str] = {
 }
 
 
+def _change(route: str, *, status: int = 200, body: Any = None) -> Any:
+    def change(fixture: console_fixtures.ConsoleFixture) -> console_fixtures.ConsoleFixture:
+        entry = {**fixture.responses[route], "status": status, "body": body}
+        return replace(fixture, responses={**fixture.responses, route: entry})
+
+    return change
+
+
+_DEVICES = "/api/s/{site}/stat/device"
+_OK = {"rc": "ok"}
+
+BACKUP_LISTS = ("wlanconf", "firewallrule", "firewallgroup", "portconf", "portforward")
+
+#: What another console may answer. A contributor's file must not need a code
+#: change here because their site has no zones or their model has no route.
+OTHER_CONSOLES: dict[str, Any] = {
+    "as recorded": lambda fixture: fixture,
+    "no zones": _change("/v2/api/site/{site}/firewall/zone", body=[]),
+    "no zone route": _change("/v2/api/site/{site}/firewall/zone", status=404),
+    "no policy route": _change("/v2/api/site/{site}/firewall-policies", status=404),
+    "no legacy rules route": _change("/api/s/{site}/rest/firewallrule", status=400),
+    "no devices": _change(_DEVICES, body={"meta": _OK, "data": []}),
+    "no gateway": _change(_DEVICES, body={"meta": _OK, "data": [{"type": "uap"}]}),
+    "a UXG": _change(_DEVICES, body={"meta": _OK, "data": [{"type": "uxg", "mac": "text-1"}]}),
+}
+
+
 @pytest.fixture(params=console_fixtures.all_fixtures(), ids=lambda p: p.stem)
 def fixture(request: pytest.FixtureRequest) -> console_fixtures.ConsoleFixture:
     return console_fixtures.load(request.param)
 
 
+@pytest.fixture(params=OTHER_CONSOLES.values(), ids=OTHER_CONSOLES.keys())
+def answers(
+    request: pytest.FixtureRequest, fixture: console_fixtures.ConsoleFixture
+) -> console_fixtures.ConsoleFixture:
+    changed: console_fixtures.ConsoleFixture = request.param(fixture)
+    return changed
+
+
 @pytest.fixture
 async def recorded_server(
-    fixture: console_fixtures.ConsoleFixture, real_settings: Settings
+    answers: console_fixtures.ConsoleFixture, real_settings: Settings
 ) -> AsyncIterator[FastMCP]:
     client = UniFiClient(host="gateway.test", api_key="test-api-key-1234")
     with respx.mock(assert_all_called=False) as router:
-        router.route().mock(side_effect=fixture.handler())
+        router.route().mock(side_effect=answers.handler())
         yield build_server(real_settings, unifi=client)
     await client.aclose()
 
 
+def _unexplained(bodies: Any, words: frozenset[str]) -> list[str]:
+    """Text in a recording that neither the source nor its ``allowed`` list has."""
+    out = set()
+    for key, text in probe_mod._texts(bodies):
+        try:
+            probe_mod.check_clean({key: text} if key else [text], words | {key})
+        except probe_mod.NotCleanError:
+            out.add(text)
+    return sorted(out)
+
+
 def test_a_recording_is_clean_and_says_what_it_is(fixture: console_fixtures.ConsoleFixture) -> None:
     bodies = [r["body"] for r in fixture.responses.values()]
-    probe_mod.check_clean(bodies, WORDS | fixture.allowed)
+    assert _unexplained(bodies, WORDS | fixture.allowed) == [], (
+        "This text is not in the source. If a refactor removed a UniFi word, add it to "
+        '"allowed" in the recording. If it came with a new recording, it may be private.'
+    )
     assert fixture.synthetic is fixture.name.startswith("synthetic-")
     assert {r["method"] for r in fixture.responses.values()} == {"GET"}
 
 
+def test_a_word_the_source_loses_is_named_and_allowed_repairs_it() -> None:
+    body = [{"old_field": True, "type": "old-type", "name": "text-1"}]
+    words = frozenset({"type", "name"})
+    assert _unexplained(body, words) == ["old-type", "old_field"]
+    assert _unexplained(body, words | {"old-type", "old_field"}) == []
+
+
+def _records(answers: console_fixtures.ConsoleFixture, route: str) -> list[Any]:
+    entry = answers.responses[route]
+    if entry["status"] != 200:
+        return []
+    body = entry["body"]
+    return list(body["data"] if isinstance(body, dict) else body)
+
+
+def _failed(answers: console_fixtures.ConsoleFixture, *routes: str) -> bool:
+    return any(answers.responses[route]["status"] != 200 for route in routes)
+
+
 async def test_every_read_tool_understands_the_recording(
-    fixture: console_fixtures.ConsoleFixture, recorded_server: FastMCP
+    answers: console_fixtures.ConsoleFixture, recorded_server: FastMCP
 ) -> None:
     for tool, route in TOOL_ROUTES.items():
-        entry = fixture.responses[route]
         result = await _call(recorded_server, tool)
-        if entry["status"] != 200:
-            assert "error" in result, (tool, result)
-            continue
-        assert "error" not in result, (tool, result)
-        recorded = entry["body"]["data"] if isinstance(entry["body"], dict) else entry["body"]
-        if tool != "get_system_info":
-            assert len(result) == len(recorded), tool
+        assert ("error" in result) is _failed(answers, route), (tool, result)
+        if tool != "get_system_info" and "error" not in result:
+            assert len(result) == len(_records(answers, route)), tool
 
 
-async def test_the_tools_that_combine_reads_understand_the_recording(
-    fixture: console_fixtures.ConsoleFixture, recorded_server: FastMCP
+async def test_gateway_statistics_follow_the_recording(
+    answers: console_fixtures.ConsoleFixture, recorded_server: FastMCP
 ) -> None:
     stats = await _call(recorded_server, "get_gateway_stats")
-    assert {"mac", "model", "type", "cpu_pct"} <= set(stats)
+    assert ("error" in stats) is _failed(answers, _DEVICES)
+    # ``uxg`` is left out on purpose: the tool answers {} for it today.
+    if any(d.get("type") in ("ugw", "udm") for d in _records(answers, _DEVICES)):
+        assert {"mac", "model", "type", "cpu_pct"} <= set(stats)
+
+
+async def test_the_exposure_audit_follows_the_recording(
+    answers: console_fixtures.ConsoleFixture, recorded_server: FastMCP
+) -> None:
+    zones, policies = (
+        "/v2/api/site/{site}/firewall/zone",
+        "/v2/api/site/{site}/firewall-policies",
+    )
     audit = await _call(recorded_server, "audit_open_ports")
-    assert audit["wan_zone_resolved"] is True
-    assert "firewall_policies_error" not in audit
+    if _failed(answers, "/api/s/{site}/rest/firewallrule", "/api/s/{site}/rest/portforward"):
+        assert "error" in audit
+        return
+    assert "error" not in audit
+    assert ("firewall_policies_error" in audit) is _failed(answers, zones, policies)
+    if not _failed(answers, zones, policies):
+        keys = {str(z.get("zone_key")).lower() for z in _records(answers, zones)}
+        assert audit["wan_zone_resolved"] or not keys & {"external", "wan"}
+
+
+async def test_a_backup_follows_the_recording(
+    answers: console_fixtures.ConsoleFixture, recorded_server: FastMCP
+) -> None:
+    networks = "/api/s/{site}/rest/networkconf"
+    needed = [
+        networks,
+        "/api/s/{site}/list/user",
+        *(f"/api/s/{{site}}/rest/{name}" for name in BACKUP_LISTS),
+    ]
     backup = await _call(recorded_server, "backup_config")
-    assert backup["resources"]["networks"]
+    if _failed(answers, *needed):
+        assert "error" in backup
+    else:
+        assert len(backup["resources"]["networks"]) == len(_records(answers, networks))
 
 
 # ---------------------------------------------------------------------------

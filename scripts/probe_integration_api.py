@@ -335,10 +335,10 @@ _UUID = re.compile(r"\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.IGNORE
 _OBJECT_ID = re.compile(r"\A[0-9a-f]{24}\Z", re.IGNORECASE)
 _VERSION = re.compile(r"\A\d{1,3}(?:\.\d{1,5}){2,3}\Z")
 _NUMBER = re.compile(r"\A-?\d+(?:\.\d+)?\Z")
-_PORTS = re.compile(r"\A\d{1,5}(?:[,-]\d{1,5})*\Z")
+#: Names of a code a person types, which the server's own redaction misses.
+_CODE = re.compile(r"(?:\A|[_-])(?:pin|otp)(?:\Z|[_-])|(?:Pin|Otp)(?:\Z|[A-Z])", re.ASCII)
 _LITERAL = re.compile(r"""["']([A-Za-z_][A-Za-z0-9_.-]{0,63})["']""")
-#: An unknown value worth telling the contributor about. Anything else is
-#: replaced without being repeated on the terminal.
+#: An unknown value the terminal may show. For any other, only its field is named.
 _ENUM_LIKE = re.compile(r"\A[A-Za-z][A-Za-z_-]{0,31}\Z")
 #: What the sanitiser itself writes. ``check_clean`` accepts these and nothing else.
 _PLACEHOLDER = re.compile(
@@ -381,6 +381,26 @@ def known_words() -> frozenset[str]:
     return frozenset(words | _PAGE_FIELDS)
 
 
+def _is_ports(text: str) -> bool:
+    """Whether ``text`` is a port list such as ``80,443,8000-8100`` and nothing else."""
+    ranges = [part.split("-") for part in text.split(",")]
+    return all(
+        len(ends) <= 2 and all(re.fullmatch(r"[0-9]{1,5}", e) and int(e) <= 65535 for e in ends)
+        for ends in ranges
+    )
+
+
+def _cut(items: list[Any]) -> list[Any]:
+    """The first few entries, and always the gateway: several tools need that one."""
+    from mcp_unifi.modules.network.firmware import GATEWAY_TYPES
+
+    kept = items[:CAPTURE_LIST_LIMIT]
+    for item in items[CAPTURE_LIST_LIMIT:]:
+        if isinstance(item, dict) and str(item.get("type")) in GATEWAY_TYPES:
+            return [*kept[:-1], item]
+    return kept
+
+
 class Sanitiser:
     """Rewrites a response so that it keeps its shape and loses its site.
 
@@ -392,6 +412,7 @@ class Sanitiser:
     def __init__(self, words: frozenset[str]) -> None:
         self.words = words
         #: ``(where, text)`` for text replaced only because nothing here knows it.
+        #: The text is empty when it is not safe to repeat.
         self.unknown: set[tuple[str, str]] = set()
         self._seen: dict[str, dict[str, int]] = {}
 
@@ -402,7 +423,7 @@ class Sanitiser:
     def _is_secret(self, key: str) -> bool:
         from mcp_unifi.redaction import is_sensitive
 
-        return key.lower().startswith("x_") or is_sensitive(key)
+        return key.lower().startswith("x_") or bool(_CODE.search(key)) or is_sensitive(key)
 
     def body(self, value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
@@ -416,7 +437,7 @@ class Sanitiser:
                     out[self._field(name)] = self._shape_only(item)
             return out
         if isinstance(value, list):
-            return [self.body(item, key) for item in value[:CAPTURE_LIST_LIMIT]]
+            return [self.body(item, key) for item in _cut(value)]
         if isinstance(value, str):
             return self._text(value, key)
         return self._scalar(value, key)
@@ -464,15 +485,17 @@ class Sanitiser:
             return address
         if "version" in key.lower() and _VERSION.match(text):
             return text
-        if "port" in key.lower() and _PORTS.match(text):
+        if "port" in key.lower() and _is_ports(text):
             return text
         if _NUMBER.match(text):
             return "1.5" if "." in text else "1"
         if not (_FREE_TEXT.search(key) or _LOCATION.search(key)):
             if text in self.words:
                 return text
-            if _ENUM_LIKE.match(text):
-                self.unknown.add((f"value of {key}", text))
+            # Name the field either way: it is a word this project knows. Show
+            # the value only when it cannot be a serial, a code or a host.
+            shown = text if _ENUM_LIKE.match(text) else ""
+            self.unknown.add((f"value of {key}", shown))
         return f"text-{self._number('text', text)}"
 
     def _address(self, text: str) -> str | None:
@@ -524,7 +547,7 @@ def check_clean(bodies: Any, words: frozenset[str], api_key: str = "") -> None:
         lowered = key.lower()
         if "version" in lowered and _VERSION.match(text):
             continue
-        if "port" in lowered and _PORTS.match(text):
+        if "port" in lowered and _is_ports(text):
             continue
         raise NotCleanError(f"a value under {key!r} was not replaced")
 
@@ -630,16 +653,18 @@ def _explain_unknown(unknown: set[tuple[str, str]]) -> None:
         return
     print(
         "This text is not in mcp-unifi, so it was replaced in the file. Do not paste this "
-        "list anywhere. If an entry is a UniFi field name or setting and not yours, run "
-        "again with --allow TEXT:",
+        "list anywhere. If an entry is a UniFi field name, model or setting and not yours, "
+        "run again with --allow TEXT. For one that is not shown, find the text in your "
+        "console first:",
         file=sys.stderr,
     )
     for kind, text in sorted(unknown):
-        print(f"  {kind}: {text[:80]!r}", file=sys.stderr)
+        print(f"  {kind}: {repr(text[:80]) if text else '(not shown)'}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
+    site = os.environ.get("UNIFI_SITE", "default").strip() or "default"
     try:
         if args.capture and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]{1,30}", args.console):
             raise ProbeError("--capture needs --console MODEL, for example --console UDM-SE")
@@ -647,13 +672,20 @@ def main(argv: list[str] | None = None) -> int:
         if not host:
             raise ProbeError("set UNIFI_HOST")
         port = os.environ.get("UNIFI_PORT", "443").strip() or "443"
-        site = os.environ.get("UNIFI_SITE", "default").strip() or "default"
         base = f"https://{host}:{port}/proxy/network"
         key = _api_key()
         headers = {"X-API-Key": key, "Accept": "application/json"}
         with httpx.Client(verify=_tls_verify(), timeout=20, headers=headers) as client:
             report = probe(client, base, site)
-            if args.capture and report["controls"]["passed"]:
+            if args.capture and not report["controls"]["passed"]:
+                # The report names the site's networks and stdout is the file to share.
+                print(
+                    "capture refused, nothing was written: a control check failed. Run again "
+                    "without --capture to see which. That report holds your network names.",
+                    file=sys.stderr,
+                )
+                return EXIT_CONTROL_FAILED
+            if args.capture:
                 recording, unknown = capture(
                     client,
                     base,
@@ -666,7 +698,10 @@ def main(argv: list[str] | None = None) -> int:
                 _explain_unknown(unknown)
                 return EXIT_OK
     except ProbeError as exc:
-        print(f"probe could not run: {exc}", file=sys.stderr)
+        message = str(exc)
+        if args.capture:  # a contributor may paste this into an issue
+            message = message.replace(repr(site), "the UNIFI_SITE value")
+        print(f"probe could not run: {message}", file=sys.stderr)
         return EXIT_CONFIG
     except NotCleanError as exc:
         print(f"capture refused, nothing was written: {exc}", file=sys.stderr)
