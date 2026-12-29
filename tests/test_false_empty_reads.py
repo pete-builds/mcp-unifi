@@ -15,8 +15,6 @@ import pytest
 import respx
 from fastmcp import FastMCP
 
-from mcp_unifi.backends import RealBackend
-from mcp_unifi.clients.errors import outcome_unknown
 from mcp_unifi.clients.integration import IntegrationWrites
 from mcp_unifi.clients.protect import ProtectClient
 from mcp_unifi.clients.unifi import UniFiClient, UniFiError
@@ -91,19 +89,50 @@ async def test_an_odd_site_list_does_not_pass_for_a_legacy_site(client: UniFiCli
         await IntegrationWrites(client).zone_firewall_state()
 
 
+@pytest.fixture
+async def network_server(real_settings: Settings, client: UniFiClient) -> FastMCP:
+    return build_server(real_settings, unifi=client)
+
+
+SWITCH_ON = [
+    ("set_threat_management", {"enabled": True, "mode": "ips"}, {"ips_mode": "ips"}),
+    ("set_teleport_enabled", {"enabled": True}, {"enabled": True}),
+]
+#: A 2xx that carries no record: an empty list, no ``data`` at all, no body.
+NO_RECORD = [
+    httpx.Response(200, json={**NO_LIST, "data": []}),
+    httpx.Response(200, json=NO_LIST),
+    httpx.Response(200),
+]
+
+
+@pytest.mark.parametrize("reply", NO_RECORD, ids=["empty-list", "no-data", "no-body"])
+@pytest.mark.parametrize(("tool", "args", "stored"), SWITCH_ON)
 @respx.mock
-async def test_a_setting_saved_with_an_empty_reply_is_read_back(client: UniFiClient) -> None:
-    """Turning Threat Management on was answered with "off"."""
-    respx.post(host=HOST).mock(return_value=httpx.Response(200, json={**NO_LIST, "data": []}))
-    read = respx.get(host=HOST).mock(
-        return_value=httpx.Response(200, json={**NO_LIST, "data": [{"ips_mode": "ips"}]})
-    )
-    backend = RealBackend(client)
-    assert (await backend.set_setting("ips", {"ips_mode": "ips"}))["ips_mode"] == "ips"
-    read.mock(return_value=httpx.Response(403))
-    with pytest.raises(UniFiError) as caught:
-        await backend.set_setting("ips", {"ips_mode": "ips"})
-    assert outcome_unknown(caught.value)
+async def test_a_setting_saved_with_an_empty_reply_is_read_back(
+    network_server: FastMCP,
+    tool: str,
+    args: dict[str, Any],
+    stored: dict[str, Any],
+    reply: httpx.Response,
+) -> None:
+    """Turning Threat Management or Teleport on was answered with "off"."""
+    respx.post(host=HOST).mock(return_value=reply)
+    respx.get(host=HOST).mock(return_value=httpx.Response(200, json={**NO_LIST, "data": [stored]}))
+    assert (await _call(network_server, tool, args))["enabled"] is True
+
+
+@pytest.mark.parametrize(("tool", "args", "stored"), SWITCH_ON)
+@respx.mock
+async def test_a_saved_setting_that_cannot_be_read_back_says_it_was_accepted(
+    network_server: FastMCP, tool: str, args: dict[str, Any], stored: dict[str, Any]
+) -> None:
+    respx.post(host=HOST).mock(return_value=httpx.Response(200, json=NO_LIST))
+    respx.get(host=HOST).mock(return_value=httpx.Response(403))
+    result = await _call(network_server, tool, args)
+    assert "The write was accepted" in result["error"]
+    assert "returned 403" in result["error"]
+    assert "The outcome is unknown" in result["error"]
 
 
 # --- Protect ------------------------------------------------------------------

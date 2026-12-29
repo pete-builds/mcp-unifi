@@ -17,6 +17,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from mcp_unifi.clients.access import AccessClient
 from mcp_unifi.clients.access_stubs import AccessStubState
+from mcp_unifi.clients.errors import mark_accepted_but_unread
 from mcp_unifi.clients.integration import IntegrationWrites, WriteApi, ZoneFirewallState
 from mcp_unifi.clients.mac import normalize_mac, same_mac
 from mcp_unifi.clients.protect import ProtectClient
@@ -965,7 +966,7 @@ class RealBackend:
         try:
             return await self.client.get_setting(key)
         except UniFiError as exc:
-            exc.outcome_unknown = True
+            mark_accepted_but_unread(exc)
             raise
 
     async def get_global_network_config(self) -> UniFiRecord:

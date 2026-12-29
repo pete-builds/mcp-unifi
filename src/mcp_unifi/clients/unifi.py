@@ -263,11 +263,15 @@ class UniFiClient:
 
     @staticmethod
     def _first_record(result: Any) -> UniFiRecord:
-        """Normalise create/update results that may come back as a 1-item list."""
+        """Normalise create/update results that may come back as a 1-item list.
+
+        A dict that still has ``meta`` is the envelope of a reply with no
+        ``data``. It is no record, and reads as every setting switched off.
+        """
         if isinstance(result, list) and result:
             first = result[0]
             return first if isinstance(first, dict) else {}
-        if isinstance(result, dict):
+        if isinstance(result, dict) and "meta" not in result:
             return result
         return {}
 
@@ -1271,13 +1275,9 @@ class UniFiClient:
         is more forgiving than ``PUT /rest/setting/<key>/<_id>`` (which
         sometimes drops untouched fields on older firmware).
         """
-        record = await self._post(f"/set/setting/{path_segment(key, 'key')}", patch)
-        if isinstance(record, list) and record:
-            first = record[0]
-            return first if isinstance(first, dict) else {}
-        if isinstance(record, dict):
-            return record
-        return {}
+        return self._first_record(
+            await self._post(f"/set/setting/{path_segment(key, 'key')}", patch)
+        )
 
     async def get_global_network_config(self) -> UniFiRecord:
         """Return the v2 site-wide network settings object, read-only.

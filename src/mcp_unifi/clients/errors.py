@@ -61,6 +61,18 @@ def mark_gateway_ambiguous(error: UniFiError, method: str, status: int, *, read:
         error.args = (str(error) + OUTCOME_UNKNOWN_ADVICE,)
 
 
+def mark_accepted_but_unread(error: UniFiError) -> None:
+    """Turn a failed read after an accepted write into an error about the write.
+
+    On its own, "GET returned 403" tells the caller that nothing changed.
+    """
+    error.outcome_unknown = True
+    error.args = (
+        f"The write was accepted with no record in the reply, and reading the result back "
+        f"failed: {error}.{OUTCOME_UNKNOWN_ADVICE}",
+    )
+
+
 def outcome_unknown(exc: BaseException) -> bool:
     """True when ``exc`` is a write whose request may have been applied.
 
