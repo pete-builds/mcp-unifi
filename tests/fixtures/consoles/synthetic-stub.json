@@ -1,0 +1,955 @@
+{
+ "format": "mcp-unifi-capture",
+ "format_version": 1,
+ "synthetic": true,
+ "note": "Made from the stub's seed records, not from hardware. It shows the format and proves nothing about a console.",
+ "console": "Synthetic stub console",
+ "allowed": [],
+ "network_version": "11.0.99",
+ "responses": [
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/stat/sysinfo",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "version": "10.4.57",
+      "previous_version": "10.3.58",
+      "build": "atag_10.4.57_34628",
+      "hostname": "text-1",
+      "name": "text-2",
+      "uptime": 1000000,
+      "timezone": "text-3",
+      "ubnt_device_type": "UDMA6A8",
+      "udm_version": "UCGF.ipq9574.v5.1.15",
+      "console_display_version": "5.1.15",
+      "update_available": false,
+      "update_downloaded": false,
+      "is_cloud_console": false
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/stat/health",
+   "status": 200,
+   "total": 5,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "subsystem": "wan",
+      "status": "ok",
+      "gw_name": "text-4",
+      "gw_mac": "02:00:00:00:00:01",
+      "wan_ip": "10.0.1.42",
+      "isp_name": "text-5",
+      "speedtest_status": "Idle",
+      "uptime": 1000000,
+      "latency": 8,
+      "xput_up": 1.5,
+      "xput_down": 1.5
+     },
+     {
+      "subsystem": "lan",
+      "status": "ok",
+      "num_user": 12,
+      "num_guest": 0
+     },
+     {
+      "subsystem": "wlan",
+      "status": "ok",
+      "num_ap": 1,
+      "num_user": 8
+     },
+     {
+      "subsystem": "www",
+      "status": "ok"
+     },
+     {
+      "subsystem": "vpn",
+      "status": "warning",
+      "num_active": 0
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/stat/device",
+   "status": 200,
+   "total": 3,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000001",
+      "mac": "02:00:00:00:00:01",
+      "type": "ugw",
+      "model": "UCGFiber",
+      "name": "text-4",
+      "ip": "10.0.2.1",
+      "version": "9.0.108",
+      "adopted": true,
+      "state": 1,
+      "uptime": 1000000,
+      "num_sta": 12,
+      "satisfaction": 99,
+      "locating": false,
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "last_wan_ip": "10.0.1.42",
+      "speedtest-status": "Idle",
+      "system-stats": {
+       "cpu": "1.5",
+       "mem": "1.5",
+       "uptime": "1"
+      },
+      "temperatures": [
+       {
+        "name": "text-6",
+        "type": "board",
+        "value": 1.5
+       },
+       {
+        "name": "text-7",
+        "type": "cpu",
+        "value": 1.5
+       },
+       {
+        "name": "text-8",
+        "type": "board",
+        "value": 1.5
+       }
+      ]
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000002",
+      "mac": "02:00:00:00:00:02",
+      "type": "uap",
+      "model": "U7Pro",
+      "name": "text-9",
+      "ip": "10.0.2.2",
+      "version": "7.0.92",
+      "adopted": true,
+      "state": 1,
+      "uptime": 1000000,
+      "num_sta": 12,
+      "satisfaction": 98,
+      "locating": false,
+      "radio_table": [
+       {
+        "radio": "ng",
+        "channel": 6,
+        "ht": 20,
+        "tx_power": 23
+       },
+       {
+        "radio": "na",
+        "channel": 36,
+        "ht": 80,
+        "tx_power": 26
+       },
+       {
+        "radio": "text-10",
+        "channel": 37,
+        "ht": 160,
+        "tx_power": 24
+       }
+      ],
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "system-stats": {
+       "cpu": "1.5",
+       "mem": "1.5",
+       "uptime": "1"
+      },
+      "stat": {
+       "ap": {
+        "tx_packets": 1000000,
+        "rx_packets": 1000000,
+        "tx_retries": 1000000
+       }
+      }
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000003",
+      "mac": "02:00:00:00:00:03",
+      "type": "usw",
+      "model": "USW24PoE",
+      "name": "text-11",
+      "ip": "10.0.2.3",
+      "version": "7.0.50",
+      "adopted": true,
+      "state": 1,
+      "uptime": 1000000,
+      "num_sta": 6,
+      "satisfaction": 97,
+      "locating": false,
+      "port_table": [
+       {
+        "port_idx": 1,
+        "enable": true,
+        "poe_mode": "auto",
+        "portconf_id": ""
+       },
+       {
+        "port_idx": 2,
+        "enable": true,
+        "poe_mode": "auto",
+        "portconf_id": ""
+       },
+       {
+        "port_idx": 3,
+        "enable": true,
+        "poe_mode": "auto",
+        "portconf_id": ""
+       },
+       {
+        "port_idx": 4,
+        "enable": true,
+        "poe_mode": "auto",
+        "portconf_id": ""
+       },
+       {
+        "port_idx": 5,
+        "enable": true,
+        "poe_mode": "auto",
+        "portconf_id": ""
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/stat/sta",
+   "status": 200,
+   "total": 4,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000004",
+      "mac": "02:00:00:00:00:04",
+      "hostname": "text-12",
+      "name": "text-13",
+      "noted": true,
+      "ip": "10.0.2.101",
+      "is_wired": false,
+      "blocked": false,
+      "network": "text-14",
+      "essid": "text-15",
+      "ap_mac": "02:00:00:00:00:02",
+      "channel": 36,
+      "radio": "na",
+      "signal": -52,
+      "rssi": 42,
+      "satisfaction": 96,
+      "tx_rate": 1000000,
+      "rx_rate": 1000000,
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "uptime": 14523,
+      "last_seen": 1000000,
+      "first_seen": 1000000
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000005",
+      "mac": "02:00:00:00:00:05",
+      "hostname": "text-16",
+      "name": "text-17",
+      "noted": true,
+      "ip": "10.0.2.102",
+      "is_wired": false,
+      "blocked": false,
+      "network": "text-14",
+      "essid": "text-15",
+      "ap_mac": "02:00:00:00:00:02",
+      "channel": 36,
+      "radio": "na",
+      "signal": -64,
+      "rssi": 30,
+      "satisfaction": 88,
+      "tx_rate": 1000000,
+      "rx_rate": 1000000,
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "uptime": 1000000,
+      "last_seen": 1000000,
+      "first_seen": 1000000
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000006",
+      "mac": "02:00:00:00:00:06",
+      "hostname": "text-18",
+      "name": "text-19",
+      "noted": true,
+      "ip": "10.0.2.10",
+      "is_wired": true,
+      "blocked": false,
+      "network": "text-14",
+      "sw_mac": "02:00:00:00:00:03",
+      "sw_port": 5,
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "uptime": 1000000,
+      "last_seen": 1000000,
+      "first_seen": 1000000
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000007",
+      "mac": "02:00:00:00:00:07",
+      "hostname": "text-20",
+      "name": "text-21",
+      "noted": true,
+      "ip": "10.0.2.150",
+      "is_wired": false,
+      "blocked": false,
+      "network": "text-14",
+      "essid": "text-15",
+      "ap_mac": "02:00:00:00:00:02",
+      "channel": 6,
+      "radio": "ng",
+      "signal": -71,
+      "rssi": 23,
+      "satisfaction": 72,
+      "tx_rate": 1000000,
+      "rx_rate": 1000000,
+      "tx_bytes": 1000000,
+      "rx_bytes": 1000000,
+      "uptime": 1000000,
+      "last_seen": 1000000,
+      "first_seen": 1000000
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/list/user",
+   "status": 200,
+   "total": 4,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000008",
+      "mac": "02:00:00:00:00:06",
+      "name": "text-19",
+      "hostname": "text-18",
+      "use_fixedip": true,
+      "fixed_ip": "10.0.2.10",
+      "network_id": "000000000000000000000001",
+      "last_connection_network_id": "00000000-0000-4000-8000-000000000009",
+      "noted": true
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000004",
+      "mac": "02:00:00:00:00:04",
+      "name": "text-13",
+      "hostname": "text-12",
+      "noted": true
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000005",
+      "mac": "02:00:00:00:00:05",
+      "name": "text-17",
+      "hostname": "text-16",
+      "noted": true
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000007",
+      "mac": "02:00:00:00:00:07",
+      "name": "text-21",
+      "hostname": "text-20",
+      "noted": true
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/networkconf",
+   "status": 200,
+   "total": 2,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000009",
+      "legacy_id": "000000000000000000000001",
+      "firewall_zone_id": "00000000-0000-4000-8000-000000000010",
+      "name": "text-14",
+      "purpose": "corporate",
+      "vlan_enabled": false,
+      "vlan": null,
+      "ip_subnet": "10.0.2.1/24",
+      "dhcpd_enabled": true,
+      "dhcpd_start": "10.0.2.100",
+      "dhcpd_stop": "10.0.2.200",
+      "domain_name": "text-22",
+      "site_id": "00000000-0000-4000-8000-000000000011",
+      "enabled": true,
+      "ipv6_interface_type": "none",
+      "ipv6_client_address_assignment": "text-23",
+      "ipv6_ra_enabled": true,
+      "ipv6_setting_preference": "auto",
+      "dhcpdv6_dns_auto": true
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000012",
+      "legacy_id": "000000000000000000000002",
+      "name": "text-24",
+      "purpose": "wan",
+      "attr_no_delete": true,
+      "site_id": "00000000-0000-4000-8000-000000000011",
+      "enabled": true,
+      "wan_networkgroup": "WAN",
+      "wan_type_v6": "dhcpv6",
+      "ipv6_wan_delegation_type": "pd",
+      "wan_dhcpv6_pd_size_auto": false,
+      "wan_ipv6_dns_preference": "auto",
+      "ipv6_setting_preference": "auto"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/wlanconf",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000013",
+      "legacy_id": "000000000000000000000003",
+      "name": "text-15",
+      "enabled": true,
+      "security": "wpapsk",
+      "wpa_mode": "wpa2",
+      "x_passphrase": "<redacted>",
+      "networkconf_id": "00000000-0000-4000-8000-000000000009",
+      "is_guest": false,
+      "hide_ssid": false,
+      "wlan_band": "both"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/firewallrule",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000014",
+      "name": "text-25",
+      "ruleset": "WAN_IN",
+      "rule_index": 2000,
+      "action": "accept",
+      "enabled": true,
+      "protocol": "all",
+      "state_established": true,
+      "state_related": true
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/firewallgroup",
+   "status": 200,
+   "total": 2,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000015",
+      "name": "text-26",
+      "group_type": "address-group",
+      "group_members": [
+       "10.0.3.0/8",
+       "10.0.4.0/12",
+       "10.0.5.0/16"
+      ],
+      "site_id": "00000000-0000-4000-8000-000000000011"
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000016",
+      "name": "text-27",
+      "group_type": "port-group",
+      "group_members": [
+       "1",
+       "1"
+      ],
+      "site_id": "00000000-0000-4000-8000-000000000011"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/portconf",
+   "status": 200,
+   "total": 2,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000017",
+      "name": "text-28",
+      "site_id": "00000000-0000-4000-8000-000000000011",
+      "native_networkconf_id": "",
+      "forward": "all",
+      "poe_mode": "auto"
+     },
+     {
+      "_id": "00000000-0000-4000-8000-000000000018",
+      "name": "text-29",
+      "site_id": "00000000-0000-4000-8000-000000000011",
+      "forward": "disabled",
+      "poe_mode": "off"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/portforward",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000019",
+      "name": "text-30",
+      "enabled": true,
+      "src": "any",
+      "proto": "tcp",
+      "fwd": "10.0.2.10",
+      "fwd_port": "443",
+      "dst_port": "443",
+      "log": false
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/s/{site}/rest/routing",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "meta": {
+     "rc": "ok"
+    },
+    "data": [
+     {
+      "_id": "00000000-0000-4000-8000-000000000020",
+      "name": "text-31",
+      "type": "static-route",
+      "static-route_network": "10.0.6.0/24",
+      "static-route_nexthop": "10.0.2.254",
+      "static-route_distance": 1,
+      "static-route_type": "nexthop-route",
+      "enabled": true,
+      "site_id": "00000000-0000-4000-8000-000000000011"
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/firewall/zone",
+   "status": 200,
+   "total": 2,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000010",
+     "name": "text-32",
+     "zone_key": "lan",
+     "default_zone": true,
+     "attr_no_edit": true,
+     "network_ids": [
+      "00000000-0000-4000-8000-000000000009"
+     ]
+    },
+    {
+     "_id": "00000000-0000-4000-8000-000000000021",
+     "name": "text-33",
+     "zone_key": "wan",
+     "default_zone": true,
+     "attr_no_edit": true,
+     "network_ids": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/firewall-policies",
+   "status": 200,
+   "total": 1,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000022",
+     "name": "text-34",
+     "action": "ALLOW",
+     "enabled": true,
+     "predefined": true,
+     "index": 10000,
+     "protocol": "all",
+     "ip_version": "BOTH",
+     "connection_state_type": "RESPOND_ONLY",
+     "connection_states": [],
+     "create_allow_respond": true,
+     "logging": false,
+     "match_ip_sec": false,
+     "match_opposite_protocol": false,
+     "icmp_typename": "text-35",
+     "icmp_v6_typename": "text-35",
+     "description": "",
+     "source": {
+      "zone_id": "00000000-0000-4000-8000-000000000021",
+      "matching_target": "ANY",
+      "port_matching_type": "ANY",
+      "match_opposite_ports": false
+     },
+     "destination": {
+      "zone_id": "00000000-0000-4000-8000-000000000010",
+      "matching_target": "ANY",
+      "port_matching_type": "ANY",
+      "match_opposite_ports": false
+     },
+     "schedule": {
+      "mode": "ALWAYS",
+      "repeat_on_days": [],
+      "time_all_day": true
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/trafficrules",
+   "status": 200,
+   "total": 1,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000023",
+     "action": "BLOCK",
+     "matching_target": "INTERNET",
+     "target_devices": [],
+     "enabled": true,
+     "description": "text-36"
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/trafficroutes",
+   "status": 200,
+   "total": 1,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000024",
+     "matching_target": "DOMAIN",
+     "domains": [
+      {
+       "domain": "example.com",
+       "port_ranges": [],
+       "ports": []
+      }
+     ],
+     "next_hop": "",
+     "network_id": "",
+     "kill_switch_enabled": false,
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/content-filtering",
+   "status": 200,
+   "total": 1,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000025",
+     "name": "text-37",
+     "enabled": true,
+     "categories": [
+      "ADVERTISEMENT"
+     ],
+     "allow_list": [],
+     "block_list": [],
+     "client_macs": [],
+     "network_ids": [
+      "00000000-0000-4000-8000-000000000009"
+     ],
+     "safe_search": [],
+     "schedule": {
+      "mode": "ALWAYS"
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/v2/api/site/{site}/apgroups",
+   "status": 200,
+   "total": 1,
+   "body": [
+    {
+     "_id": "00000000-0000-4000-8000-000000000026",
+     "name": "text-14",
+     "attr_hidden_id": "default",
+     "device_macs": [
+      "02:00:00:00:00:02"
+     ],
+     "site_id": "00000000-0000-4000-8000-000000000011"
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/devices",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/clients",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/networks",
+   "status": 200,
+   "total": 1,
+   "body": {
+    "offset": 0,
+    "limit": 200,
+    "count": 1,
+    "totalCount": 1,
+    "data": [
+     {
+      "management": "GATEWAY",
+      "id": "00000000-0000-4000-8000-000000000027",
+      "name": "text-14",
+      "enabled": true,
+      "vlanId": 1,
+      "metadata": {
+       "origin": "SYSTEM_DEFINED"
+      },
+      "default": true
+     }
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/wifi/broadcasts",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/firewall/zones",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/firewall/policies",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/acl-rules",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/dns/policies",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/traffic-matching-lists",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/wans",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/vpn/servers",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/vpn/site-to-site-tunnels",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/radius/profiles",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/device-tags",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/integration/v1/sites/{site_id}/hotspot/vouchers",
+   "status": 404,
+   "total": 0,
+   "body": {
+    "meta": {
+     "rc": "error",
+     "msg": "text-38"
+    },
+    "data": []
+   }
+  }
+ ]
+}
