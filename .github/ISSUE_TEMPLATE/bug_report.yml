@@ -1,18 +1,24 @@
 name: Bug report
 description: Report something that's broken or behaves unexpectedly
-labels: ["bug", "triage"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a bug. The more specific you are, the faster this gets fixed.
+        Thanks for the report. The [troubleshooting page](https://pete-builds.github.io/mcp-unifi/guides/troubleshooting/) lists the known error messages.
+
+        **This issue is public. Before you paste anything, replace these with placeholders:** API keys, bearer tokens, passphrases, public IP addresses, MAC addresses, serial numbers, SSIDs, email addresses, device, client and location names, and people's names. The server masks secrets in its answers, but not names or addresses. Use the same placeholder for the same value each time.
+
+        Do not paste your client config file with the key in it. If a key was exposed, delete it on the console first.
+
+        Found a security problem? Do not use this form. [Report it privately](https://github.com/pete-builds/mcp-unifi/security/advisories/new).
 
   - type: input
     id: version
     attributes:
       label: mcp-unifi version
       description: Docker image tag, .dxt version, or git SHA
-      placeholder: "ghcr.io/pete-builds/mcp-unifi:0.5.1"
+      placeholder: "0.36.2"
     validations:
       required: true
 
@@ -30,13 +36,37 @@ body:
       required: true
 
   - type: input
-    id: gateway
+    id: console
     attributes:
-      label: UniFi gateway model and firmware
-      description: From `get_site_health` or the controller UI
-      placeholder: "UCG-Fiber, fw 5.0.16"
+      label: Console model
+      description: From `get_console_info` or the UniFi app. Write "stub" if no console is involved.
+      placeholder: "UDM SE"
     validations:
-      required: false
+      required: true
+
+  - type: input
+    id: unifi_os
+    attributes:
+      label: UniFi OS version
+      description: "`console_display_version` in `get_system_info`, or the UniFi app"
+      placeholder: "5.1.31"
+
+  - type: input
+    id: network_version
+    attributes:
+      label: UniFi Network version
+      description: "`version` in `get_system_info`, or the UniFi app. Most bugs depend on this. For a Protect or Access bug, add that app's version too."
+      placeholder: "11.1.61"
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      placeholder: "Claude Desktop 1.2.3 on macOS, stdio"
+    validations:
+      required: true
 
   - type: dropdown
     id: mode
@@ -62,7 +92,7 @@ body:
     id: logs
     attributes:
       label: Relevant logs / audit entries
-      description: Lines from container logs or `audit.jsonl` around the call. Redact passphrases.
+      description: Lines from container logs or `audit.jsonl` around the call, redacted as described at the top.
       render: text
 
   - type: textarea
