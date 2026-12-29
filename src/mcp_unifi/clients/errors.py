@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mcp_unifi.redaction import REDACTED_OUTPUT, is_sensitive, redact
+from mcp_unifi.redaction import REDACTED_OUTPUT, URL_KEYS, is_sensitive, mask_url, redact
 
 if TYPE_CHECKING:
     import httpx
@@ -120,6 +120,8 @@ def sent_secrets(sent: object) -> list[str]:
             for key, item in value.items():
                 if is_sensitive(str(key)):
                     _strings_under(item, found)
+                elif isinstance(item, str) and str(key).lower() in URL_KEYS:
+                    found.extend(mask_url(item, REDACTED_OUTPUT)[1])
                 else:
                     walk(item)
         elif isinstance(value, list | tuple):

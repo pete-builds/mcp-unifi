@@ -73,7 +73,9 @@ including the ``partial`` record surfaced when a composite rolls back.
 
 from __future__ import annotations
 
+import re
 from typing import Any
+from urllib.parse import unquote
 
 #: Substrings (case-insensitive) that mark a dict key as sensitive. A key
 #: matches if any pattern is a substring of the lowercased key. This catches
@@ -181,6 +183,8 @@ SENSITIVE_KEY_PATTERNS: frozenset[str] = frozenset(
         # ``isRtspEnabled`` is a flag and matches neither spelling.
         "rtspalias",
         "rtspurl",
+        # The public link to a shared camera stream: the link is the secret.
+        "sharelink",
     }
 )
 
@@ -231,6 +235,52 @@ REDACTED_OUTPUT = "[REDACTED]"
 REDACTED = "***"
 
 
+#: Keys whose value is a URL that must stay readable but can carry a secret:
+#: ``server`` on a Dynamic DNS record is the custom update URL, and providers
+#: put their token in its query string.
+URL_KEYS: frozenset[str] = frozenset({"server"})
+
+#: The controller's own fill-ins in an update URL (``%h`` host name, ``%i`` IP).
+_URL_PLACEHOLDER = re.compile(r"(?:%[a-zA-Z])+")
+_URL_LOGIN = re.compile(r"(?<=//)[^/?#]*(?=@)|^[^/?#]*(?=@)")
+
+
+def mask_url(url: str, sentinel: str) -> tuple[str, list[str]]:
+    """Mask the login and every query value in ``url``; also return what was hidden.
+
+    The host, the path, the parameter names and the ``%h`` / ``%i``
+    placeholders stay. A parameter with no ``=`` is masked whole, because some
+    providers send the token that way.
+    """
+    hidden: list[str] = []
+
+    def hide(value: str) -> str:
+        if not value or _URL_PLACEHOLDER.fullmatch(value):
+            return value
+        hidden.append(value)
+        return sentinel
+
+    base, mark, query = url.partition("?")
+    base = _URL_LOGIN.sub(lambda match: hide(match[0]), base, count=1)
+    parts = re.split(r"([&;])", query)
+    for index in range(0, len(parts), 2):
+        name, equals, value = parts[index].partition("=")
+        parts[index] = f"{name}={hide(value)}" if equals else hide(name)
+    return base + mark + "".join(parts), hidden
+
+
+def is_masked_url(value: object) -> bool:
+    """True when ``value`` is a URL as :func:`mask_url` returned it to someone.
+
+    Writing it back would replace the real token with the marker. Any marker
+    counts, percent-encoded or not.
+    """
+    if not isinstance(value, str):
+        return False
+    text = unquote(value)
+    return REDACTED in text or "redacted" in text.lower()
+
+
 def is_sensitive(key: str) -> bool:
     """True when ``key`` names a field whose value must never be emitted."""
     lowered = key.lower()
@@ -239,11 +289,17 @@ def is_sensitive(key: str) -> bool:
     return any(pattern in lowered for pattern in SENSITIVE_KEY_PATTERNS)
 
 
+def _walk_item(key: str, value: Any, sentinel: str) -> Any:
+    if is_sensitive(key):
+        return sentinel
+    if isinstance(value, str) and key.lower() in URL_KEYS:
+        return mask_url(value, sentinel)[0]
+    return _walk(value, sentinel)
+
+
 def _walk(value: Any, sentinel: str) -> Any:
     if isinstance(value, dict):
-        return {
-            k: (sentinel if is_sensitive(str(k)) else _walk(v, sentinel)) for k, v in value.items()
-        }
+        return {k: _walk_item(str(k), v, sentinel) for k, v in value.items()}
     if isinstance(value, list):
         return [_walk(item, sentinel) for item in value]
     if isinstance(value, tuple):
@@ -280,7 +336,10 @@ __all__ = [
     "REDACTED",
     "REDACTED_OUTPUT",
     "SENSITIVE_KEY_PATTERNS",
+    "URL_KEYS",
+    "is_masked_url",
     "is_sensitive",
+    "mask_url",
     "redact",
     "scrub",
 ]

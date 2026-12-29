@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 import respx
 from fastmcp import FastMCP
 
@@ -260,3 +261,56 @@ async def test_create_dynamic_dns_custom_requires_server(
         {**args, "server": "ddns.example.net", "dry_run": True},
     )
     assert ok.get("dry_run") is True
+
+
+# ---------------------------------------------------------------------------
+# A custom update URL with the provider's token in it
+# ---------------------------------------------------------------------------
+
+_TOKEN = "url-token-1234"
+_URL = f"ddns.example.net/update?hostname=%h&myip=%i&token={_TOKEN}"
+_SHOWN = "ddns.example.net/update?hostname=%h&myip=%i&token=[REDACTED]"
+_CUSTOM = {**_CREATE_ARGS, "service": "custom", "server": _URL}
+
+
+async def test_the_token_in_an_update_url_is_written_but_never_returned(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    preview = await _call(stub_server, "create_dynamic_dns", {**_CUSTOM, "dry_run": True})
+    assert preview["would_create"]["dynamic_dns"]["server"] == _SHOWN
+    created = await _call(stub_server, "create_dynamic_dns", dict(_CUSTOM))
+    assert created["server"] == _SHOWN
+    by_id = {"ddns_id": created["_id"]}
+    assert (await _call(stub_server, "list_dynamic_dns"))[0]["server"] == _SHOWN
+    assert (await _call(stub_server, "get_dynamic_dns_details", by_id))["server"] == _SHOWN
+    # The controller got the real URL, and an update of another field keeps it.
+    updated = await _call(
+        stub_server, "update_dynamic_dns", {**by_id, "updates": {"enabled": False}}
+    )
+    assert updated["server"] == _SHOWN
+    assert stub_state.list_dynamic_dns()[0]["server"] == _URL
+    # A new real URL is written, and previewed masked.
+    new = {**by_id, "updates": {"server": _URL.replace("1234", "5678")}}
+    preview = await _call(stub_server, "update_dynamic_dns", {**new, "dry_run": True})
+    assert preview["would_update"]["patch"]["server"] == _SHOWN
+    await _call(stub_server, "update_dynamic_dns", new)
+    assert stub_state.list_dynamic_dns()[0]["server"].endswith("url-token-5678")
+
+
+@pytest.mark.parametrize("marker", ["[REDACTED]", "***", "%5BREDACTED%5D"])
+async def test_a_masked_update_url_is_never_written_back(
+    stub_server: FastMCP, stub_state: StubState, marker: str
+) -> None:
+    masked = _SHOWN.replace("[REDACTED]", marker)
+    refused = await _call(stub_server, "create_dynamic_dns", {**_CUSTOM, "server": masked})
+    assert "nothing was written" in refused["error"]
+    assert stub_state.list_dynamic_dns() == []
+    created = await _call(stub_server, "create_dynamic_dns", dict(_CUSTOM))
+    refused = await _call(
+        stub_server,
+        "update_dynamic_dns",
+        {"ddns_id": created["_id"], "updates": {"server": masked, "enabled": False}},
+    )
+    assert "nothing was written" in refused["error"]
+    record = stub_state.list_dynamic_dns()[0]
+    assert (record["server"], record["enabled"]) == (_URL, True)

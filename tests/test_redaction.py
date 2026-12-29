@@ -21,10 +21,13 @@ import pytest
 from mcp_unifi.redaction import (
     REDACTED,
     REDACTED_OUTPUT,
+    is_masked_url,
     is_sensitive,
     redact,
     scrub,
 )
+
+SECRET_URL_PART = "s3cretUrlPart"
 
 # Field names taken from real UniFi controller records. The comment on each is
 # the record type it appears on, because "is this a real field" is the question
@@ -56,6 +59,7 @@ SECRET_KEYS = [
     "card_id",  # access credential: the NFC card number a cloner needs
     "nfc_id",  # access credential (alternate spelling)
     "rtspAlias",  # protect camera channel: the bearer secret in the stream URL
+    "shareLink",  # protect camera streamSharing: the public link itself
     "rtspUrl",  # protect camera channel: the stream URL with the alias in it
     "api_key",
     "X-API-Key",  # the header spelling; api_key does not contain it
@@ -361,3 +365,47 @@ def test_scrub_uses_the_audit_sentinel() -> None:
     """The audit path keeps ``***`` for backward compatibility."""
     out = scrub({"x_ipsec_pre_shared_key": "leak"})
     assert out["x_ipsec_pre_shared_key"] == REDACTED
+
+
+@pytest.mark.parametrize(
+    ("url", "masked"),
+    [
+        ("ddns.example.net", "ddns.example.net"),
+        ("ddns.example.net/nic/update", "ddns.example.net/nic/update"),
+        (
+            "ddns.example.net/update?hostname=%h&myip=%i",
+            "ddns.example.net/update?hostname=%h&myip=%i",
+        ),
+        (
+            f"https://ddns.example.net/update?hostname=%h&token={SECRET_URL_PART}&myip=%i",
+            "https://ddns.example.net/update?hostname=%h&token=[REDACTED]&myip=%i",
+        ),
+        (f"ddns.example.net/u?a=&k={SECRET_URL_PART}==", "ddns.example.net/u?a=&k=[REDACTED]"),
+        (f"ddns.example.net/u?{SECRET_URL_PART}", "ddns.example.net/u?[REDACTED]"),
+        (
+            f"https://me:{SECRET_URL_PART}@ddns.example.net/u",
+            "https://[REDACTED]@ddns.example.net/u",
+        ),
+        (
+            f"https://me:p@{SECRET_URL_PART}@ddns.example.net/u",
+            "https://[REDACTED]@ddns.example.net/u",
+        ),
+        (f"me:{SECRET_URL_PART}@ddns.example.net/u?ip=%i", "[REDACTED]@ddns.example.net/u?ip=%i"),
+    ],
+)
+def test_an_update_url_keeps_its_shape_and_loses_its_secrets(url: str, masked: str) -> None:
+    assert redact({"server": url}) == {"server": masked}
+    assert SECRET_URL_PART not in str(scrub([{"server": url}]))
+    assert is_masked_url(masked) is (masked != url)
+    assert is_masked_url(scrub({"server": url})["server"]) is (masked != url)
+    assert redact({"server": masked}) == {"server": masked}, "masking twice must change nothing"
+
+
+def test_a_server_that_is_not_a_url_string_is_left_alone() -> None:
+    """The speed test record has a ``server`` object."""
+    record = {"server": {"city": "New York, NY", "provider": "Ubiquiti"}}
+    assert redact(record) == record
+
+
+def test_a_percent_encoded_marker_is_still_a_masked_url() -> None:
+    assert is_masked_url("ddns.example.net/u?token=%5BREDACTED%5D") is True
