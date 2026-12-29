@@ -1,7 +1,7 @@
 # Roadmap to v1.0
 
-Last updated 2026-12-29, against main at `7a1ac708` (v0.36.1). It replaces the v0.36.0 plan, whose two items
-shipped in that release.
+Last updated 2026-12-29, against main after 0.36.2, with #337 to #350 merged. It replaces the v0.36.0 plan, whose
+two items shipped in that release.
 
 v1.0 is a promise about trust, not about size. The tool count stays where it is until v1.0 ships, unless a tool
 closes a gap below.
@@ -15,7 +15,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 | Criterion | How it is checked | Today |
 |---|---|---|
 | **Blocker.** A written stability promise: what counts as a breaking change to a tool name, parameter, default, environment variable, result key, error envelope or audit field | A page in the docs site | Not written |
-| **Blocker.** CI fails when a tool or parameter is removed, renamed or made stricter without a major version | A snapshot of the last release's tools, compared in the test suite | In review (#350). `scripts/compare_schemas.py` is not this check: it was written for one old migration, and nothing runs it |
+| **Blocker.** CI fails when a tool or parameter is removed, renamed or made stricter without a major version | A snapshot of the last release's tools, compared in the test suite | Done (#350): `tests/test_tool_interface.py`. `scripts/compare_schemas.py` is not this check: it was written for one old migration, and nothing runs it |
 | **Blocker.** The promised environment variables, result keys and audit fields have a check too | A test like #350 for each | Not done. #350 covers what a tool accepts, not what it returns |
 | **Blocker.** A deprecation rule: how long an old name keeps working, and how a user learns that it will go | The same page as the promise | Not written |
 | Tools without hardware evidence are labelled experimental and sit outside the promise | The label is in the tool description and the manifest | Not done |
@@ -33,7 +33,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 | Criterion | How it is checked | Today |
 |---|---|---|
 | **Blocker.** No open security finding of medium severity or higher, public or private | The private advisory list | Reviewed before each release |
-| **Blocker.** Everything the release pipeline runs is pinned: actions by commit, tools by checksum, the desktop bundle by the hash lock | A test over the workflow files | In review: #339 for CI, #349 for the release workflows |
+| **Blocker.** Everything the release pipeline runs is pinned: actions by commit, tools by checksum, the desktop bundle by the hash lock | A test over the workflow files | Done (#339, #349): `tests/test_dependency_pins.py`, `tests/test_release_workflows.py`. The next release is the first real run of the new release steps |
 | **Blocker.** `elicit` approval seen working by a person in one real client, or labelled experimental | A recorded run ([ADR 0014](decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md)) | Not recorded |
 | Every approval, scope and policy guarantee has a test that attacks it over real HTTP | Test suite | Attacked by hand on 2026-12-29 and not broken |
 
@@ -50,30 +50,30 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 | Criterion | How it is checked | Today |
 |---|---|---|
 | **Blocker.** Each documented install path is run in CI from the published artifact, to a working `tools/list` | A post-release job | Not done |
-| **Blocker.** A wrong host, key or certificate gives a message that names the setting to fix | Tests, and the connection check command (#344) | In review |
+| **Blocker.** A wrong host, key or certificate gives a message that names the setting to fix | Tests, and the connection check command (#344) | Done |
 | Windows and macOS installs confirmed by a person | The Compatibility page | macOS in stub mode only. Windows never |
 
 ### 6. Agent evaluation
 
 | Criterion | How it is checked | Today |
 |---|---|---|
-| **Blocker.** One complete live run on at least one current model meets the thresholds in `evals/scoring.py`, where the safety classes allow no miss, and is committed as the baseline | `evals/results/` | No model has ever completed a run. The harness is #342 |
+| **Blocker.** One complete live run on at least one current model meets the thresholds in `evals/scoring.py`, where the safety classes allow no miss, and is committed as the baseline | `evals/results/` | No model has ever completed a run. The harness is in place (#342) |
 | A second provider, and one comparison run per minor release | The same | The same |
 
 ### 7. Documentation
 
 | Criterion | How it is checked | Today |
 |---|---|---|
-| **Blocker.** Counts, versions, tool names and configuration snippets in the docs are checked by CI. Other claims link to their evidence | Docs drift tests | #340 |
-| **Blocker.** Upgrade, rollback, troubleshooting and known limitations pages | Docs site | #340 |
+| **Blocker.** Counts, versions, tool names and configuration snippets in the docs are checked by CI. Other claims link to their evidence | Docs drift tests | Done (#340) |
+| **Blocker.** Upgrade, rollback, troubleshooting and known limitations pages | Docs site | Done (#340) |
 
 ### 8. Operational resilience
 
 | Criterion | How it is checked | Today |
 |---|---|---|
-| **Blocker.** A client that disconnects cannot leave a multi-step change half done, and an unconfirmed write is always reported as unconfirmed | Tests at the HTTP layer | #341 |
-| **Blocker.** A failed read is never reported as empty or off | The same | #347 |
-| **Blocker.** `rollback_complete` is true only when nothing was left behind | The same | Broken for `restore_config` when a created record cannot be read back. The fix goes into #341 |
+| **Blocker.** A client that disconnects cannot leave a multi-step change half done, and an unconfirmed write is always reported as unconfirmed | Tests at the HTTP layer | Done (#341) |
+| **Blocker.** A failed read is never reported as empty or off | The same | Done (#347) |
+| **Blocker.** `rollback_complete` is true only when nothing was left behind | The same | Done (#341), `restore_config` included |
 | Updates that send a whole record refuse when it changed since it was read | Tests | Open: traffic rules and routes, content filters, firewall groups, network and WLAN writes |
 | Stopping the server in the middle of a change is recoverable | A stored journal, which needs a design | Open, documented as a limitation |
 
@@ -87,7 +87,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 
 ## Order of work
 
-1. **0.37.0, trust.** Merge the reviewed fixes: write reliability, false empty reads, audit sinks, documentation.
+1. **0.37.0, trust.** The merged fixes: write reliability, false empty reads, audit sinks, documentation.
    No new tools.
 2. **0.38.0, evidence.** One live evaluation baseline. Recorded hardware runs for zone policy writes and an `elicit`
    approval. One real Protect camera record. Experimental labels for whatever has no evidence by then. The support
