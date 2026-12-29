@@ -131,7 +131,7 @@ Every published image is signed via [cosign](https://docs.sigstore.dev/cosign/ov
 
 ```bash
 cosign verify ghcr.io/pete-builds/mcp-unifi:latest \
-  --certificate-identity-regexp 'https://github.com/pete-builds/mcp-unifi' \
+  --certificate-identity-regexp '^https://github\.com/pete-builds/mcp-unifi/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -160,6 +160,16 @@ docker buildx imagetools inspect \
   ghcr.io/pete-builds/mcp-unifi:latest \
   --format '{{ json .Provenance }}'
 ```
+
+It also publishes a signed GitHub attestation of the image digest. Check it with the [GitHub CLI](https://cli.github.com/), signed in to any GitHub account:
+
+```bash
+gh attestation verify oci://ghcr.io/pete-builds/mcp-unifi:latest \
+  --repo pete-builds/mcp-unifi \
+  --signer-workflow pete-builds/mcp-unifi/.github/workflows/release.yml
+```
+
+Exit status `0` means the release workflow of this repo built that image.
 
 ## What's intentionally not in scope
 
