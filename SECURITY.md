@@ -23,7 +23,8 @@ supported version is whatever is tagged latest on the
 ## What to redact in a report
 
 Even in a private advisory, replace API keys, bearer tokens, passphrases, public
-IP addresses, people's names and badge numbers with placeholders. If a real key
+IP addresses, serial numbers, email addresses, people's names and badge numbers
+with placeholders. If a real key
 was exposed, revoke it on the console first.
 
 ## Threat model

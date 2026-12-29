@@ -52,7 +52,7 @@ Use the [issue templates](https://github.com/pete-builds/mcp-unifi/issues/new/ch
 - mcp-unifi version: the tag you installed, or `/health` on HTTP.
 - The MCP client you used, and its version.
 
-Before you post anything, replace these with placeholders: API keys, tokens, passphrases, public IP addresses, MAC addresses, SSIDs, device, client and location names, and people's names. The server masks secrets in its answers but not names and addresses. Use the same placeholder for the same value, so links between records survive.
+Before you post anything, replace these with placeholders: API keys, tokens, passphrases, public IP addresses, MAC addresses, serial numbers, SSIDs, email addresses, device, client and location names, and people's names. The server masks secrets in its answers but not names and addresses. Use the same placeholder for the same value, so links between records survive.
 
 [Troubleshooting](https://pete-builds.github.io/mcp-unifi/guides/troubleshooting/) lists the known error messages. Report a security problem [privately](SECURITY.md), never as an issue.
 

@@ -139,6 +139,6 @@ this client did not declare the MCP elicitation capability
 
 [Open an issue](https://github.com/pete-builds/mcp-unifi/issues/new/choose). Give the console model, UniFi OS version, Network version, mcp-unifi version and client: most bugs depend on one of them. [Compatibility](/mcp-unifi/reference/compatibility/#which-version-do-i-have) says where to find each.
 
-Remove private data before you paste. The server masks passwords and keys, but **not** these: your public IP address, device and client names, MAC addresses, SSIDs, location names, and the names of people in Access. Replace each with a placeholder, and use the same placeholder for the same value so the links between records survive. Never paste an API key, a bearer token, or your client config file with the key in it.
+Remove private data before you paste. The server masks passwords and keys, but **not** these: your public IP address, device and client names, MAC addresses, serial numbers, SSIDs, email addresses, location names, and the names of people in Access. Replace each with a placeholder, and use the same placeholder for the same value so the links between records survive. Never paste an API key, a bearer token, or your client config file with the key in it.
 
 For a security problem, do not open an issue. Follow the [security policy](https://github.com/pete-builds/mcp-unifi/blob/main/SECURITY.md).
