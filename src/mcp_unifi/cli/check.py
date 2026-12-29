@@ -36,6 +36,7 @@ from mcp_unifi.config import (
     ControllerConfig,
     Settings,
     config_mistakes,
+    escape_control,
     host_problem,
     load_settings,
     set_aside_unsendable_keys,
@@ -81,7 +82,7 @@ class _Report:
     def _clean(self, text: str) -> str:
         for secret in self._secrets:
             text = text.replace(secret, "[REDACTED]")
-        return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
+        return escape_control(text)
 
     def line(self, status: str, check: str, detail: str, fix: str = "") -> None:
         self.failed = self.failed or status == "FAIL"
@@ -305,7 +306,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = load_settings()
     except ConfigurationError as exc:
-        _Report().line("FAIL", "settings", str(exc))
+        # The message is one line per mistake, and values in it are already escaped.
+        first, *more = str(exc).split("\n")
+        _Report().line("FAIL", "settings", first)
+        for line in more:
+            print(f"    {escape_control(line)}")
         return 1
     # The clients log each retry. The lines below already say what failed.
     client_logger = logging.getLogger("mcp_unifi")

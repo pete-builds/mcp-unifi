@@ -83,6 +83,7 @@ def _classify(
     console: ProbeResult,
     network: ProbeResult,
     serving: ProbeResult | None = None,
+    key_problem: str | None = None,
 ) -> dict[str, Any]:
     """Turn the probe results into a single plain-language verdict.
 
@@ -95,6 +96,8 @@ def _classify(
     (Network app layer). ``serving`` is an optional **authenticated** call to a
     real Network API route (``stat/sysinfo``), used to corroborate the status
     envelope with hard evidence that the app is actually answering queries.
+    ``key_problem`` says why the API key was set aside at startup. The Network
+    probes then carried no key, so their answers say nothing.
 
     CRITICAL — do not "simplify" this by dropping the API key from the network
     probe. Unauthenticated ``/proxy/network/*`` always answers 401 from the
@@ -118,6 +121,18 @@ def _classify(
                 "Check that the gateway is powered on and that the configured "
                 "host/port is reachable (ping, then curl the console URL)."
             ),
+        }
+
+    if key_problem:
+        return {
+            "state": "credentials_invalid",
+            "unifi_os": "up",
+            "network_app": "unknown",
+            "summary": (
+                f"UniFi OS is up. No API key was sent, so the Network application's "
+                f"health cannot be read: {key_problem}"
+            ),
+            "next_step": "Correct the API key and restart this server.",
         }
 
     # --- Layer 2: what did the authenticated Network probe say? --------
@@ -434,15 +449,15 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             client = _client(controller)
         except KeyError as exc:
             return err(str(exc))
-        site = _controller_config(controller).site
+        ctrl = _controller_config(controller)
         try:
             console = await client.probe_console()
             network = await client.probe_network_app_status()
-            serving = await client.probe_network_serving(site)
+            serving = await client.probe_network_serving(ctrl.site)
         finally:
             await client.aclose()
 
-        verdict = _classify(console, network, serving)
+        verdict = _classify(console, network, serving, ctrl.api_key_problem)
         verdict["checks"] = [console.as_dict(), network.as_dict(), serving.as_dict()]
 
         # The Network app only reports its version in the status envelope while

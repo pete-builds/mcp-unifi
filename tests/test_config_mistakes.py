@@ -167,6 +167,21 @@ async def test_a_key_that_cannot_be_sent_is_set_aside_and_never_shown(
     assert KEY not in caplog.text
 
 
+@pytest.mark.parametrize("source", ["env", "file"])
+def test_a_blank_key_is_set_aside_with_a_warning(
+    source: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The server starts with a key of only spaces today."""
+    if source == "env":
+        monkeypatch.setenv("UNIFI_API_KEY", "   ")
+    else:
+        path = tmp_path / "controllers.yaml"
+        path.write_text("- {name: default, host: 192.0.2.1, api_key: '  '}\n", encoding="utf-8")
+        monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
+    (line,) = config_mistakes(load_settings(), env={})
+    assert line.startswith("controller 'default' api_key (UNIFI_API_KEY) is blank.")
+
+
 @pytest.mark.parametrize("hub", ["", "192.0.2.2"])
 @pytest.mark.parametrize("bad", [f"{KEY}\n{KEY}", f"{KEY}\u2013"])
 def test_an_access_key_that_cannot_be_sent_does_not_stop_the_network_tools(

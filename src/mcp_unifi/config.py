@@ -114,6 +114,11 @@ def _configured_path(path: Path, label: str) -> Path:
     return path
 
 
+def escape_control(text: str) -> str:
+    """``text`` with line breaks, terminal codes and other control characters escaped."""
+    return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
+
+
 def host_problem(host: str) -> str | None:
     """Say why ``host`` cannot be a gateway address, or ``None`` when it can.
 
@@ -261,15 +266,14 @@ class ControllerConfig(BaseModel):
     #: Keys of this controller's YAML entry that are not settings, so were ignored.
     _unknown_fields: tuple[str, ...] = PrivateAttr(default=())
 
-    #: Keys that cannot be sent, so were set aside (:func:`set_aside_unsendable_keys`).
-    _keys_set_aside: set[str] = PrivateAttr(default_factory=set)
+    #: Key setting to the reason it was set aside (:func:`set_aside_unsendable_keys`).
+    _keys_set_aside: dict[str, str] = PrivateAttr(default_factory=dict)
 
     @property
     def api_key_problem(self) -> str | None:
         """Why this controller's ``api_key`` was set aside, or ``None``. Never the key."""
-        if "api_key" not in self._keys_set_aside:
-            return None
-        return f"controller '{self.name}' api_key (UNIFI_API_KEY) {_UNSENDABLE}"
+        reason = self._keys_set_aside.get("api_key")
+        return reason and f"controller '{self.name}' api_key (UNIFI_API_KEY) {reason}"
 
     @field_validator("host", "access_host", mode="before")
     @classmethod
@@ -921,9 +925,7 @@ class Settings(BaseSettings):
             if self.controllers_file is not None:
                 self.controllers = _load_controllers_from_yaml(self.controllers_file)
                 self._gateway_config_source = "MCP_UNIFI_CONTROLLERS_FILE"
-            elif self.unifi_host and (
-                self.unifi_api_key.strip() or self.unifi_api_key_file is not None
-            ):
+            elif self.unifi_host and (self.unifi_api_key or self.unifi_api_key_file is not None):
                 self._gateway_config_source = "UNIFI_HOST and an API key"
                 self.controllers = [
                     ControllerConfig(
@@ -1093,12 +1095,13 @@ _UNSENDABLE = (
     "contains a line break or a character that is not plain ASCII, so it cannot be sent. "
     "Copy the key again, on one line."
 )
+_BLANK = f"is blank. Create a key under {_CREATE_KEY}."
 
 
 def set_aside_unsendable_keys(controllers: list[ControllerConfig]) -> None:
     """Keep an API key that cannot be an HTTP header away from the clients.
 
-    Such a key never worked. A line break inside one was worse than useless:
+    Such a key, or a blank one, never worked. A line break inside one was worse than useless:
     the HTTP library's error quoted the whole key, and that text became the
     tool result the model reads. The message names the setting, never the key.
 
@@ -1107,12 +1110,13 @@ def set_aside_unsendable_keys(controllers: list[ControllerConfig]) -> None:
     registry refuses calls that need it.
     """
     for c in controllers:
-        if _NOT_HEADER_SAFE.search(c.api_key.get_secret_value()):
+        key = c.api_key.get_secret_value()
+        if not key or _NOT_HEADER_SAFE.search(key):
             c.api_key = SecretStr("")
-            c._keys_set_aside.add("api_key")
+            c._keys_set_aside["api_key"] = _UNSENDABLE if key else _BLANK
         if c.access_api_key and _NOT_HEADER_SAFE.search(c.access_api_key.get_secret_value()):
             c.access_api_key = None
-            c._keys_set_aside.add("access_api_key")
+            c._keys_set_aside["access_api_key"] = _UNSENDABLE
 
 
 #: Settings read straight from the environment, outside the :class:`Settings` model.
@@ -1461,7 +1465,7 @@ def _controller_from_entry(number: int, item: Any) -> ControllerConfig:
         controller = ControllerConfig(**{str(key): value for key, value in item.items()})
     except ValidationError as exc:
         where = f"controllers_file entry {number} ('{item.get('name', 'no name')}')"
-        raise ValueError(f"{where}: {describe_validation_error(exc)}") from None
+        raise ValueError(f"{where}: {'; '.join(_error_texts(exc))}") from None
     controller._unknown_fields = tuple(
         sorted(str(key) for key in item if str(key) not in ControllerConfig.model_fields)
     )
@@ -1492,11 +1496,19 @@ def describe_validation_error(exc: ValidationError) -> str:
     validator error. The ``msg`` text that remains is pydantic's own wording
     plus the messages this module writes, none of which quote a value.
     """
-    lines = [f"{exc.error_count()} configuration error(s):"]
-    for error in exc.errors(include_url=False, include_context=False, include_input=False):
-        loc = ".".join(str(part) for part in error.get("loc", ())) or "settings"
-        lines.append(f"  {loc}: {error.get('msg', 'invalid')}")
-    return "\n".join(lines)
+    texts = [f"  {text}" for text in _error_texts(exc)]
+    return "\n".join([f"{exc.error_count()} configuration error(s):", *texts])
+
+
+def _error_texts(exc: ValidationError) -> list[str]:
+    """One line of text per error. A line break in a configured name is escaped."""
+    return [
+        escape_control(
+            f"{'.'.join(str(part) for part in error.get('loc', ())) or 'settings'}: "
+            f"{error.get('msg', 'invalid')}"
+        )
+        for error in exc.errors(include_url=False, include_context=False, include_input=False)
+    ]
 
 
 def load_settings() -> Settings:

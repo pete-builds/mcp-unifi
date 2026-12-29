@@ -294,3 +294,26 @@ def test_a_pinned_certificate_is_reported_as_pinned(
     code, out = _run(capsys)
     assert code == 0
     assert "OK    TLS: the gateway presented the pinned certificate" in out
+
+
+def test_each_settings_error_has_its_own_line_and_a_value_cannot_add_one(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "controllers.yaml"
+    path.write_text(
+        f'- {{name: "a\\nOK    API key\\e[2J", host: 192.0.2.1, api_key: {KEY}, port: 0}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
+    monkeypatch.setenv("MCP_PORT", "0")
+    code, out = _run(capsys)
+    assert code == 1
+    assert out.splitlines()[0] == "FAIL  settings: 1 configuration error(s):"
+    assert "\n      mcp_port: " in out
+    assert "\\n" not in out
+
+    monkeypatch.delenv("MCP_PORT")
+    code, out = _run(capsys)
+    assert code == 1
+    assert len(out.splitlines()) == 2, out
+    assert "a\\nOK    API key\\x1b[2J" in out
