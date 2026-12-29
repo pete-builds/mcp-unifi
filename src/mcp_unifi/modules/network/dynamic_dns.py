@@ -34,7 +34,7 @@ from mcp_unifi.modules._params import (
 )
 from mcp_unifi.modules.network._common import format_json, make_err
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
-from mcp_unifi.redaction import is_masked_url, redact
+from mcp_unifi.redaction import marker_refusal, redact
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -45,13 +45,6 @@ if TYPE_CHECKING:
     from mcp_unifi.models import UniFiRecord
 
 logger = logging.getLogger("mcp_unifi.network.dynamic_dns")
-
-#: A reader sees ``server`` with its query values masked. Sent back, the mask
-#: would replace the real token on the controller.
-_MASKED_SERVER = (
-    "server holds a redaction marker, not the real update URL, so nothing was written. "
-    "Send the full URL, or leave server out to keep the one the controller has."
-)
 
 
 def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> None:
@@ -69,8 +62,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         Side effects: None (read-only).
 
         Returns per config ``_id``, ``service``, ``host_name``, ``login``,
-        ``server``, ``interface`` and ``enabled``; ``x_password`` and the query
-        values in ``server`` are redacted.
+        ``server``, ``interface`` and ``enabled``; ``x_password`` is
+        redacted, and ``server`` shows only its host.
 
         Example: list_dynamic_dns(controller="default")
 
@@ -143,8 +136,6 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """
         if service.strip().lower() == "custom" and not server.strip():
             return err("service='custom' requires server (the custom update-URL host)")
-        if is_masked_url(server):
-            return err(_MASKED_SERVER)
         payload: dict[str, Any] = {
             "service": service,
             "host_name": host_name,
@@ -155,6 +146,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         }
         if server:
             payload["server"] = server
+        refusal = marker_refusal(payload)
+        if refusal:
+            return err(refusal)
         if dry_run:
             redacted = {**payload, "x_password": "[REDACTED]"}
             return format_json(
@@ -196,8 +190,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         """
         if not updates:
             return err("update_dynamic_dns requires a non-empty updates object")
-        if is_masked_url(updates.get("server")):
-            return err(_MASKED_SERVER)
+        refusal = marker_refusal(updates)
+        if refusal:
+            return err(refusal)
         try:
             backend = resolve_backend(registry, controller)
             if dry_run:

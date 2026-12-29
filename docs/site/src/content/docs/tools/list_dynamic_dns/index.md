@@ -13,8 +13,8 @@ List Dynamic DNS update configurations on the controller.
 Side effects: None (read-only).
 
 Returns per config ``_id``, ``service``, ``host_name``, ``login``,
-``server``, ``interface`` and ``enabled``; ``x_password`` and the query
-values in ``server`` are redacted.
+``server``, ``interface`` and ``enabled``; ``x_password`` is
+redacted, and ``server`` shows only its host.
 
 ## Example
 

@@ -155,7 +155,7 @@ from mcp_unifi.modules.network._common import (
 )
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._zone_policy import site_is_zone_based
-from mcp_unifi.redaction import REDACTED, REDACTED_OUTPUT, is_sensitive
+from mcp_unifi.redaction import REDACTED_ON_BACKUP, REDACTION_MARKERS, is_sensitive
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -173,7 +173,7 @@ BACKUP_SCHEMA: str = "1"
 #: passes this sentinel through to the controller verbatim and forces the
 #: restored WLAN to ``enabled=False`` so a sentinel-passphrase SSID is never
 #: broadcast.
-REDACTED_PASSPHRASE: str = "<redacted-on-backup>"  # noqa: S105 - sentinel literal
+REDACTED_PASSPHRASE: str = REDACTED_ON_BACKUP
 
 #: Resource types in the order they are created on apply (parents first).
 CREATE_ORDER: tuple[str, ...] = (
@@ -738,7 +738,7 @@ async def _create_by_type(backend: Backend, rtype: str, payload: dict[str, Any])
 #: pass did not reach), so it is the spelling a caller actually sees in a
 #: ``backup_config`` result and pastes back; ``***`` is the audit-log sentinel,
 #: for a backup recovered from ``audit.jsonl``.
-_REDACTION_SENTINELS: frozenset[str] = frozenset({REDACTED_PASSPHRASE, REDACTED_OUTPUT, REDACTED})
+_REDACTION_SENTINELS: frozenset[str] = REDACTION_MARKERS
 
 
 def _carries_sentinel(value: Any) -> bool:

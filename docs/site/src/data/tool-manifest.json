@@ -2522,7 +2522,7 @@
       "risk": "low"
     },
     {
-      "description": "List Dynamic DNS update configurations on the controller.\n\nSide effects: None (read-only).\n\nReturns per config ``_id``, ``service``, ``host_name``, ``login``,\n``server``, ``interface`` and ``enabled``; ``x_password`` and the query\nvalues in ``server`` are redacted.\n\nExample: list_dynamic_dns(controller=\"default\")",
+      "description": "List Dynamic DNS update configurations on the controller.\n\nSide effects: None (read-only).\n\nReturns per config ``_id``, ``service``, ``host_name``, ``login``,\n``server``, ``interface`` and ``enabled``; ``x_password`` is\nredacted, and ``server`` shows only its host.\n\nExample: list_dynamic_dns(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {

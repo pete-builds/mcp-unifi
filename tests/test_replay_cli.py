@@ -345,7 +345,7 @@ async def test_replay_treats_error_envelope_as_failure(as_text: bool) -> None:
         {"wlan_id": "w1", "updates": {"x_passphrase": REDACTED}},
         {"wlan_id": "w1", "updates": {"radius": [{"x_secret": REDACTED}]}},
         {"token": REDACTED},
-        {"ddns_id": "d1", "updates": {"server": f"ddns.example.net/u?token={REDACTED}"}},
+        {"ddns_id": "d1", "updates": {"server": f"ddns.example.net/{REDACTED}"}},
     ],
     ids=["nested-dict", "nested-list", "top-level", "inside-an-update-url"],
 )
