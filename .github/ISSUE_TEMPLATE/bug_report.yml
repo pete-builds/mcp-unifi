@@ -18,7 +18,7 @@ body:
     attributes:
       label: mcp-unifi version
       description: Docker image tag, .dxt version, or git SHA
-      placeholder: "0.36.1"
+      placeholder: "0.36.2"
     validations:
       required: true
 
