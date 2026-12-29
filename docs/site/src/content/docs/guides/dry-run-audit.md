@@ -4,7 +4,7 @@ title: Dry-Run & Audit Log
 description: Preview destructive operations before applying them, and capture every call to a replayable JSONL log.
 ---
 
-mcp-unifi's two safety primitives are **dry-run** (preview a destructive op without applying it) and the **audit log** (a JSONL record of every tool call, with secrets scrubbed). Together they give you a "look before you leap, then check what just happened" loop that other UniFi MCP servers don't have.
+mcp-unifi's two safety primitives are **dry-run** (preview a destructive op without applying it) and the **audit log** (a JSONL record of every tool call, with secrets scrubbed). Together they give you a "look before you leap, then check what just happened" loop.
 
 ## Dry-run
 
@@ -84,7 +84,7 @@ Composites like `create_iot_network` and `provision_homelab_service` return the 
 }
 ```
 
-On a site that uses the Zone-Based Firewall, the isolation step creates a zone policy instead of a legacy `firewall_rule`. Composites roll back on partial failure. If a later step fails on a real apply (`dry_run=False`), the steps that already succeeded are undone before the error returns, and the error response carries `partial` (what the controller had already created, secrets redacted) and `rolled_back` (what was undone).
+On a site that uses the Zone-Based Firewall, the isolation step creates a zone policy instead of a legacy `firewall_rule`. If a later step fails on a real apply (`dry_run=False`), the steps that already succeeded are undone before the error returns, and the error response carries `partial` (what the controller had already created, secrets redacted) and `rolled_back` (what was undone). If the failed step's outcome is unknown, nothing is undone and `outcome_unknown` names that step: check the controller before you retry.
 
 ## Audit log
 
@@ -177,6 +177,7 @@ A call that a control turned away never reaches a tool body, so it would otherwi
 |---|---|---|
 | `"readonly"` | The read-only write gate (`MCP_UNIFI_READONLY=true`) | Turn the posture off, or run the change by hand. |
 | `"scope"` | Per-client module scoping (`MCP_UNIFI_AUTH_TOKENS`) | Widen that client's module allowlist. |
+| `"schema"` | The tool's input schema: an unknown, missing or out-of-range argument | Fix the arguments. The tool's page in the [Tool Manifest](/mcp-unifi/tools/) lists them. |
 | `"approval"` | A high or critical change the person did not approve: declined, cancelled, no answer, or a client that cannot ask (`MCP_UNIFI_APPROVAL=elicit`) | Approve it when asked, or use a client that supports MCP elicitation. See the [Security guide](/mcp-unifi/guides/security/#approval-by-the-person). |
 | `"policy"` | The per-client policy file (`MCP_UNIFI_POLICY_FILE`). `error` starts with the entry and rule as `[entry=... rule=...]`. | Change that client's entry in the file and restart. |
 | `"audit"` | A change refused because the audit log could not record it: a write to the audit sink hung past 10 seconds, or too many records were waiting. Reads are not refused. | Fix the audit sink (a hung mount, a full disk); `/health` shows `audit.stalled` and `audit.backlog`. Retry once it recovers. |

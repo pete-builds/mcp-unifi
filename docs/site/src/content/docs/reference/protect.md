@@ -24,9 +24,9 @@ When the env var is unset, only Network is loaded.
 
 ## Conventions
 
-Every tool accepts an optional `controller: str = "default"` parameter. Every destructive tool also accepts `dry_run: bool = False`.
+Every tool accepts an optional `controller: str = "default"` parameter. Every tool that changes a camera also accepts `dry_run: bool = False`.
 
-The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio, no chime / message tools (yet). Phase 3 ships 11 primitives plus 1 composite to give the LLM a small, safe vocabulary.
+The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio, no chime / message tools (yet).
 
 ## Read-only
 
@@ -39,9 +39,10 @@ The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio
 | `get_snapshot` | read | — | Fetch a current JPEG snapshot from a camera, base64-encoded. Returns `{"camera_id", "format": "jpeg", "data": "<base64>", "size_bytes"}`. |
 | `get_event_thumbnail` | read | — | Fetch the JPEG thumbnail for a Protect event, base64-encoded. Same shape as `get_snapshot`. |
 | `list_recordings` | read | — | List Protect recordings for one camera over the last `hours_back` hours. One record per stored clip segment. |
+| `list_camera_firmware` | read | — | Report each camera's firmware, the latest firmware, and whether an update waits. Report only. Firmware state needs `protect_api: internal`. |
 | `list_doorbell_messages` | read | — | List the subset of cameras that are doorbells (`isDoorbell=True`). |
 
-## Write (destructive)
+## Write
 
 | Tool | Type | dry_run | Description |
 |---|---|---|---|

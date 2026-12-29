@@ -1,108 +1,52 @@
 ---
 draft: false
-title: Migrate from v0.x
-description: Upgrade from v0.4.x to v0.5.x without changing your existing config.
+title: Upgrade and Roll Back
+description: How to move to a new release, what to check first, and how to go back.
 ---
 
-The v0.5.x line introduces multi-site, dry-run, and the audit log on top of the v0.4.x Network surface. The changes are **additive**: existing v0.4.x configs continue to work unchanged. Read on for the few new env vars that unlock the new behavior when you want it.
+## Before you upgrade
 
-## Env vars unchanged
+1. Read the notes for **every** release between yours and the new one, on the [releases page](https://github.com/pete-builds/mcp-unifi/releases). Each one that changes behaviour has a "Behaviour changes to check before upgrading" list at the top. The project is below 1.0, so a minor release can change behaviour.
+2. Write down the version you run now. You need it to roll back. `curl http://localhost:3714/health` shows it on HTTP; on stdio it is the tag in your `git+https://...@v` URL.
+3. Keep your `.env`, controllers file and client config as they are. If you want a copy of the controller's configuration too, call `backup_config` and save the answer. It does not hold everything: the envelope's `not_included` field lists what is missing.
 
-All existing v0.4.x env vars still work:
+## Upgrade
 
-- `STUB_MODE`
-- `UNIFI_HOST`
-- `UNIFI_API_KEY`
-- `UNIFI_PORT`
-- `UNIFI_SITE`
-- `UNIFI_VERIFY_SSL`
-- `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`
-- `LOG_LEVEL`, `LOG_FORMAT`
-- `IOT_SUBNET_TEMPLATE`, `IOT_DHCP_START_OFFSET`, `IOT_DHCP_STOP_OFFSET`
+| Install | What to change |
+|---|---|
+| `uvx` | The `@v...` tag in the client config or the `claude mcp add` command. Then fully restart the client. |
+| `pipx` | `pipx install --force "git+https://github.com/pete-builds/mcp-unifi@<tag>"` |
+| Docker Compose | The `image:` tag, then `docker compose pull && docker compose up -d` |
+| Helm | `helm repo update`, then `helm upgrade` with your existing values |
 
-Single-controller deployments need **zero config changes** to upgrade. The legacy env vars auto-promote to a one-entry controller list named `default` internally, and every tool's default `controller="default"` parameter routes back to it.
+Pin a version rather than `latest`, so you choose when to upgrade. Image tags have no `v`: `X.Y.Z` for the git tag `vX.Y.Z`.
 
-## Tool signatures: only additive
+## Check that it works
 
-Every tool gained two optional parameters:
+1. The version is the one you wanted (`/health`, or the tag in your config).
+2. `list_devices` returns **your** devices. An answer that says the data is simulated means `STUB_MODE` is not `false`.
+3. If you use read-only mode, tools such as `create_vlan` are not listed.
+4. The audit log gets a line for each call. `/health` reports `"writable": true` for a file sink.
 
-- `controller: str = "default"` — names the controller to target. Default routes to your existing single-controller config.
-- `dry_run: bool = False` — on destructive tools only. `True` returns the predicted change set without writing.
+After a container restart the first call from an open client can fail with `Session not found`. Retry once, or reconnect the client.
 
-Existing callers (Claude prompts, scripts, integration tests) that don't pass either parameter behave identically to v0.4.x.
+## Roll back
 
-## New: multi-site
+Put the old version back in the same place and restart. The server keeps no database, so there is nothing to migrate back. Check three things:
 
-To manage more than one controller, write a YAML file and point `MCP_UNIFI_CONTROLLERS_FILE` at it:
+- **Settings the old version does not know.** Do not assume an older release enforces a protection added later. `MCP_UNIFI_POLICY_FILE` and `MCP_UNIFI_APPROVAL` first shipped in 0.34.0, and `MCP_UNIFI_READONLY` in 0.21.0.
+- **The audit log.** The file stays. Records written by a newer version can have fields the older version does not write.
+- **Changes already made on the controller stay made.** Rolling back the server does not undo them.
 
-```yaml
-- name: home
-  host: 192.168.1.1
-  api_key: <home-api-key>
-- name: office
-  host: 10.0.0.1
-  api_key: <office-api-key>
-```
+If an upgrade broke something, please [open an issue](https://github.com/pete-builds/mcp-unifi/issues/new/choose) with both version numbers.
 
-```bash
-export MCP_UNIFI_TOKEN=$(openssl rand -hex 32)
-docker run --rm -p 3714:3714 \
-  -e STUB_MODE=false \
-  -e MCP_UNIFI_CONTROLLERS_FILE=/etc/mcp-unifi/controllers.yaml \
-  -e MCP_UNIFI_AUTH_TOKENS="$MCP_UNIFI_TOKEN" \
-  -v ./controllers.yaml:/etc/mcp-unifi/controllers.yaml:ro \
-  ghcr.io/pete-builds/mcp-unifi:latest
-```
+## Coming from an old release
 
-When `MCP_UNIFI_CONTROLLERS_FILE` is set, the legacy `UNIFI_HOST` / `UNIFI_API_KEY` env vars are ignored. See the [Multi-Site Setup guide](/mcp-unifi/guides/multi-site/) for the full schema, and the [Authentication guide](/mcp-unifi/guides/auth/) for the bearer-token model.
+These older changes still catch people:
 
-## New: enable Protect and Access
-
-Both modules are opt-in. To load Protect and Access alongside Network, set `MCP_UNIFI_MODULES_ENABLED=network,protect,access`:
-
-```bash
-export MCP_UNIFI_TOKEN=$(openssl rand -hex 32)
-docker run --rm -p 3714:3714 \
-  -e STUB_MODE=false \
-  -e UNIFI_HOST=192.168.1.1 \
-  -e UNIFI_API_KEY=<your-local-api-key> \
-  -e UNIFI_ACCESS_HOST=192.168.1.20 \
-  -e UNIFI_ACCESS_API_KEY=<your-access-api-key> \
-  -e MCP_UNIFI_MODULES_ENABLED=network,protect,access \
-  -e MCP_UNIFI_AUTH_TOKENS="$MCP_UNIFI_TOKEN" \
-  ghcr.io/pete-builds/mcp-unifi:latest
-```
-
-`UNIFI_ACCESS_*` is only required when the `access` module is enabled in real mode. Subset the module list freely: `network,protect`, `protect`, `access`, etc. See the [Access Setup guide](/mcp-unifi/guides/access-setup/) for Access config details and the [Tool Manifest](/mcp-unifi/tools/) for the current tool surface.
-
-## New: audit log
-
-Audit logging is on by default. The log file lands at `audit.jsonl` in the container's working directory (`/app`).
-
-For a long-running container, you'll want to mount that as a volume so it survives restarts:
-
-```bash
-export MCP_UNIFI_TOKEN=$(openssl rand -hex 32)
-docker run --rm -p 3714:3714 \
-  -e UNIFI_HOST=192.168.1.1 \
-  -e UNIFI_API_KEY=<your-local-api-key> \
-  -e MCP_UNIFI_AUDIT_PATH=/var/log/mcp-unifi/audit.jsonl \
-  -e MCP_UNIFI_AUTH_TOKENS="$MCP_UNIFI_TOKEN" \
-  -v ./logs:/var/log/mcp-unifi \
-  ghcr.io/pete-builds/mcp-unifi:latest
-```
-
-Or set `MCP_UNIFI_AUDIT_SINK=stdout` to route the log to the container's stdout for collection by Docker / Kubernetes log drivers. See the [Dry-Run & Audit Log guide](/mcp-unifi/guides/dry-run-audit/) for the field schema and replay tooling.
-
-## Tool count
-
-The tool surface has grown considerably since v0.5.x. The [Tool Manifest](/mcp-unifi/tools/) lists every registered tool per release; it's auto-generated from the FastMCP registration so it never drifts from the code.
-
-No tools have been removed. Every additive tool is read-only or honors `dry_run`.
-
-## What to verify after upgrade
-
-1. **Tool list**: `tools/list` returns the expected count for your module config.
-2. **Existing tool calls**: a representative call from your prior usage (e.g. `list_devices`, `create_vlan`) returns the same shape.
-3. **Audit log**: confirm the log file is being written and rotated by your log infra.
-4. **Multi-site (if used)**: `list_devices(controller="home")` and `list_devices(controller="office")` return disjoint device lists.
+- **0.7.0:** `delete_*` tools return a preview and a token. Nothing is deleted until `confirm_destructive_action`.
+- **0.9.0:** the HTTP transport refuses to start without `MCP_UNIFI_AUTH_TOKENS`, and every client must send the token. See [Authentication](/mcp-unifi/guides/auth/).
+- **0.30.0:** `list_events` and `list_alarms` return an object, not a bare list.
+- **0.31.0:** the legacy firewall rule tools refuse on a Zone-Based Firewall site, which is every site on Network 11, and `restore_config` previews by default. See [UniFi Network 11](/mcp-unifi/guides/network-11/).
+- **0.32.0:** every failure sets `isError: true`, which some client libraries raise as an exception.
+- **0.33.0:** `list_devices` and `list_clients` return compact records unless you pass `compact=false`.

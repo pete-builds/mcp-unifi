@@ -4,9 +4,9 @@ title: Multi-Site Setup
 description: Configure mcp-unifi to manage multiple UniFi controllers from one server.
 ---
 
-mcp-unifi can manage more than one UniFi controller from a single server instance. Every tool accepts an optional `controller: str = "default"` parameter; that parameter names one of the controllers in your config and routes the call to it.
+mcp-unifi can manage more than one UniFi controller from a single server instance. Every tool except `confirm_destructive_action` accepts an optional `controller: str = "default"` parameter; that parameter names one of the controllers in your config and routes the call to it.
 
-This is the architectural commitment that's painful to retrofit. It's the only feature that genuinely differentiates mcp-unifi from the competing UniFi MCP servers, and it's also the one most homelab operators end up wanting once they have more than one site (home + parents', home + office, etc).
+This is the architectural commitment that's painful to retrofit. It is for anyone with more than one site: home and office, or home and a relative's house.
 
 ## Config sources, in priority order
 
