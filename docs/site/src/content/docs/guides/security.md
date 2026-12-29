@@ -85,7 +85,7 @@ By default a tier does not stop a call. With `MCP_UNIFI_APPROVAL=elicit`, a `hig
 
 ## Secret handling
 
-- `UNIFI_API_KEY` and all per-controller `api_key` values are wrapped in Pydantic's `SecretStr`. Reading the cleartext requires `.get_secret_value()`; `repr()` and structured logging never echo the raw key.
+- Each controller's `api_key` is wrapped in Pydantic's `SecretStr`: code must call `.get_secret_value()` to read it. The structured logger removes keys from every log line.
 - The startup log line `MCP UniFi starting` shows the resolved config and never a key.
 - One canonical pattern list (`mcp_unifi.redaction.SENSITIVE_KEY_PATTERNS`) covers three emitters: the structured logger, the audit log, and tool responses. It matches `api_key`, `passphrase`/`x_passphrase`, `password`/`x_password`, `secret`, `token`, `psk`, `pre_shared_key`/`preshared_key`, `private_key`/`privkey`, the device keys (`x_authkey`, `x_vwirekey`), the OpenVPN key fields, the Access PIN and card number (`pin_code`, `card_id`, `nfc_id`) and the Protect RTSP alias and stream URL (`rtspAlias`, `rtspUrl`). The full list is `SENSITIVE_KEY_PATTERNS` in `src/mcp_unifi/redaction.py`.
 - Read paths that return controller records replace those values with `[REDACTED]` before the response leaves the server, in stub mode and real mode alike: WLANs (`x_passphrase`), networks (WireGuard `x_private_key`/`x_preshared_key`, site-to-site `x_ipsec_pre_shared_key`, RADIUS `x_secret`), dynamic DNS (`x_password`), the guest portal, Teleport, and Access credentials. `backup_config` substitutes its own `<redacted-on-backup>` sentinel so `restore_config` can recognise it and force the restored resource to `enabled=false`.
