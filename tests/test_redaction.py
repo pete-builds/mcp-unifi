@@ -16,12 +16,19 @@ hardening regresses:
 
 from __future__ import annotations
 
+import string
+from urllib.parse import quote
+
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from mcp_unifi.redaction import (
     REDACTED,
     REDACTED_OUTPUT,
+    REDACTION_MARKERS,
     is_sensitive,
+    masked_fields,
     redact,
     scrub,
 )
@@ -56,11 +63,20 @@ SECRET_KEYS = [
     "card_id",  # access credential: the NFC card number a cloner needs
     "nfc_id",  # access credential (alternate spelling)
     "rtspAlias",  # protect camera channel: the bearer secret in the stream URL
+    "shareLink",  # protect camera streamSharing: the public link itself
     "rtspUrl",  # protect camera channel: the stream URL with the alias in it
     "api_key",
     "X-API-Key",  # the header spelling; api_key does not contain it
     "auth_token",
     "client_secret",
+    "openvpn_configuration",  # networkconf: a VPN client's whole .ovpn, keys inline
+    "wireguard_client_configuration_file",  # networkconf: the whole .conf, PrivateKey in it
+    "x_wep",  # wlanconf: WEP key
+    "syslog_key",  # device: remote syslog encryption key
+    "x_quickpay_apikey",  # guest_access setting: payment gateway credentials
+    "x_merchantwarrior_apikey",
+    "x_authorize_transactionkey",
+    "x_paypal_signature",
 ]
 
 # Fields that look adjacent to a secret but are references, labels, or
@@ -101,6 +117,10 @@ NON_SECRET_KEYS = [
     "auth_token_file",
     # a flag that contains ``preshared_key``: whether per-client PSKs are on
     "private_preshared_keys_enabled",
+    # the name of an uploaded VPN client file, not its contents
+    "openvpn_configuration_filename",
+    "wireguard_client_configuration_filename",
+    "wep_idx",
     # identity and shape
     "x_ipsec_esp_dh_group",
     "wpa_mode",
@@ -349,3 +369,131 @@ def test_scrub_uses_the_audit_sentinel() -> None:
     """The audit path keeps ``***`` for backward compatibility."""
     out = scrub({"x_ipsec_pre_shared_key": "leak"})
     assert out["x_ipsec_pre_shared_key"] == REDACTED
+
+
+MARK = REDACTED_OUTPUT
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "ddns.example.net",
+        "ddns.example.net:8443",
+        "https://ddns.example.net",
+        "192.0.2.7",
+        "192.0.2.7:8080",
+    ],
+)
+def test_a_plain_host_stays_readable(url: str) -> None:
+    assert redact({"server": url}) == {"server": url}
+    assert masked_fields({"server": url}) == []
+
+
+@pytest.mark.parametrize(
+    ("url", "masked"),
+    [
+        ("ddns.example.net/update?hostname=%h&token=S3", f"ddns.example.net/{MARK}"),
+        ("https://ddns.example.net:8443/u/S3/", f"https://ddns.example.net:8443/{MARK}"),
+        ("ddns.example.net/u#token=S3", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net/u&token=S3", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net/u;token=S3?ip=%i", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net/u%3Ftoken=S3", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net/u?S3==", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net/u?S3=%i", f"ddns.example.net/{MARK}"),
+        ("ddns.example.net?S3", f"ddns.example.net/{MARK}"),
+        ("192.0.2.7/u?S3", f"192.0.2.7/{MARK}"),
+        # No host that can be trusted: nothing is shown.
+        ("https://me:a/S3@ddns.example.net", MARK),
+        ("https://me:a#S3@ddns.example.net", MARK),
+        ("https:/me:S3@ddns.example.net", MARK),
+        ("ddns.example.net/u?mail=me@example.net&k=S3", MARK),
+        ("ddns.example.net&token=S3", MARK),
+        ("ddns.example.net:S3", MARK),
+        ("ddns.example.net\n/S3", MARK),
+        ("999.0.2.7/S3", MARK),
+        ("S3", MARK),
+    ],
+)
+def test_an_update_url_shows_its_host_and_nothing_else(url: str, masked: str) -> None:
+    assert redact({"server": url}) == {"server": masked}
+    assert redact({"Server": [url]}) == {"Server": [masked]}
+    assert redact({"server": masked}) == {"server": masked}, "masking twice must change nothing"
+    assert masked_fields({"server": url}) == []
+    for shown in (redact({"SERVER": url}), scrub({"SERVER": url})):
+        assert masked_fields(shown) == ["SERVER"]
+
+
+_SECRET = st.text(alphabet=string.ascii_letters + string.digits + "+/=-_.~%", min_size=8).filter(
+    lambda s: not s.isdigit()
+)
+_JUNK = st.text(alphabet=string.printable + "\u00e9\u200b", max_size=12)
+_SCHEME = st.sampled_from(["", "https://", "http://", "https:/", "https:", "//", "HTTPS://"])
+_HOST = st.sampled_from(["ddns.example.net", "192.0.2.7", "ddns.example.net:8443", "ddns"])
+#: Anything that cannot continue a host name.
+_AFTER_HOST = st.sampled_from([*"/?#&;=@:%\\ \n\t,!|", "//", "/?", "%3F", "%2F", "\u200b"])
+
+
+@settings(derandomize=True, max_examples=1000, deadline=None)
+@given(_SCHEME, _HOST, _AFTER_HOST, _JUNK, _SECRET, _JUNK)
+def test_a_secret_anywhere_after_the_host_is_never_shown(
+    scheme: str, host: str, after: str, before: str, secret: str, rest: str
+) -> None:
+    record = {"server": f"{scheme}{host}{after}{before}{secret}{rest}"}
+    assert secret not in redact(record)["server"]
+    assert secret not in scrub(record)["server"]
+
+
+@settings(derandomize=True, max_examples=1000, deadline=None)
+@given(_SCHEME, _JUNK, _SECRET, _JUNK, _HOST, _JUNK)
+def test_a_secret_in_a_login_is_never_shown(
+    scheme: str, before: str, secret: str, between: str, host: str, rest: str
+) -> None:
+    record = {"server": f"{scheme}{before}{secret}{between}@{host}{rest}"}
+    assert redact(record) == {"server": REDACTED_OUTPUT}
+
+
+def test_a_server_that_is_not_a_string_is_left_alone() -> None:
+    """The speed test record has a ``server`` object."""
+    record = {"server": {"city": "New York, NY", "provider": "Ubiquiti"}}
+    assert redact(record) == record
+
+
+@pytest.mark.parametrize("marker", sorted(REDACTION_MARKERS))
+def test_a_marker_in_a_secret_field_is_found_at_any_depth(marker: str) -> None:
+    assert masked_fields({"X_Passphrase": marker}) == ["X_Passphrase"]
+    assert masked_fields({"peers": [{"x_preshared_key": marker}]}) == ["x_preshared_key"]
+    assert masked_fields({"private_preshared_keys": [{"password": marker}]}) == [
+        "private_preshared_keys"
+    ]
+    assert masked_fields({"server": f"ddns.example.net/{marker}"}) == ["server"]
+
+
+def test_only_a_whole_marker_counts() -> None:
+    """A real secret or URL may contain the text of a marker."""
+    assert (
+        masked_fields(
+            {
+                "x_password": "redacted",
+                "x_passphrase": "abc***def",
+                "server": "ddns.example.net/redacted/u?k=***",
+                "name": "[REDACTED]",
+                "x_secret": "[REDACTED]x",
+            }
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize("marker", sorted(REDACTION_MARKERS))
+@pytest.mark.parametrize("spell", [" {} ", "{}\n", "lower", "upper", "quote"])
+def test_a_near_copy_of_a_marker_is_refused_too(marker: str, spell: str) -> None:
+    """An agent may copy a marker with a space, in other letters, or percent-encoded."""
+    changed = {
+        "lower": marker.lower(),
+        "upper": marker.upper(),
+        "quote": quote(marker, safe=""),
+    }.get(spell, spell.format(marker))
+    assert masked_fields({"x_passphrase": changed}) == ["x_passphrase"]
+    assert masked_fields({"server": changed}) == ["server"]
+    assert masked_fields({"server": f"ddns.example.net/{changed}"}) == ["server"]
