@@ -261,8 +261,15 @@ class ControllerConfig(BaseModel):
     #: Keys of this controller's YAML entry that are not settings, so were ignored.
     _unknown_fields: tuple[str, ...] = PrivateAttr(default=())
 
-    #: Whether an Access key that cannot be sent was set aside.
-    _access_key_dropped: bool = PrivateAttr(default=False)
+    #: Keys that cannot be sent, so were set aside (:func:`set_aside_unsendable_keys`).
+    _keys_set_aside: set[str] = PrivateAttr(default_factory=set)
+
+    @property
+    def api_key_problem(self) -> str | None:
+        """Why this controller's ``api_key`` was set aside, or ``None``. Never the key."""
+        if "api_key" not in self._keys_set_aside:
+            return None
+        return f"controller '{self.name}' api_key (UNIFI_API_KEY) {_UNSENDABLE}"
 
     @field_validator("host", "access_host", mode="before")
     @classmethod
@@ -966,7 +973,7 @@ class Settings(BaseSettings):
                 raise ValueError(self._missing_controller_message())
 
         if not self.stub_mode:
-            screen_unsendable_keys(self.controllers)
+            set_aside_unsendable_keys(self.controllers)
 
         # Uniqueness check (applies to all sources, including caller-provided lists).
         names = [c.name for c in self.controllers]
@@ -1088,23 +1095,24 @@ _UNSENDABLE = (
 )
 
 
-def screen_unsendable_keys(controllers: list[ControllerConfig]) -> None:
+def set_aside_unsendable_keys(controllers: list[ControllerConfig]) -> None:
     """Keep an API key that cannot be an HTTP header away from the clients.
 
     Such a key never worked. A line break inside one was worse than useless:
     the HTTP library's error quoted the whole key, and that text became the
     tool result the model reads. The message names the setting, never the key.
 
-    A bad ``api_key`` is refused. A bad ``access_api_key`` is only set aside
-    and reported by :func:`config_mistakes`, because the Network tools of that
-    controller work without it.
+    Startup goes on, because the other controllers, and this one's console
+    tools, work without the key. :func:`config_mistakes` reports it, and the
+    registry refuses calls that need it.
     """
     for c in controllers:
         if _NOT_HEADER_SAFE.search(c.api_key.get_secret_value()):
-            raise ValueError(f"controller '{c.name}' api_key {_UNSENDABLE}")
+            c.api_key = SecretStr("")
+            c._keys_set_aside.add("api_key")
         if c.access_api_key and _NOT_HEADER_SAFE.search(c.access_api_key.get_secret_value()):
             c.access_api_key = None
-            c._access_key_dropped = True
+            c._keys_set_aside.add("access_api_key")
 
 
 #: Settings read straight from the environment, outside the :class:`Settings` model.
@@ -1213,14 +1221,19 @@ def config_mistakes(
             problem = host_problem(host)
             if problem:
                 found.append(f"controller '{c.name}': {label} {problem}.")
-        if c._access_key_dropped:
+        if c.api_key_problem:
             found.append(
-                f"controller '{c.name}' access_api_key {_UNSENDABLE} "
+                f"{c.api_key_problem} Network and Protect calls to this controller fail until then."
+            )
+        if "access_api_key" in c._keys_set_aside:
+            found.append(
+                f"controller '{c.name}' access_api_key (UNIFI_ACCESS_API_KEY) {_UNSENDABLE} "
                 f"Access is off for this controller until then."
             )
     modules = (os.environ if env is None else env).get("MCP_UNIFI_MODULES_ENABLED", "")
     if "access" in {part.strip() for part in modules.split(",")} and not any(
-        c.access_host and (c.access_api_key or c._access_key_dropped) for c in settings.controllers
+        c.access_host and (c.access_api_key or "access_api_key" in c._keys_set_aside)
+        for c in settings.controllers
     ):
         found.append(
             "The access module is enabled but no controller has an Access hub, so every Access "

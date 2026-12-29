@@ -38,7 +38,7 @@ from mcp_unifi.config import (
     config_mistakes,
     host_problem,
     load_settings,
-    screen_unsendable_keys,
+    set_aside_unsendable_keys,
 )
 from mcp_unifi.dispatcher import (
     KNOWN_MODULES,
@@ -181,6 +181,9 @@ async def _check_controller(
     label: str,
     modules: Sequence[str],
 ) -> None:
+    if ctrl.api_key_problem:
+        report.line("FAIL", f"{label}API key", "not tried, because it cannot be sent")
+        return
     if host_problem(ctrl.host):
         # config_mistakes has already said what is wrong and how to write it.
         report.line("FAIL", f"{label}reachable", "not tried, because the host is not an address")
@@ -258,11 +261,7 @@ async def _check(settings: Settings) -> bool:
         # Go on and check the gateway that is configured, so one run finds everything.
         settings = settings.model_copy(update={"stub_mode": False})
         # Loading skips this in stub mode, where no key is ever sent.
-        try:
-            screen_unsendable_keys(settings.controllers)
-        except ValueError as exc:
-            report.line("FAIL", "settings", str(exc))
-            return False
+        set_aside_unsendable_keys(settings.controllers)
     for mistake in config_mistakes(settings):
         report.line("WARN", "settings", mistake)
     if settings.readonly:

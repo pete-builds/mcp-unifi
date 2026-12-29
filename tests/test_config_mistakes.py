@@ -11,10 +11,14 @@ import os
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import fastmcp
+import httpx
 import pytest
-from fastmcp import FastMCP
+import respx
+import yaml
+from fastmcp import Client, FastMCP
 from pydantic import SecretStr
 
 from mcp_unifi import server
@@ -105,14 +109,62 @@ def test_whitespace_in_a_console_password_is_kept(monkeypatch: pytest.MonkeyPatc
     assert controller.os_password.get_secret_value() == " pass phrase "
 
 
+def _dummy(spec: dict[str, Any]) -> Any:
+    """A value of the type an argument's schema asks for."""
+    if spec.get("enum"):
+        return spec["enum"][0]
+    kinds = [spec, *spec.get("anyOf", [])]
+    kind = next((k["type"] for k in kinds if "type" in k), "string")
+    return {"integer": 1, "number": 1, "boolean": True, "array": [], "object": {}}.get(kind, "x")
+
+
 @pytest.mark.parametrize("bad", [f"{KEY}\n{KEY}", f"{KEY}\r{KEY}", f"{KEY}\u2013"])
-def test_a_key_that_cannot_be_sent_is_refused_without_quoting_it(
-    bad: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("others", [0, 1], ids=["only controller", "one of two"])
+async def test_a_key_that_cannot_be_sent_is_set_aside_and_never_shown(
+    bad: str,
+    others: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setenv("UNIFI_API_KEY", bad)
-    with pytest.raises(ConfigurationError, match="Copy the key again") as caught:
-        load_settings()
-    assert KEY not in str(caught.value)
+    """The server starts with such a key today, so it must still start. Every
+    tool is called: no answer and no log line may quote the key."""
+    entries = [{"name": "typo", "host": "192.0.2.1", "api_key": bad, "access_api_key": bad}]
+    entries += [{"name": "office", "host": "192.0.2.9", "api_key": KEY}] * others
+    path = tmp_path / "controllers.yaml"
+    path.write_text(yaml.safe_dump(entries), encoding="utf-8")
+    monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect,access")
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    caplog.set_level("DEBUG")
+    refused = 0
+    with respx.mock(assert_all_called=False) as router:
+        router.route(host="192.0.2.1").mock(return_value=httpx.Response(401))
+        office = router.get(host="192.0.2.9").mock(
+            return_value=httpx.Response(200, json={"meta": {"rc": "ok"}, "data": []})
+        )
+        app = server.build_server(load_settings())
+        async with Client(app) as client:
+            for tool in await client.list_tools():
+                schema = tool.input_schema
+                arguments = {
+                    name: _dummy(schema["properties"][name]) for name in schema.get("required", [])
+                }
+                if "controller" not in schema["properties"]:
+                    continue
+                result = await client.call_tool(
+                    tool.name, {**arguments, "controller": "typo"}, raise_on_error=False
+                )
+                text = str(result)
+                assert KEY not in text, tool.name
+                refused += "controller 'typo' api_key (UNIFI_API_KEY) contains a line" in text
+            assert refused > 90, "too few tools reached the refusal, so this proves little"
+            if others:
+                answer = await client.call_tool("list_networks", {"controller": "office"})
+                assert not answer.is_error
+                assert office.called
+    assert "controller 'typo' api_key (UNIFI_API_KEY) contains a line break" in caplog.text
+    assert KEY not in caplog.text
 
 
 @pytest.mark.parametrize("hub", ["", "192.0.2.2"])
@@ -127,7 +179,7 @@ def test_an_access_key_that_cannot_be_sent_does_not_stop_the_network_tools(
     settings = load_settings()
     assert settings.controllers[0].access_api_key is None
     (line,) = config_mistakes(settings, env={"MCP_UNIFI_MODULES_ENABLED": "network"})
-    assert "access_api_key contains a line break" in line
+    assert "access_api_key (UNIFI_ACCESS_API_KEY) contains a line break" in line
     assert KEY not in line
 
 

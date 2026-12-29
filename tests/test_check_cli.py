@@ -233,7 +233,8 @@ def test_a_key_that_cannot_be_sent_is_not_printed_when_stub_mode_is_on(
     monkeypatch.setenv("UNIFI_API_KEY", f"{KEY}{break_}{KEY}")
     code, out = _run(capsys)
     assert code == 1
-    assert "FAIL  settings: controller 'default' api_key contains a line break" in out
+    assert "controller 'default' api_key (UNIFI_API_KEY) contains a line break" in out
+    assert "FAIL  API key: not tried" in out
 
 
 @respx.mock
@@ -253,23 +254,32 @@ def test_gateway_text_cannot_echo_the_key_or_drive_the_terminal(
 
 
 @pytest.mark.parametrize(
-    "bad", ["host: 256.1.1.1", 'host: 192.0.2.1, site: "a\\tb"'], ids=["host", "site"]
+    ("bad", "check_"),
+    [
+        (f"api_key: {KEY}, host: 256.1.1.1", "reachable"),
+        (f'api_key: {KEY}, host: 192.0.2.1, site: "a\\tb"', "reachable"),
+        (f'api_key: "{KEY}\\n{KEY}", host: 192.0.2.1', "API key"),
+    ],
+    ids=["host", "site", "key"],
 )
 @respx.mock
-def test_an_invalid_address_does_not_hide_the_next_controller(
-    bad: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_controller_that_cannot_be_tried_does_not_hide_the_next(
+    bad: str,
+    check_: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     path = tmp_path / "controllers.yaml"
     path.write_text(
-        f"- {{name: typo, api_key: {KEY}, {bad}}}\n"
-        f"- {{name: office, host: 192.0.2.9, api_key: {KEY}}}\n",
+        f"- {{name: typo, {bad}}}\n- {{name: office, host: 192.0.2.9, api_key: {KEY}}}\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
     respx.get(SYSINFO.replace("192.0.2.1", "192.0.2.9")).mock(return_value=_sysinfo())
     code, out = _run(capsys)
     assert code == 1
-    assert "FAIL  [typo] reachable: not tried" in out
+    assert f"FAIL  [typo] {check_}: not tried" in out
     assert "OK    [office] API key" in out
 
 
