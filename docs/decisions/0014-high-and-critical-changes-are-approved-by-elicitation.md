@@ -185,6 +185,13 @@ So a live record shows how many private pre-shared keys there are and which
 network each grants, and never a password. A new path is added only with a
 reason of the same kind. The audit and response redaction is unchanged.
 
+**Amended 2026-12-29: arguments the agent left out are named.** The prompt
+listed only what the agent sent, so a `create_port_forward` without `src` said
+nothing about being open to every address. One server line now names each
+argument left out, with the tool's own default. A default that is empty is shown
+as the name alone, because for an update it means "unchanged". Preview tools do
+not need the line: their prompt shows the resolved change.
+
 The person must see the whole change, so nothing is cut. A long value wraps
 across further `data |` lines that repeat its label (never inside an escape).
 A change that cannot be shown whole is refused, never asked about in part:

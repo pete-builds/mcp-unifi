@@ -221,6 +221,7 @@ The sink is checked when the server starts, not on the first tool call:
 - An unknown `MCP_UNIFI_AUDIT_SINK` value (a typo such as `files`) stops startup with a message naming the valid values.
 - `MCP_UNIFI_AUDIT_SINK=stdout` together with `MCP_TRANSPORT=stdio` stops startup. The stdio transport owns stdout for its JSON-RPC stream, and audit lines written there would corrupt it. Use `file` or `syslog` for a stdio server.
 - A `file` sink whose path cannot be written does **not** stop startup, because tool calls still work. The server logs one ERROR naming the path and the fix, and `/health` reports it: `"audit": {"sink": "file", "writable": false}`. If you see that, nothing is being recorded. The usual cause is the default `audit.jsonl` on a read-only root filesystem; set the sink to `stdout` or point `MCP_UNIFI_AUDIT_PATH` at a mounted volume.
+- A `syslog` sink that cannot be reached does **not** stop startup either, and `/health` does not show it. The server logs an ERROR for each record it could not send. The container image has no `/dev/log`, so mount the host's socket or set `MCP_UNIFI_AUDIT_SYSLOG_ADDRESS` to `host:port`. That form is sent over UDP, and a record lost on the way is not reported.
 
 ## Check the log for tampering
 

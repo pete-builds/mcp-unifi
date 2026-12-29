@@ -476,6 +476,7 @@ def build_approval_prompt(
     arguments: Mapping[str, Any],
     target: Mapping[str, Any] | None = None,
     controller: str | None = None,
+    left_out: Mapping[str, Any] | None = None,
 ) -> str:
     """Build the question shown to the person, entirely server side.
 
@@ -483,7 +484,8 @@ def build_approval_prompt(
     only asks about a registered, tiered tool). Everything else is data and
     goes on :data:`DATA_LINE_PREFIX` lines, whole. ``controller`` is the name
     the call resolves to; when the agent asked for it by another name (the
-    ``default`` alias), that name is shown too.
+    ``default`` alias), that name is shown too. ``left_out`` maps each argument
+    the agent did not send to the tool's own default (:func:`_left_out`).
 
     Raises:
         PromptTooLargeError: the whole change does not fit in one prompt.
@@ -504,6 +506,16 @@ def build_approval_prompt(
         lines.extend(_value_lines("controller as the agent named it", requested))
     shown = {k: v for k, v in args.items() if k not in digest_only}
     lines.extend(_data_lines("argument", shown))
+    if left_out:
+        # Server text: names and defaults come from the tool's own signature.
+        lines.append(
+            "Arguments the agent did not send, with the default the tool uses: "
+            + ", ".join(
+                name if value in (None, "") else f"{name}={quote_value(value)}"
+                for name, value in sorted(left_out.items())
+            )
+            + "."
+        )
     secret_shown = _holds_secret(shown)
     lines.extend(
         # Size and digest of the value as sent: the digest identifies the
@@ -835,6 +847,21 @@ def _is_dry_run(tool: Tool, arguments: Mapping[str, Any]) -> bool:
     return value is True
 
 
+def _left_out(tool: Tool, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The defaults that apply to this call because the agent did not send a value.
+
+    A port forward sent without ``src`` is open to every address, and the person
+    is told so. ``controller`` has its own prompt line, and a call with
+    ``dry_run`` on is never asked about.
+    """
+    properties = (tool.parameters or {}).get("properties") or {}
+    return {
+        name: spec.get("default")
+        for name, spec in properties.items()
+        if name not in arguments and name not in ("controller", "dry_run")
+    }
+
+
 #: One argument checker per tool function, built on first use.
 _CHECKERS: dict[Any, TypeAdapter[Any]] = {}
 
@@ -1018,7 +1045,11 @@ class ApprovalMiddleware(Middleware):
                     context, call_next, fastmcp_context, tool_name, tier, arguments, modern
                 )
             prompt = _prompt_or_refuse(
-                tool_name=tool_name, tier=tier, arguments=arguments, controller=controller
+                tool_name=tool_name,
+                tier=tier,
+                arguments=arguments,
+                controller=controller,
+                left_out=_left_out(tool, arguments),
             )
             if modern:
                 return self._ask_modern(tool_name, arguments, prompt, pending=None)

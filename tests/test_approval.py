@@ -799,6 +799,9 @@ SERVER_LINES = [
     r"it changes\)",
     r"A name or note there is only a label and can be changed without approval\. "
     r"Check the addresses and ids\.",
+    # Names and defaults from the tool's own signature, never a value sent.
+    r"Arguments the agent did not send, with the default the tool uses: "
+    r"[a-z_0-9]+(=[a-zA-Z0-9\"./]+)?(, [a-z_0-9]+(=[a-zA-Z0-9\"./]+)?)*\.",
 ]
 
 
@@ -2649,3 +2652,42 @@ def test_the_prompt_says_a_target_name_is_only_a_label() -> None:
     assert "can be changed without approval" in prompt
     without = build_approval_prompt(tool_name="delete_vlan", tier="critical", arguments={})
     assert "can be changed without approval" not in without
+
+
+# ---------------------------------------------------------------------------
+# Arguments the agent left out
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_prompt_names_the_defaults_the_agent_left_out(
+    era: str, stub_state: StubState
+) -> None:
+    """A forward sent without ``src`` is open to every address: the person must read that."""
+    person = Person(DECLINE)
+    forward = {"name": "cam", "fwd": "10.0.0.5", "fwd_port": "443", "dst_port": "8443"}
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        await client.call_tool("create_port_forward", forward, raise_on_error=False)
+        await client.call_tool(
+            "create_port_forward", {**forward, "src": "192.0.2.7"}, raise_on_error=False
+        )
+    open_to_all, narrowed = person.prompts
+    line = next(ln for ln in open_to_all.splitlines() if ln.startswith("Arguments the agent did"))
+    assert 'src="any"' in line and "enabled=true" in line
+    assert "dry_run" not in line and "controller" not in line
+    assert 'src="any"' not in narrowed
+    assert f'{DATA_LINE_PREFIX}argument src: "192.0.2.7"' in narrowed
+
+
+@pytest.mark.asyncio
+async def test_prompt_shows_an_empty_default_as_the_name_alone(stub_state: StubState) -> None:
+    """For an update an empty default means "unchanged", so it must not read as a value."""
+    person = Person(DECLINE)
+    async with Client(_server(stub_state), mode=LEGACY, elicitation_handler=person) as client:
+        await client.call_tool(
+            "update_firewall_group",
+            {"group_id": "g1", "members": ["10.0.0.1"]},
+            raise_on_error=False,
+        )
+    assert "with the default the tool uses: name." in person.prompts[0]
