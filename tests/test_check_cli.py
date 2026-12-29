@@ -8,12 +8,14 @@ exit code, and that no key is printed.
 from __future__ import annotations
 
 import ssl
+from pathlib import Path
 
 import httpx
 import pytest
 import respx
 
 from mcp_unifi.cli import check
+from tests.test_tls_pinning import _mint
 
 KEY = "k3y-canary-0123456789"
 BASE = "https://192.0.2.1:443"
@@ -220,3 +222,65 @@ def test_every_controller_is_checked_and_labelled(
     assert code == 1
     assert "OK    [home] API key" in out
     assert "FAIL  [office] API key" in out
+
+
+@pytest.mark.parametrize("break_", ["\n", "\u2013"])
+def test_a_key_that_cannot_be_sent_is_not_printed_when_stub_mode_is_on(
+    break_: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loading does not refuse such a key in stub mode, and the check sends it."""
+    monkeypatch.delenv("STUB_MODE")
+    monkeypatch.setenv("UNIFI_API_KEY", f"{KEY}{break_}{KEY}")
+    code, out = _run(capsys)
+    assert code == 1
+    assert "FAIL  settings: controller 'default' api_key contains a line break" in out
+
+
+@respx.mock
+def test_gateway_text_cannot_echo_the_key_or_drive_the_terminal(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    respx.get(SYSINFO).mock(
+        return_value=httpx.Response(
+            404, json={"meta": {"rc": "error", "msg": f"no route \x1b[2J\x9b {KEY}"}}
+        )
+    )
+    code, out = _run(capsys)
+    assert code == 1
+    assert "no route" in out, "the gateway's text is no longer shown, so this proves nothing"
+    assert "[REDACTED]" in out
+    assert all(ch.isprintable() or ch == "\n" for ch in out)
+
+
+@pytest.mark.parametrize(
+    "bad", ["host: 256.1.1.1", 'host: 192.0.2.1, site: "a\\tb"'], ids=["host", "site"]
+)
+@respx.mock
+def test_an_invalid_address_does_not_hide_the_next_controller(
+    bad: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "controllers.yaml"
+    path.write_text(
+        f"- {{name: typo, api_key: {KEY}, {bad}}}\n"
+        f"- {{name: office, host: 192.0.2.9, api_key: {KEY}}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
+    respx.get(SYSINFO.replace("192.0.2.1", "192.0.2.9")).mock(return_value=_sysinfo())
+    code, out = _run(capsys)
+    assert code == 1
+    assert "FAIL  [typo] reachable: not tried" in out
+    assert "OK    [office] API key" in out
+
+
+@respx.mock
+def test_a_pinned_certificate_is_reported_as_pinned(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pin = tmp_path / "console.pem"
+    pin.write_bytes(_mint()[0])
+    monkeypatch.setenv("UNIFI_PINNED_CERT", str(pin))
+    respx.get(SYSINFO).mock(return_value=_sysinfo())
+    code, out = _run(capsys)
+    assert code == 0
+    assert "OK    TLS: the gateway presented the pinned certificate" in out

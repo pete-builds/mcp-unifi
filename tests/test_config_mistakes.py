@@ -106,14 +106,29 @@ def test_whitespace_in_a_console_password_is_kept(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.parametrize("bad", [f"{KEY}\n{KEY}", f"{KEY}\r{KEY}", f"{KEY}\u2013"])
-@pytest.mark.parametrize("name", ["UNIFI_API_KEY", "UNIFI_ACCESS_API_KEY"])
 def test_a_key_that_cannot_be_sent_is_refused_without_quoting_it(
-    name: str, bad: str, monkeypatch: pytest.MonkeyPatch
+    bad: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(name, bad)
+    monkeypatch.setenv("UNIFI_API_KEY", bad)
     with pytest.raises(ConfigurationError, match="Copy the key again") as caught:
         load_settings()
     assert KEY not in str(caught.value)
+
+
+@pytest.mark.parametrize("hub", ["", "192.0.2.2"])
+@pytest.mark.parametrize("bad", [f"{KEY}\n{KEY}", f"{KEY}\u2013"])
+def test_an_access_key_that_cannot_be_sent_does_not_stop_the_network_tools(
+    bad: str, hub: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server runs without Access today, so this must not stop startup. The
+    key is set aside, because an Access error would quote it."""
+    monkeypatch.setenv("UNIFI_ACCESS_API_KEY", bad)
+    monkeypatch.setenv("UNIFI_ACCESS_HOST", hub)
+    settings = load_settings()
+    assert settings.controllers[0].access_api_key is None
+    (line,) = config_mistakes(settings, env={"MCP_UNIFI_MODULES_ENABLED": "network"})
+    assert "access_api_key contains a line break" in line
+    assert KEY not in line
 
 
 def test_a_key_that_cannot_be_sent_does_not_stop_stub_mode(
@@ -185,6 +200,19 @@ def test_a_misspelled_controllers_field_is_named(
     (line,) = config_mistakes(load_settings(), env={})
     assert "'pined_cert'" in line
     assert "secret-path" not in line
+
+
+@pytest.mark.parametrize("entry", [f"access_api_key:{KEY}", KEY, f'"{KEY} x"'])
+def test_a_secret_read_as_a_field_name_is_not_quoted(
+    entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``access_api_key:<key>`` with no space after the colon is one YAML name."""
+    path = tmp_path / "controllers.yaml"
+    path.write_text(f"- {{name: home, host: 192.0.2.1, api_key: ok, {entry}}}\n", encoding="utf-8")
+    monkeypatch.setenv("MCP_UNIFI_CONTROLLERS_FILE", str(path))
+    (line,) = config_mistakes(load_settings(), env={})
+    assert KEY not in line
+    assert ("needs a space after its colon" in line) is entry.startswith("access_api_key:")
 
 
 # ---------------------------------------------------------------------------

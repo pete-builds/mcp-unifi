@@ -25,7 +25,9 @@ import asyncio
 import logging
 import re
 import sys
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Iterable, Sequence
+
+import httpx
 
 from mcp_unifi import tls
 from mcp_unifi.clients.errors import UniFiError
@@ -36,6 +38,7 @@ from mcp_unifi.config import (
     config_mistakes,
     host_problem,
     load_settings,
+    screen_unsendable_keys,
 )
 from mcp_unifi.dispatcher import (
     KNOWN_MODULES,
@@ -55,16 +58,36 @@ _NOT_A_CONSOLE = (
 
 
 class _Report:
-    """Prints the lines and remembers whether one failed."""
+    """Prints the lines and remembers whether one failed.
 
-    def __init__(self) -> None:
+    Some lines carry text from the gateway or from an HTTP library error.
+    Every line is therefore cleaned here: configured secrets are masked, and
+    control characters are escaped so that nothing can drive the terminal.
+    """
+
+    def __init__(self, controllers: Iterable[ControllerConfig] = ()) -> None:
         self.failed = False
+        values = {
+            secret.get_secret_value()
+            for ctrl in controllers
+            for secret in (ctrl.api_key, ctrl.access_api_key, ctrl.os_password)
+            if secret is not None
+        }
+        # An error can quote a value raw or escaped. Shorter than 4 characters
+        # is no real secret, and masking it would garble every word.
+        forms = {form for value in values for form in (value, ascii(value)[1:-1])}
+        self._secrets = sorted((f for f in forms if len(f) >= 4), key=len, reverse=True)
+
+    def _clean(self, text: str) -> str:
+        for secret in self._secrets:
+            text = text.replace(secret, "[REDACTED]")
+        return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in text)
 
     def line(self, status: str, check: str, detail: str, fix: str = "") -> None:
         self.failed = self.failed or status == "FAIL"
-        print(f"{status:<4}  {check}: {detail}")
+        print(self._clean(f"{status:<4}  {check}: {detail}"))
         if fix:
-            print(f"      fix: {fix}")
+            print(self._clean(f"      fix: {fix}"))
 
 
 def _tls_line(report: _Report, label: str, ctrl: ControllerConfig) -> None:
@@ -164,6 +187,14 @@ async def _check_controller(
         return
     try:
         info = await registry.get(ctrl.name).get_system_info()
+    except httpx.InvalidURL:
+        report.line(
+            "FAIL",
+            f"{label}reachable",
+            "not tried, because the settings do not make a valid URL",
+            "check UNIFI_HOST, UNIFI_PORT and UNIFI_SITE",
+        )
+        return
     except UniFiError as exc:
         if exc.status is None:
             _unreachable(report, label, ctrl, exc)
@@ -213,7 +244,7 @@ async def _check_controller(
 
 async def _check(settings: Settings) -> bool:
     """Run every check, print the lines, and return whether all of them passed."""
-    report = _Report()
+    report = _Report(settings.controllers)
     if settings.stub_mode:
         report.line(
             "FAIL",
@@ -226,6 +257,12 @@ async def _check(settings: Settings) -> bool:
             return False
         # Go on and check the gateway that is configured, so one run finds everything.
         settings = settings.model_copy(update={"stub_mode": False})
+        # Loading skips this in stub mode, where no key is ever sent.
+        try:
+            screen_unsendable_keys(settings.controllers)
+        except ValueError as exc:
+            report.line("FAIL", "settings", str(exc))
+            return False
     for mistake in config_mistakes(settings):
         report.line("WARN", "settings", mistake)
     if settings.readonly:
@@ -269,7 +306,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = load_settings()
     except ConfigurationError as exc:
-        print(f"FAIL  settings: {exc}")
+        _Report().line("FAIL", "settings", str(exc))
         return 1
     # The clients log each retry. The lines below already say what failed.
     client_logger = logging.getLogger("mcp_unifi")

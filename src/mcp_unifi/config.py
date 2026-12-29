@@ -40,6 +40,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 import yaml
 from dotenv import dotenv_values
 from pydantic import (
@@ -135,6 +136,10 @@ def host_problem(host: str) -> str | None:
         return "contains a port; move it to the port setting"
     if any(ch.isspace() or ch in "<>?#%\\\"'" for ch in host):
         return f"contains a character no host name has; {bare}"
+    try:
+        httpx.URL(f"https://{host}")
+    except httpx.InvalidURL:
+        return f"is not a valid address; {bare}"
     return None
 
 
@@ -252,6 +257,9 @@ class ControllerConfig(BaseModel):
 
     #: Keys of this controller's YAML entry that are not settings, so were ignored.
     _unknown_fields: tuple[str, ...] = PrivateAttr(default=())
+
+    #: Whether an Access key that cannot be sent was set aside.
+    _access_key_dropped: bool = PrivateAttr(default=False)
 
     @field_validator("host", "access_host", mode="before")
     @classmethod
@@ -952,7 +960,7 @@ class Settings(BaseSettings):
                 raise ValueError(self._missing_controller_message())
 
         if not self.stub_mode:
-            _refuse_unsendable_keys(self.controllers)
+            screen_unsendable_keys(self.controllers)
 
         # Uniqueness check (applies to all sources, including caller-provided lists).
         names = [c.name for c in self.controllers]
@@ -1067,20 +1075,30 @@ class Settings(BaseSettings):
         }
 
 
-def _refuse_unsendable_keys(controllers: list[ControllerConfig]) -> None:
-    """Fail startup on an API key that cannot be sent as an HTTP header.
+#: Completes "controller 'x' <key> ...".
+_UNSENDABLE = (
+    "contains a line break or a character that is not plain ASCII, so it cannot be sent. "
+    "Copy the key again, on one line."
+)
+
+
+def screen_unsendable_keys(controllers: list[ControllerConfig]) -> None:
+    """Keep an API key that cannot be an HTTP header away from the clients.
 
     Such a key never worked. A line break inside one was worse than useless:
     the HTTP library's error quoted the whole key, and that text became the
     tool result the model reads. The message names the setting, never the key.
+
+    A bad ``api_key`` is refused. A bad ``access_api_key`` is only set aside
+    and reported by :func:`config_mistakes`, because the Network tools of that
+    controller work without it.
     """
     for c in controllers:
-        for field, secret in (("api_key", c.api_key), ("access_api_key", c.access_api_key)):
-            if secret is not None and _NOT_HEADER_SAFE.search(secret.get_secret_value()):
-                raise ValueError(
-                    f"controller '{c.name}' {field} contains a line break or a character that "
-                    f"is not plain ASCII, so it cannot be sent. Copy the key again, on one line."
-                )
+        if _NOT_HEADER_SAFE.search(c.api_key.get_secret_value()):
+            raise ValueError(f"controller '{c.name}' api_key {_UNSENDABLE}")
+        if c.access_api_key and _NOT_HEADER_SAFE.search(c.access_api_key.get_secret_value()):
+            c.access_api_key = None
+            c._access_key_dropped = True
 
 
 #: Settings read straight from the environment, outside the :class:`Settings` model.
@@ -1122,7 +1140,8 @@ def _misspelled_env_names(present: set[str]) -> list[tuple[str, str]]:
     )
     pairs: list[tuple[str, str]] = []
     for name in sorted(present - known):
-        if name.startswith((_PREFIX, "UNIFI_")):
+        # The pattern: ``UNIFI_API_KEY:<key>`` on one .env line reads as a name.
+        if name.startswith((_PREFIX, "UNIFI_")) and re.fullmatch(r"[A-Z0-9_]+", name):
             close = difflib.get_close_matches(name, targets, n=1, cutoff=0.88)
             if close and close[0] not in present:
                 pairs.append((name, close[0]))
@@ -1136,6 +1155,25 @@ def _present_env_names(env: Mapping[str, str] | None, env_file: str | Path | Non
     if dotenv_path.is_file():
         present |= {key.upper() for key in dotenv_values(dotenv_path)}
     return present
+
+
+def _unknown_field_message(field: str) -> str:
+    """Explain a controllers-file name that is no setting.
+
+    ``access_api_key:<key>`` with no space after the colon reads as one long
+    name, so a name is quoted only when it is a setting or a near miss of one.
+    """
+    name, colon, _ = field.partition(":")
+    if colon and name in ControllerConfig.model_fields:
+        return f"'{name}' needs a space after its colon, so it is ignored."
+    if re.fullmatch(r"[A-Za-z0-9_]+", field):
+        close = difflib.get_close_matches(field.lower(), ControllerConfig.model_fields, n=1)
+        if close:
+            return f"'{field}' is not a setting and is ignored. Did you mean {close[0]}?"
+    return (
+        "one name is not a setting and is ignored. It is not shown here, because a value in "
+        "the wrong place looks the same."
+    )
 
 
 def config_mistakes(
@@ -1156,8 +1194,7 @@ def config_mistakes(
     ]
     for c in settings.controllers:
         found.extend(
-            f"controller '{c.name}': '{field}' in the controllers file is not a setting and is "
-            f"ignored. Check the spelling."
+            f"controller '{c.name}' in the controllers file: {_unknown_field_message(field)}"
             for field in c._unknown_fields
         )
     if settings.stub_mode:
@@ -1170,9 +1207,14 @@ def config_mistakes(
             problem = host_problem(host)
             if problem:
                 found.append(f"controller '{c.name}': {label} {problem}.")
+        if c._access_key_dropped:
+            found.append(
+                f"controller '{c.name}' access_api_key {_UNSENDABLE} "
+                f"Access is off for this controller until then."
+            )
     modules = (os.environ if env is None else env).get("MCP_UNIFI_MODULES_ENABLED", "")
     if "access" in {part.strip() for part in modules.split(",")} and not any(
-        c.access_host and c.access_api_key for c in settings.controllers
+        c.access_host and (c.access_api_key or c._access_key_dropped) for c in settings.controllers
     ):
         found.append(
             "The access module is enabled but no controller has an Access hub, so every Access "
