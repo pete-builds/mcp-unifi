@@ -24,6 +24,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from mcp_unifi.redaction import (
+    FREE_TEXT_KEYS,
     REDACTED,
     REDACTED_OUTPUT,
     REDACTION_MARKERS,
@@ -518,12 +519,13 @@ def test_an_x_field_known_to_be_public_stays_visible(key: str) -> None:
         "client\n<key>\n-----BEGIN RSA PRIVATE KEY-----\nMIIE",
         "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIE",
         "#\n-----BEGIN OpenVPN Static key V1-----\n6acef03f",
+        "<tls-crypt-v2>\n-----BEGIN OpenVPN tls-crypt-v2 client key-----\nAbc",
         "[Interface]\r\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
         "[Peer]\n  presharedkey=yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
     ],
 )
-def test_text_that_holds_a_key_is_hidden_in_any_field(text: str) -> None:
-    assert redact({"notes": [text]}) == {"notes": [REDACTED_OUTPUT]}
+def test_text_that_holds_a_key_is_hidden_whatever_the_field_is_called(text: str) -> None:
+    assert redact({"files": [text]}) == {"files": [REDACTED_OUTPUT]}
     assert scrub({"brand_new_file_field": text}) == {"brand_new_file_field": REDACTED}
 
 
@@ -538,4 +540,16 @@ def test_text_that_holds_a_key_is_hidden_in_any_field(text: str) -> None:
     ],
 )
 def test_public_material_and_prose_stay_visible(text: str) -> None:
-    assert redact({"notes": text}) == {"notes": text}
+    assert redact({"files": text}) == {"files": text}
+
+
+def test_a_value_hidden_for_its_text_cannot_be_written_back() -> None:
+    assert masked_fields({"brand_new_file_field": REDACTED_OUTPUT}) == ["brand_new_file_field"]
+    assert masked_fields({"wlan_band": "***"}) == []
+
+
+@pytest.mark.parametrize("key", sorted(FREE_TEXT_KEYS))
+def test_free_text_is_never_replaced(key: str) -> None:
+    """A restore writes these fields back, so a marker would destroy the text."""
+    text = "[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
+    assert redact({key: text}) == {key: text}
