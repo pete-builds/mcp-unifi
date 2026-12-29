@@ -247,6 +247,15 @@ class UniFiClient:
     async def _get(self, path: str) -> Any:
         return await self._request("GET", f"{self._site_path}{path}")
 
+    async def _get_list(self, path: str) -> list[UniFiRecord]:
+        """A site-scoped list read, or an error when the answer is not a list.
+
+        A stray entry that is not a record is left in, because the callers of
+        these reads already skip it.
+        """
+        result = await self._get(path)
+        return result if isinstance(result, list) else self._as_list(result, path)
+
     async def _post(self, path: str, payload: dict[str, Any], *, read: bool = False) -> Any:
         return await self._request("POST", f"{self._site_path}{path}", json=payload, read=read)
 
@@ -258,11 +267,15 @@ class UniFiClient:
 
     @staticmethod
     def _first_record(result: Any) -> UniFiRecord:
-        """Normalise create/update results that may come back as a 1-item list."""
+        """Normalise create/update results that may come back as a 1-item list.
+
+        A dict that still has ``meta`` is the envelope of a reply with no
+        ``data``. It is no record, and reads as every setting switched off.
+        """
         if isinstance(result, list) and result:
             first = result[0]
             return first if isinstance(first, dict) else {}
-        if isinstance(result, dict):
+        if isinstance(result, dict) and "meta" not in result:
             return result
         return {}
 
@@ -271,10 +284,10 @@ class UniFiClient:
     # ------------------------------------------------------------------
 
     async def list_devices(self) -> list[UniFiRecord]:
-        return await self._get("/stat/device") or []
+        return await self._get_list("/stat/device")
 
     async def list_networks(self) -> list[UniFiRecord]:
-        return await self._get("/rest/networkconf") or []
+        return await self._get_list("/rest/networkconf")
 
     async def create_network(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/networkconf", payload))
@@ -289,7 +302,7 @@ class UniFiClient:
         return True
 
     async def list_wlans(self) -> list[UniFiRecord]:
-        return await self._get("/rest/wlanconf") or []
+        return await self._get_list("/rest/wlanconf")
 
     async def create_wlan(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/wlanconf", payload))
@@ -304,7 +317,7 @@ class UniFiClient:
         return True
 
     async def list_firewall_rules(self) -> list[UniFiRecord]:
-        return await self._get("/rest/firewallrule") or []
+        return await self._get_list("/rest/firewallrule")
 
     async def create_firewall_rule(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/firewallrule", payload))
@@ -344,7 +357,7 @@ class UniFiClient:
         return self._as_list(result, "(v2) /firewall/zone")
 
     async def list_port_profiles(self) -> list[UniFiRecord]:
-        return await self._get("/rest/portconf") or []
+        return await self._get_list("/rest/portconf")
 
     async def list_ap_groups(self) -> list[UniFiRecord]:
         """List access-point groups configured on the controller.
@@ -385,7 +398,7 @@ class UniFiClient:
         Insights → Clients view. Returns an empty list when no clients are
         connected (e.g. fresh deployment).
         """
-        return await self._get("/stat/sta") or []
+        return await self._get_list("/stat/sta")
 
     # ------------------------------------------------------------------
     # Firewall (update)
@@ -407,7 +420,7 @@ class UniFiClient:
         (2026-06-12): ``GET /rest/firewallgroup`` answers HTTP 200 with the
         standard ``{"meta", "data"}`` envelope (empty on a fresh gateway).
         """
-        return await self._get("/rest/firewallgroup") or []
+        return await self._get_list("/rest/firewallgroup")
 
     async def create_firewall_group(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/firewallgroup", payload))
@@ -432,7 +445,7 @@ class UniFiClient:
         (2026-06-12): ``GET /rest/routing`` answers HTTP 200 with the standard
         ``{"meta", "data"}`` envelope (empty on a fresh gateway).
         """
-        return await self._get("/rest/routing") or []
+        return await self._get_list("/rest/routing")
 
     async def create_route(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/routing", payload))
@@ -534,7 +547,7 @@ class UniFiClient:
         ``server`` (optional custom update URL), and ``interface`` (WAN to
         track, e.g. ``"wan"``).
         """
-        return await self._get("/rest/dynamicdns") or []
+        return await self._get_list("/rest/dynamicdns")
 
     async def create_dynamic_dns(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/dynamicdns", payload))
@@ -644,7 +657,7 @@ class UniFiClient:
     # ------------------------------------------------------------------
 
     async def list_dhcp_leases(self) -> list[UniFiRecord]:
-        users = await self._get("/list/user") or []
+        users = await self._get_list("/list/user")
         return [u for u in users if isinstance(u, dict) and u.get("use_fixedip")]
 
     async def find_user_by_mac(self, mac: str) -> UniFiRecord | None:
@@ -653,7 +666,7 @@ class UniFiClient:
         UniFi keeps a persistent user record per MAC at ``/list/user`` once a
         client has ever associated. Returns ``None`` if no record exists.
         """
-        users = await self._get("/list/user") or []
+        users = await self._get_list("/list/user")
         for u in users:
             if isinstance(u, dict) and same_mac(u.get("mac"), mac):
                 return u
@@ -668,7 +681,7 @@ class UniFiClient:
         One read for a caller that resolves many MACs at once, where
         :meth:`find_user_by_mac` would refetch the whole list per MAC.
         """
-        users = await self._get("/list/user") or []
+        users = await self._get_list("/list/user")
         return [u for u in users if isinstance(u, dict)]
 
     async def update_user(self, user_id: str, patch: dict[str, Any]) -> UniFiRecord:
@@ -713,7 +726,7 @@ class UniFiClient:
     # ------------------------------------------------------------------
 
     async def list_port_forwards(self) -> list[UniFiRecord]:
-        return await self._get("/rest/portforward") or []
+        return await self._get_list("/rest/portforward")
 
     async def create_port_forward(self, payload: dict[str, Any]) -> UniFiRecord:
         return self._first_record(await self._post("/rest/portforward", payload))
@@ -732,7 +745,7 @@ class UniFiClient:
     # ------------------------------------------------------------------
 
     async def get_site_health(self) -> list[UniFiRecord]:
-        return await self._get("/stat/health") or []
+        return await self._get_list("/stat/health")
 
     # ------------------------------------------------------------------
     # Event log, alarms and IPS detections (v2 system log)
@@ -1135,7 +1148,10 @@ class UniFiClient:
         """
         attrs = ["time", "xput_upload", "xput_download", "latency", "server"]
         payload: dict[str, Any] = {"attrs": attrs, "limit": limit}
-        records = await self._post("/stat/report/archive.speedtest", payload, read=True) or []
+        records = self._as_list(
+            await self._post("/stat/report/archive.speedtest", payload, read=True),
+            "/stat/report/archive.speedtest",
+        )
         # The controller does not promise order or honour ``limit`` for us, so
         # both are applied here (newest first, then cut).
         return shape_speedtest_results(records, limit)
@@ -1152,7 +1168,7 @@ class UniFiClient:
         ``wired-tx_bytes``/``wired-rx_bytes`` (wired). The rows come back
         unranked, so rank, cut and project them here.
         """
-        results = await self._get("/stat/sta") or []
+        results = await self._get_list("/stat/sta")
         return shape_top_talkers(results, limit)
 
     # ------------------------------------------------------------------
@@ -1186,9 +1202,7 @@ class UniFiClient:
         / ``wired_rate_mbps`` (wired). Returns ``None`` when the client is
         not currently connected.
         """
-        clients = await self._get("/stat/sta") or []
-        if not isinstance(clients, list):
-            return None
+        clients = await self._get_list("/stat/sta")
         for client in clients:
             if isinstance(client, dict) and same_mac(client.get("mac"), mac):
                 return client
@@ -1212,9 +1226,7 @@ class UniFiClient:
         body: dict[str, Any] = {"type": "all", "start": start, "end": end}
         if mac:
             body["mac"] = normalize_mac(mac)
-        records = await self._post("/stat/session", body, read=True) or []
-        if not isinstance(records, list):
-            return []
+        records = self._as_list(await self._post("/stat/session", body, read=True), "/stat/session")
         ordered = sorted(
             (r for r in records if isinstance(r, dict)),
             key=lambda r: r.get("assoc_time", 0),
@@ -1248,13 +1260,15 @@ class UniFiClient:
         Verified against UCG-Fiber fw 5.1.12.33296: keys include ``ips``
         (Threat Management + Honeypot) and ``teleport``.
         """
-        record = await self._get(f"/rest/setting/{path_segment(key, 'key')}")
-        if isinstance(record, list) and record:
-            first = record[0]
-            return first if isinstance(first, dict) else {}
-        if isinstance(record, dict):
+        path = f"/rest/setting/{path_segment(key, 'key')}"
+        record = await self._get(path)
+        if isinstance(record, dict) and "meta" not in record:
             return record
-        return {}
+        # Anything else that is not a list raises. Read as ``{}`` it meant
+        # "Threat Management is off", and "no honeypots yet" to a tool about to
+        # write the whole list back.
+        records = self._as_list(record, path)
+        return records[0] if records else {}
 
     async def set_setting(self, key: str, patch: dict[str, Any]) -> UniFiRecord:
         """Partial-update a per-key setting record.
@@ -1265,13 +1279,9 @@ class UniFiClient:
         is more forgiving than ``PUT /rest/setting/<key>/<_id>`` (which
         sometimes drops untouched fields on older firmware).
         """
-        record = await self._post(f"/set/setting/{path_segment(key, 'key')}", patch)
-        if isinstance(record, list) and record:
-            first = record[0]
-            return first if isinstance(first, dict) else {}
-        if isinstance(record, dict):
-            return record
-        return {}
+        return self._first_record(
+            await self._post(f"/set/setting/{path_segment(key, 'key')}", patch)
+        )
 
     async def get_global_network_config(self) -> UniFiRecord:
         """Return the v2 site-wide network settings object, read-only.
@@ -1290,7 +1300,12 @@ class UniFiClient:
             if getattr(exc, "status", None) == 404:
                 return {}
             raise
-        return body if isinstance(body, dict) else {}
+        if not isinstance(body, dict):
+            raise UniFiError(
+                f"UniFi GET (v2) /global/config/network returned {type(body).__name__} where an "
+                "object was expected; the controller's API may have changed"
+            )
+        return body
 
 
 __all__ = ["UniFiClient", "UniFiError", "UniFiUnsupportedError"]

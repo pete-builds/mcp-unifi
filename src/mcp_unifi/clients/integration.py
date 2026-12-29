@@ -197,7 +197,14 @@ class IntegrationWrites:
     async def _site(self) -> str | None:
         if self._site_id is None:
             body = await self._request("GET", "/sites?limit=200")
-            sites = body.get("data", []) if isinstance(body, dict) else []
+            sites = body.get("data") if isinstance(body, dict) else None
+            if not isinstance(sites, list):
+                # Read as "no such site", this would send a legacy firewall
+                # rule to a site that may be zone-based.
+                raise UniFiError(
+                    "UniFi Integration GET /sites returned no list of sites; "
+                    "the console's API may have changed"
+                )
             for site in sites:
                 if isinstance(site, dict) and site.get("internalReference") == self.client.site:
                     sid = site.get("id")

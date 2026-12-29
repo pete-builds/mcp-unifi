@@ -523,8 +523,8 @@ def _upgradable(snap: Snapshot) -> RuleOutcome:
                 _device_subject(dev),
                 facts,
                 inferred=(
-                    "The controller offers a firmware update for this device. This server "
-                    "has no upgrade tool; apply it from the UniFi console."
+                    "The controller offers a firmware update for this device. Apply "
+                    "it with start_firmware_update or from the UniFi console."
                 ),
                 confidence="high",
             )
