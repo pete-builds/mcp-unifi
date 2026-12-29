@@ -120,6 +120,14 @@ The outcome is unknown: the controller may have applied the change.
 The connection broke after the request was sent. **Do not retry yet.** Read the matching list first. A retry can apply the change twice.
 
 ```text
+it exists on the console and was not created a second time
+```
+
+The network or WLAN **was created**, but the server could not read it back. Do not create it again. Find it with `list_networks` or `list_wlans`.
+
+**A multi-step tool failed with `"rollback_complete": false`.** Something was left on the controller. `partial` and `rolled_back` in the answer say what. Remove what you do not want.
+
+```text
 this client did not declare the MCP elicitation capability
 ```
 

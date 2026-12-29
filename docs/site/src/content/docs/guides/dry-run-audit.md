@@ -84,7 +84,7 @@ Composites like `create_iot_network` and `provision_homelab_service` return the 
 }
 ```
 
-On a site that uses the Zone-Based Firewall, the isolation step creates a zone policy instead of a legacy `firewall_rule`. If a later step fails on a real apply (`dry_run=False`), the steps that already succeeded are undone before the error returns, and the error response carries `partial` (what the controller had already created, secrets redacted) and `rolled_back` (what was undone). If the failed step's outcome is unknown, nothing is undone and `outcome_unknown` names that step: check the controller before you retry.
+On a site that uses the Zone-Based Firewall, the isolation step creates a zone policy instead of a legacy `firewall_rule`. If a later step fails on a real apply (`dry_run=False`), the tool tries to undo the steps that already succeeded before the error returns, and the error response carries `partial` (what the controller had already created, secrets redacted), `rolled_back` (each undo and whether it worked) and `rollback_complete`. If the failed step's outcome is unknown, nothing is undone and `outcome_unknown` names that step: check the controller before you retry.
 
 ## Audit log
 

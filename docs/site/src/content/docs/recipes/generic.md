@@ -71,6 +71,6 @@ An MCP client library opens a session with `initialize` before it calls a tool. 
 ## What the client must handle
 
 - **Text and structured content.** Both carry the full data by default, so a client that shows only one of them still works.
-- **`isError`.** It is set on every failure and refusal. The text says what went wrong.
+- **`isError`.** It is set on every failure and refusal. The text says what went wrong, and whether something was created or left behind. Do not treat every failure as "nothing changed".
 - **Two-step deletes.** By default a delete returns a preview and a token, and `confirm_destructive_action` runs it.
 - **Elicitation**, only if you set `MCP_UNIFI_APPROVAL=elicit`. A client without it is refused every high or critical risk change.

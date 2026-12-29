@@ -1102,6 +1102,7 @@ _FALSE_CLAIMS = (
     r"other unifi mcp servers don't",
     r"competing unifi mcp servers",
     r"no username/password storage",
+    r"failure:?\*{0,2} nothing was changed",
 )
 
 

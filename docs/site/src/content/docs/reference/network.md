@@ -93,7 +93,7 @@ Read it as: one access point is down, which is why the verdict is `critical`; th
 
 ## Composites (with rollback)
 
-`create_iot_network`, `create_guest_network` and `provision_homelab_service` chain several writes into one call. If a step fails, the steps before it are undone, and the answer lists what was undone. If a step's outcome is unknown (a timeout after the request was sent), nothing is undone, because undoing the steps around it could leave a change behind that nobody listed. Both shapes are below.
+`create_iot_network`, `create_guest_network` and `provision_homelab_service` chain several writes into one call. If a step fails, the tool tries to undo the steps before it, and the answer lists each one and whether the undo worked. If a step's outcome is unknown (a timeout after the request was sent), nothing is undone, because undoing the steps around it could leave a change behind that nobody listed. Both shapes are below.
 
 On a Zone-Based Firewall site the isolation step creates a zone policy instead of a legacy firewall rule.
 
@@ -109,7 +109,7 @@ A tool returns JSON text. Clients that support structured content get the same d
 
 **Dry run:** `dry_run: true` and what would change. The other keys depend on the tool.
 
-**Failure:** nothing was changed, unless the message says the outcome is unknown. The MCP result also has `isError: true`.
+**Failure:** an `error` message, and the MCP result has `isError: true`. A failure does not always mean that nothing changed. Read the message: it says if something was created, was left behind, or may have been applied. Check the controller before you retry.
 
 ```json
 { "error": "UniFi connection failed: timed out", "stub_mode": false }

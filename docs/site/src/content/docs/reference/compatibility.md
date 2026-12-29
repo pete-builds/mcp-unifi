@@ -10,14 +10,23 @@ The evidence is small: one maintainer's gateway and reports from three users. If
 
 ## Run on real hardware
 
-| Console | UniFi OS and Network | What was run | By |
+| Console | Network version | What was checked | Source |
 |---|---|---|---|
-| UCG-Fiber | Network 10.4.57 to 11.1.61 | The maintainer's own gateway. Reads across the Network module. Network and WLAN writes through the Integration API (10.6.106, [ADR 0008](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0008-network-and-wlan-writes-use-the-integration-api.md)). IPv6 WAN and LAN writes (10.4.57). `list_events` (11.0.99). `audit_open_ports` (11.1.61). | Maintainer |
-| UDM SE | OS 5.1.31 / Network 10.6.97; Network 11.0.99 and 11.1.47; OS 6.1.12 / Network 11.2.51 | Firewall policy and zone records used to fix the audit (10.6.97). `update_clients` rename and clear, `update_static_dhcp_lease` (11.1.47). `audit_open_ports` with four port forwards (11.2.51). | A user, [#112](https://github.com/pete-builds/mcp-unifi/issues/112), [#219](https://github.com/pete-builds/mcp-unifi/issues/219), [#327](https://github.com/pete-builds/mcp-unifi/issues/327) |
-| UDM Pro Max (two) | OS 5.1.31 / Network 10.6.101 | One day of reads and a write session, multi-controller over HTTP. Creating and deleting a DHCP reservation. Camera list, camera details and snapshots with `protect_api: integration`. | A user, [#124](https://github.com/pete-builds/mcp-unifi/issues/124), [PR #149](https://github.com/pete-builds/mcp-unifi/pull/149) |
-| UDM Pro | Reported as 6.0.17 | `list_devices`, `list_clients` and `get_site_health`, from Claude Desktop through `mcp-proxy`. | A user, [#226](https://github.com/pete-builds/mcp-unifi/issues/226) |
+| UCG-Fiber | 9.x (UniFi OS 5.1.12) | Threat Management, honeypot and Teleport settings | Maintainer, [honeypot.py](https://github.com/pete-builds/mcp-unifi/blob/main/src/mcp_unifi/modules/network/honeypot.py), [teleport.py](https://github.com/pete-builds/mcp-unifi/blob/main/src/mcp_unifi/modules/network/teleport.py) |
+| UCG-Fiber | 10.4.57 | Statistics, routes, dynamic DNS, traffic rules, content filters and IPS detections read. IPv6 WAN and LAN written | Maintainer, [Changelog](https://github.com/pete-builds/mcp-unifi/blob/main/CHANGELOG.md) |
+| UCG-Fiber | 10.5.67 | The old event and alarm routes are gone (404 and 400). Console health read | Maintainer, [test_system_log.py](https://github.com/pete-builds/mcp-unifi/blob/main/tests/network/test_system_log.py), [console.py](https://github.com/pete-builds/mcp-unifi/blob/main/src/mcp_unifi/modules/network/console.py) |
+| UCG-Fiber | 10.6.101 (UniFi OS 5.1.33) | The zone firewall routes answer an empty list on a site with legacy rules | Maintainer, [Changelog](https://github.com/pete-builds/mcp-unifi/blob/main/CHANGELOG.md) |
+| UCG-Fiber | 10.6.106 | Integration API routes read. A test network and WLAN created, renamed and deleted | Maintainer, [ADR 0005](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0005-writes-stay-on-the-private-network-api.md), [ADR 0008](https://github.com/pete-builds/mcp-unifi/blob/main/docs/decisions/0008-network-and-wlan-writes-use-the-integration-api.md) |
+| UCG-Fiber | 11.0.99 | Record ids, zones, policies and mDNS settings read. `list_events` | Maintainer, [test_stub_id_shapes.py](https://github.com/pete-builds/mcp-unifi/blob/main/tests/test_stub_id_shapes.py), [test_mdns.py](https://github.com/pete-builds/mcp-unifi/blob/main/tests/network/test_mdns.py), [#219](https://github.com/pete-builds/mcp-unifi/issues/219) |
+| UCG-Fiber | 11.1.61 | How a port forward links to its firewall policy (`audit_open_ports`) | Maintainer, [#327](https://github.com/pete-builds/mcp-unifi/issues/327) |
+| UDM SE | 10.6.97 (UniFi OS 5.1.31) | Zone firewall audit, 77 policies in 6 zones | A user, [#112](https://github.com/pete-builds/mcp-unifi/issues/112) |
+| UDM SE | 11.0.99 | What a client rename in the UniFi app stores | A user, [#219](https://github.com/pete-builds/mcp-unifi/issues/219) |
+| UDM SE | 11.1.47 | `update_clients` rename and clear. `update_static_dhcp_lease` | A user, [#219](https://github.com/pete-builds/mcp-unifi/issues/219) |
+| UDM SE | 11.2.51 (UniFi OS 6.1.12) | `audit_open_ports` with four port forwards | A user, [#327](https://github.com/pete-builds/mcp-unifi/issues/327) |
+| UDM Pro Max (two) | 10.6.101 (UniFi OS 5.1.31) | A day of reads over HTTP. A DHCP reservation created and deleted. Camera list, details and snapshots with `protect_api: integration` | A user, [#124](https://github.com/pete-builds/mcp-unifi/issues/124), [PR #149](https://github.com/pete-builds/mcp-unifi/pull/149) |
+| UDM Pro | Not given (reported as "6.0.17") | `list_devices`, `list_clients` and `get_site_health`, from Claude Desktop through `mcp-proxy` | A user, [#226](https://github.com/pete-builds/mcp-unifi/issues/226) |
 
-A row covers the calls it names, on that version. It does not mean every tool was tried there.
+A row covers the checks it names, on that version. It does not mean every tool was tried there.
 
 ## Covered only by tests
 

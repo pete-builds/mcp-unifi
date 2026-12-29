@@ -103,7 +103,7 @@ Then ask *"list my UniFi devices"*. You get three made-up devices. For your own 
 - **By default nothing asks you first.** Deletes, `restore_config`, `set_guest_portal`, `set_mdns_services` and `start_firmware_update` wait for `confirm_destructive_action`, but the agent can call that itself. Other high and critical risk changes, such as a device restart or an opened port, run as soon as the agent calls them.
 - **To be asked, set `MCP_UNIFI_APPROVAL=elicit`.** Every high or critical risk change then needs your yes through the MCP client, and a client that cannot ask is refused. No client has been confirmed to show that question to a person yet; [ADR 0014](docs/decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md) records what was tested.
 - **Preview first.** Every tool that changes configuration accepts `dry_run=True`, which returns the predicted change and writes nothing. Two tools have no preview: `trigger_speedtest` and `confirm_destructive_action`.
-- **Multi-step tools undo their own steps when one fails**, with one exception: if a timeout leaves the outcome of a step unknown, nothing is rolled back and the answer says what to check.
+- **Multi-step tools try to undo their own steps when one fails.** The undo can fail too, and if a timeout leaves the outcome of a step unknown, nothing is undone. A failure can therefore leave something behind: the answer lists it.
 - **Every tool call is written to an audit log** with secrets masked. `mcp-unifi-audit-verify` detects most edits to it, not all; the [audit guide](https://pete-builds.github.io/mcp-unifi/guides/dry-run-audit/#check-the-log-for-tampering) lists the gaps.
 - **Limit each client** with module-scoped tokens or a [per-client policy file](https://pete-builds.github.io/mcp-unifi/guides/auth/#per-client-policy-file) (`MCP_UNIFI_POLICY_FILE`).
 
@@ -116,7 +116,7 @@ All config is read from environment variables (and `.env` when present). The mos
 
 | Variable | Default | Notes |
 |---|---|---|
-| `STUB_MODE` | `true` | `true` answers from a simulator with made-up devices; set `false` to use your gateway, which then requires real-mode controller config.. |
+| `STUB_MODE` | `true` | `true` answers from a simulator with made-up devices; set `false` to use your gateway, which then requires real-mode controller config. |
 | `UNIFI_HOST` | (empty) | Gateway IP or hostname. Required in real mode. |
 | `UNIFI_API_KEY` | (empty) | Local API key. Required in real mode. |
 | `MCP_UNIFI_READONLY` | `false` | When `true`, mutating tools are hidden and refused. See the [Security guide](https://pete-builds.github.io/mcp-unifi/guides/security/#read-only-mode). |

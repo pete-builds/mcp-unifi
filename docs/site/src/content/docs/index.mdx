@@ -17,7 +17,7 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-`mcp-unifi` is a [Model Context Protocol](https://modelcontextprotocol.io/) server for self-hosted UniFi gateways, built around the assumption that LLM-driven infrastructure calls need guardrails. Every tool that changes configuration has a `dry_run` preview that returns the predicted change and writes nothing. Every tool call, preview or real, is written to a JSONL audit log with secrets scrubbed. Composite tools (for example "create an IoT VLAN with an isolation rule") undo their own steps when one fails; if a timeout leaves a step's outcome unknown, nothing is rolled back and the answer says what to check.
+`mcp-unifi` is a [Model Context Protocol](https://modelcontextprotocol.io/) server for self-hosted UniFi gateways, built around the assumption that LLM-driven infrastructure calls need guardrails. Every tool that changes configuration has a `dry_run` preview that returns the predicted change and writes nothing. Every tool call, preview or real, is written to a JSONL audit log with secrets scrubbed. Composite tools (for example "create an IoT VLAN with an isolation rule") try to undo their own steps when one fails; the answer lists anything that was left behind or could not be confirmed.
 
 **Network tools** cover devices, clients, VLANs, WLANs, firewall, switch ports, port forwards, DHCP reservations, routing, events and IDS/IPS detections. **Protect** (cameras) and **Access** (doors, read-only) are opt-in. One process can manage several UniFi sites through a `controller` parameter. The [Tool Manifest](/mcp-unifi/tools/) lists every tool and is generated from the code.
 
@@ -79,7 +79,7 @@ The HTTP transport refuses to start without a bearer token. All Docker / Helm ex
 
 <CardGrid>
   <Card title="Safety primitives" icon="approve-check">
-    `dry_run=True` on every tool that changes configuration returns the predicted change without writing. Composites undo their own steps when one fails. Every tool call is written to a JSONL audit log with secrets scrubbed.
+    `dry_run=True` on every tool that changes configuration returns the predicted change without writing. Composites try to undo their own steps when one fails, and list what is left. Every tool call is written to a JSONL audit log with secrets scrubbed.
   </Card>
 
   <Card title="Single image, multi-controller" icon="seti:config">
