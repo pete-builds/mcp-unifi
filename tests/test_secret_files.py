@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -387,6 +388,36 @@ def test_safe_repr_reports_paths_and_never_contents(tmp_path: Path) -> None:
     assert controller["key_set"] is True
     assert controller["access_key_set"] is True
     assert controller["os_pass_set"] is True
+
+
+@pytest.mark.parametrize("from_files", [False, True])
+def test_no_secret_in_the_text_form_of_the_settings(from_files: bool, tmp_path: Path) -> None:
+    """Nothing prints a settings object today. A stray ``%r`` must not leak one."""
+    legacy = Settings(
+        stub_mode=False,
+        unifi_host="unifi.example.com",
+        unifi_api_key=API_KEY,
+        unifi_access_api_key=ACCESS_KEY,
+        unifi_os_username="admin",
+        unifi_os_password=OS_PASSWORD,
+        auth_tokens=f"taltos:{BEARER}",
+    )
+    s = _all_file_settings(tmp_path) if from_files else legacy
+    assert BEARER in s.auth_token_map
+    (controller,) = s.controllers
+    for shown in (repr(s), str(s), repr(controller), str(controller)):
+        assert "unifi.example.com" in shown
+        for secret in (API_KEY, ACCESS_KEY, OS_PASSWORD, BEARER):
+            assert secret not in shown
+
+
+def test_every_secret_setting_is_left_out_of_repr() -> None:
+    """The next secret field has to opt out too, and this says so."""
+    secret = re.compile(r"(api_key|password|auth_tokens)$")
+    fields = {**Settings.model_fields, **ControllerConfig.model_fields}
+    named = {name for name in fields if secret.search(name)}
+    assert len(named) >= 7, named
+    assert {name for name in named if fields[name].repr} == set()
 
 
 def test_the_startup_line_keeps_its_yes_or_no_answers(tmp_path: Path) -> None:

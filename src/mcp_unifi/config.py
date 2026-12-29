@@ -159,10 +159,11 @@ class ControllerConfig(BaseModel):
     name: str = Field(description="Stable identifier used by tools (e.g. 'default', 'home').")
     host: str = Field(description="UniFi gateway IP or hostname.")
     api_key: SecretStr = Field(
+        repr=False,
         description=(
             "API key. Wrapped in SecretStr; never logged. Either this or "
             "api_key_file must be set; when both are set, api_key_file wins."
-        )
+        ),
     )
     api_key_file: Path | None = Field(
         default=None,
@@ -224,6 +225,7 @@ class ControllerConfig(BaseModel):
         description="UniFi Access hub host. Empty disables the Access backend for this controller.",
     )
     access_api_key: SecretStr | None = Field(
+        repr=False,
         default=None,
         description="UniFi Access API key (separate from the Network API key).",
     )
@@ -244,6 +246,7 @@ class ControllerConfig(BaseModel):
         description="UniFi OS console local-admin username. Empty disables console-session tools.",
     )
     os_password: SecretStr | None = Field(
+        repr=False,
         default=None,
         description="UniFi OS console local-admin password. Wrapped in SecretStr; never logged.",
     )
@@ -530,7 +533,7 @@ class Settings(BaseSettings):
     unifi_host: str = Field(default="", description="UniFi gateway IP or hostname (legacy).")
     unifi_port: int = Field(default=443, ge=1, le=65535)
     unifi_site: str = Field(default="default")
-    unifi_api_key: str = Field(default="")
+    unifi_api_key: str = Field(default="", repr=False)
     unifi_api_key_file: Path | None = Field(
         default=None,
         description=(
@@ -571,6 +574,7 @@ class Settings(BaseSettings):
         description="UniFi Access hub host. Empty disables Access for the legacy controller.",
     )
     unifi_access_api_key: str = Field(
+        repr=False,
         default="",
         description="UniFi Access API key (legacy). Promoted onto ControllerConfig.access_api_key.",
     )
@@ -595,6 +599,7 @@ class Settings(BaseSettings):
         description="UniFi OS console username (legacy). Promoted onto os_username.",
     )
     unifi_os_password: str = Field(
+        repr=False,
         default="",
         description="UniFi OS console password (legacy). Promoted onto os_password.",
     )
@@ -639,6 +644,7 @@ class Settings(BaseSettings):
     # HTTP transport authentication (v0.9.0+)
     # ------------------------------------------------------------------
     auth_tokens: str = Field(
+        repr=False,
         default="",
         validation_alias=AliasChoices("MCP_UNIFI_AUTH_TOKENS", "auth_tokens"),
         description=(
