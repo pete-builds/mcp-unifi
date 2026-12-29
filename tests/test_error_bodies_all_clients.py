@@ -241,3 +241,10 @@ async def test_integration_detail_is_scrubbed_like_the_message() -> None:
     assert caught.value.code == "api.request.invalid"
     assert SECRET not in caught.value.detail
     assert "bad passphrase [REDACTED]" in caught.value.detail
+
+
+def test_a_url_token_echoed_in_the_message_is_masked() -> None:
+    resp = httpx.Response(400, json={"message": "cannot reach ddns.example.net with abc12345xyz"})
+    sent = {"server": "ddns.example.net/u?host=%h&token=abc12345xyz"}
+    detail = describe_error_body(resp, sent)
+    assert "cannot reach ddns.example.net with [REDACTED]" in detail
