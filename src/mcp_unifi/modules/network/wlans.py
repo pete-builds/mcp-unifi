@@ -20,7 +20,7 @@ from mcp_unifi.modules.network._common import (
 )
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._verify import verified_update
-from mcp_unifi.redaction import redact
+from mcp_unifi.redaction import marker_refusal, redact
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -153,6 +153,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         }
         if security != "open":
             payload["x_passphrase"] = passphrase
+        refusal = marker_refusal(payload)
+        if refusal:
+            return err(refusal)
         if dry_run:
             return format_json(
                 {
@@ -199,6 +202,9 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             controller: Name of the UniFi controller to target.
             dry_run: Preview the change without applying it.
         """
+        refusal = marker_refusal(updates)
+        if refusal:
+            return err(refusal)
         if dry_run:
             return format_json(
                 {
