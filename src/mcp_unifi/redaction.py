@@ -335,6 +335,13 @@ def _holds_marker(value: Any) -> bool:
     return isinstance(value, str) and is_marker(value)
 
 
+def _is_hidden_text(value: Any) -> bool:
+    """True for a marker, or a list with one in it, under a name that is not secret."""
+    if isinstance(value, list | tuple):
+        return any(_is_hidden_text(item) for item in value)
+    return isinstance(value, str) and value in (REDACTED_OUTPUT, REDACTED_ON_BACKUP)
+
+
 def masked_fields(values: Any) -> list[str]:
     """The hidden fields in ``values``, at any depth, that hold a marker.
 
@@ -355,7 +362,7 @@ def masked_fields(values: Any) -> list[str]:
         elif name.lower() in URL_KEYS and isinstance(value, str):
             if _is_masked_url(value):
                 found.append(name)
-        elif name.lower() not in FREE_TEXT_KEYS and value in (REDACTED_OUTPUT, REDACTED_ON_BACKUP):
+        elif name.lower() not in FREE_TEXT_KEYS and _is_hidden_text(value):
             # Hidden for its text, not its name. ``***`` could be a real value here.
             found.append(name)
         else:

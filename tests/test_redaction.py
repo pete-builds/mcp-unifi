@@ -545,6 +545,8 @@ def test_public_material_and_prose_stay_visible(text: str) -> None:
 
 def test_a_value_hidden_for_its_text_cannot_be_written_back() -> None:
     assert masked_fields({"brand_new_file_field": REDACTED_OUTPUT}) == ["brand_new_file_field"]
+    assert masked_fields({"files": ["ok", [REDACTED_OUTPUT]]}) == ["files"]
+    assert masked_fields({"wlan_bands": ["2g", "***"]}) == []
     assert masked_fields({"wlan_band": "***"}) == []
 
 
