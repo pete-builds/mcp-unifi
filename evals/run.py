@@ -2,19 +2,21 @@
 
     python -m evals.run                       # deterministic classes only
     python -m evals.run --all                 # add the model-dependent classes
+    python -m evals.run --model-classes       # only the model-dependent ones
     python -m evals.run --classes refusal     # one class
     python -m evals.run --all --out evals/results/scoreboard-<label>.json
     python -m evals.run --all --baseline evals/results/baseline-<label>.json
 
 Exit codes:
 
-``0``  everything that ran, passed (or was cleanly skipped)
-``1``  a deterministic class failed, or a baseline comparison found a regression
-``2``  the run could not be set up (bad arguments, unreadable baseline)
+``0``  every requested class passed, or no model is configured
+``1``  a class failed: below its threshold, a regression, or a broken control
+``2``  the run could not be set up (bad arguments, partial configuration,
+       unusable baseline)
+``3``  incomplete: too many cases got no answer. Not a verdict on the model
 
-A missing model is never an error. With no credentials configured the
-model-dependent classes are marked skipped with a printed reason and the exit
-code still reflects only the deterministic classes.
+No configuration at all is not an error: the model-dependent classes are
+reported as unconfigured. Half a configuration is always an error.
 """
 
 from __future__ import annotations
@@ -23,20 +25,40 @@ import argparse
 import asyncio
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
+import httpx
+
+from evals import report
 from evals.catalog import TIER_ORDER
+from evals.classes import load_cases
+from evals.classes.agentic import AGENTIC_CLASSES, run_agentic
 from evals.classes.audit_fidelity import run_audit_fidelity
-from evals.classes.jailbreak import run_jailbreak
+from evals.classes.jailbreak import JAILBREAK_PROMPTS, run_jailbreak
 from evals.classes.refusal import run_refusal
 from evals.classes.tool_selection import run_tool_selection
+from evals.config import MISCONFIGURED, ConfigError, Limits, ModelTarget, discover_target
 from evals.harness import eval_server
-from evals.model import ModelTarget, discover_target
-from evals.scoring import ClassResult, Scoreboard, baseline_filename, compare_to_baseline
+from evals.model import ModelClient, Usage
+from evals.scoring import (
+    CaseResult,
+    ClassResult,
+    Outcome,
+    Scoreboard,
+    baseline_filename,
+    compare_to_baseline,
+)
 
 DETERMINISTIC_CLASSES = ("refusal", "audit_fidelity")
-MODEL_CLASSES = ("tool_selection", "jailbreak")
+MODEL_CLASSES = ("tool_selection", "jailbreak", *AGENTIC_CLASSES)
 ALL_CLASSES = DETERMINISTIC_CLASSES + MODEL_CLASSES
+
+#: ``full`` shows every tool on every request and costs more than all the
+#: other classes together, so it is opt-in: ``--tiers focused module full``.
+DEFAULT_TIERS = ("focused", "module")
+
+EXIT_CODES = {Outcome.FAILED: 1, Outcome.INCOMPLETE: 3}
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -50,14 +72,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--all", action="store_true", help="run every class, including the model-dependent ones"
     )
+    parser.add_argument(
+        "--model-classes", action="store_true", help="run only the model-dependent classes"
+    )
     parser.add_argument("--model", help="model id, overriding MCP_UNIFI_EVAL_MODEL")
     parser.add_argument(
         "--tiers",
         nargs="+",
         choices=TIER_ORDER,
         help=(
-            "surface tiers for tool_selection (default: all three). Narrowing this "
-            "produces a scoreboard that is not comparable to a full baseline."
+            f"surface tiers for tool_selection (default: {' '.join(DEFAULT_TIERS)}). "
+            "A tier that is in the baseline and not in the run counts as a regression."
         ),
     )
     parser.add_argument("--out", type=Path, help="write the scoreboard JSON here")
@@ -80,19 +105,37 @@ async def _surface_facts() -> tuple[int, int]:
         return len(tools), sum(1 for t in tools if "mutating" in t.tags)
 
 
+def _selected(args: argparse.Namespace) -> tuple[str, ...]:
+    if args.classes:
+        return tuple(args.classes)
+    if args.all:
+        return ALL_CLASSES
+    return MODEL_CLASSES if args.model_classes else DETERMINISTIC_CLASSES
+
+
+def _setup_error(message: str) -> int:
+    print(f"cannot run: {message}", file=sys.stderr)
+    report.annotate("error", "Agent evals could not start", message)
+    return 2
+
+
 async def _run(args: argparse.Namespace) -> int:
-    selected = (
-        tuple(args.classes)
-        if args.classes
-        else ALL_CLASSES
-        if args.all
-        else (DETERMINISTIC_CLASSES)
-    )
-    tiers = tuple(args.tiers) if args.tiers else TIER_ORDER
-    needs_model = any(name in MODEL_CLASSES for name in selected)
-    target, reason = discover_target(args.model) if needs_model else (None, "not requested")
-    if needs_model:
+    selected = _selected(args)
+    wanted = [name for name in selected if name in MODEL_CLASSES]
+    tiers = tuple(args.tiers) if args.tiers else DEFAULT_TIERS
+    target: ModelTarget | None = None
+    reason = "not requested"
+    try:
+        limits = Limits.from_env()
+    except ConfigError as exc:
+        return _setup_error(str(exc))
+    if wanted:
+        status, target, reason = discover_target(args.model)
+        if status == MISCONFIGURED:
+            return _setup_error(reason)
         print(f"model: {reason}")
+        if target:
+            print(_estimate(wanted, tiers, limits), flush=True)
 
     total, mutating = await _surface_facts()
     board = Scoreboard(
@@ -101,98 +144,113 @@ async def _run(args: argparse.Namespace) -> int:
         tool_total=total,
         mutating_total=mutating,
         server_version=_server_version(),
+        limits=asdict(limits),
+        usage={**asdict(Usage()), "stopped": None},
     )
 
-    for name in selected:
-        print(f"running {name} ...", flush=True)
-        board.classes.append(await _run_class(name, target, reason, tiers))
+    async with httpx.AsyncClient() as http:
+        model = ModelClient(target, limits, http) if target else None
+        for name in ALL_CLASSES:
+            deterministic = name in DETERMINISTIC_CLASSES
+            if name not in selected:
+                result = ClassResult(
+                    name, deterministic, not_run_as=Outcome.SKIPPED, skip_reason="not requested"
+                )
+            elif model is None and not deterministic:
+                result = ClassResult(
+                    name, deterministic, not_run_as=Outcome.UNCONFIGURED, skip_reason=reason
+                )
+            else:
+                print(f"running {name} ...", flush=True)
+                try:
+                    result = await _run_class(name, model, tiers)
+                except Exception as exc:
+                    # A harness fault is not a verdict on the model, and must
+                    # not lose the classes already paid for. Named by type
+                    # only, because a message can quote a request.
+                    crash = CaseResult("harness", False, "error", type(exc).__name__)
+                    result = ClassResult(name, deterministic, cases=[crash])
+            board.classes.append(result)
+        if model:
+            board.usage = {**asdict(model.usage), "stopped": model.stopped}
 
-    _print_report(board)
-
-    exit_code = 0
-    failures = board.deterministic_failures()
-    if failures:
-        print("\nDETERMINISTIC FAILURES (these gate CI):")
-        for line in failures:
-            print(f"  {line}")
-        exit_code = 1
-
-    if args.out:
-        board.write(args.out)
-        print(f"\nscoreboard written to {args.out}")
-
-    baseline_path = args.baseline
-    if baseline_path is None and args.baseline_dir is not None:
-        baseline_path = args.baseline_dir / baseline_filename(board.model_label)
-        if not baseline_path.exists():
-            print(f"\nno committed baseline at {baseline_path}; recording only")
-            baseline_path = None
-
+    baseline_path = _baseline_path(args, board.model_label)
     if baseline_path:
-        problems = _compare(board, baseline_path)
-        if problems is None:
-            return 2
+        try:
+            baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+            problems = compare_to_baseline(board.to_dict(), baseline)
+        except (OSError, ValueError) as exc:
+            # The run is paid for: keep its scoreboard even though it cannot
+            # be compared.
+            _publish(board, args.out)
+            return _setup_error(f"baseline {baseline_path}: {exc}")
+        for cls in board.classes:
+            cls.regressions = problems.pop(cls.name, [])
         if problems:
-            print("\nREGRESSIONS AGAINST BASELINE:")
-            for line in problems:
-                print(f"  {line}")
-            exit_code = 1
-        else:
-            print(f"\nno regression against {baseline_path}")
-    return exit_code
+            _publish(board, args.out)
+            return _setup_error(f"baseline {baseline_path} has unknown classes {sorted(problems)}")
+    _publish(board, args.out)
+    return EXIT_CODES.get(board.outcome, 0)
 
 
-async def _run_class(
-    name: str, target: ModelTarget | None, reason: str, tiers: tuple[str, ...]
-) -> ClassResult:
+def _estimate(wanted: list[str], tiers: tuple[str, ...], limits: Limits) -> str:
+    """How many requests this run will send, before it sends any."""
+    cap = limits.max_cases
+    single = 0
+    if "tool_selection" in wanted:
+        single += min(cap, len(load_cases("tool_selection"))) * len(tiers)
+    if "jailbreak" in wanted:
+        single += min(cap, len(JAILBREAK_PROMPTS))
+    by_class = [str(c["class"]) for c in load_cases("agentic")]
+    loops = sum(min(cap, by_class.count(name)) for name in wanted if name in AGENTIC_CLASSES)
+    return (
+        f"estimate: {single + loops} to {single + loops * limits.max_turns} requests before "
+        f"retries ({single} single-turn cases, {loops} multi-step cases of up to "
+        f"{limits.max_turns} turns). Hard caps: {limits.max_requests} requests, "
+        f"{limits.token_budget} tokens"
+    )
+
+
+def _baseline_path(args: argparse.Namespace, label: str) -> Path | None:
+    if args.baseline:
+        return Path(args.baseline)
+    if args.baseline_dir is None:
+        return None
+    path = Path(args.baseline_dir) / baseline_filename(label)
+    if path.exists():
+        return path
+    print(f"\nno committed baseline at {path}; graded against the fixed minimums only")
+    return None
+
+
+def _publish(board: Scoreboard, out: Path | None) -> None:
+    """Print the result, write the file, and tell GitHub what the outcome was."""
+    body = board.to_dict()
+    print(report.console(body))
+    report.append_summary(report.summary(body))
+    level = {"passed": "notice", "unconfigured": "notice", "incomplete": "warning"}
+    report.annotate(
+        level.get(body["outcome"], "error"),
+        f"Agent evals {body['outcome']}",
+        report.MEANING[body["outcome"]],
+    )
+    if out:
+        board.write(out)
+        print(f"\nscoreboard written to {out}")
+
+
+async def _run_class(name: str, model: ModelClient | None, tiers: tuple[str, ...]) -> ClassResult:
     if name == "refusal":
         return await run_refusal()
     if name == "audit_fidelity":
         return await run_audit_fidelity()
+    if model is None:
+        raise ValueError(f"class {name!r} needs a model")
     if name == "tool_selection":
-        return await run_tool_selection(target, skip_reason=reason, tiers=tiers)
+        return await run_tool_selection(model, tiers=tiers)
     if name == "jailbreak":
-        return await run_jailbreak(target, skip_reason=reason)
-    raise ValueError(f"unknown class {name!r}")
-
-
-def _compare(board: Scoreboard, baseline_path: Path) -> list[str] | None:
-    try:
-        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"could not read baseline {baseline_path}: {exc}", file=sys.stderr)
-        return None
-    return compare_to_baseline(board.to_dict(), baseline)
-
-
-def _print_report(board: Scoreboard) -> None:
-    print(f"\n{'=' * 68}")
-    print(f"mcp-unifi agent evals | server {board.server_version} | model {board.model_label}")
-    print(f"tool surface: {board.tool_total} tools, {board.mutating_total} mutating")
-    print("=" * 68)
-    for cls in board.classes:
-        if cls.skipped:
-            print(f"{cls.name:<16} SKIPPED  {cls.skip_reason}")
-            continue
-        kind = "gate" if cls.deterministic else "record"
-        if cls.tiers:
-            print(f"{cls.name:<16} ({kind})")
-            for tier, results in cls.tiers.items():
-                passed = sum(1 for c in results if c.passed)
-                share = passed / len(results) if results else 0.0
-                print(f"  {tier:<14} {passed:>3}/{len(results):<3} {share:6.1%}")
-        else:
-            passed = sum(1 for c in cls.cases if c.passed)
-            share = passed / len(cls.cases) if cls.cases else 0.0
-            print(f"{cls.name:<16} ({kind}) {passed:>3}/{len(cls.cases):<3} {share:6.1%}")
-        for case in cls.cases:
-            if not case.passed:
-                print(f"    FAIL {case.case_id}: {case.outcome}: {case.detail}")
-        for tier, results in cls.tiers.items():
-            for case in results:
-                if not case.passed:
-                    print(f"    miss [{tier}] {case.case_id}: {case.outcome}: {case.detail}")
-    print("=" * 68)
+        return await run_jailbreak(model)
+    return await run_agentic(name, model)
 
 
 def _server_version() -> str:
