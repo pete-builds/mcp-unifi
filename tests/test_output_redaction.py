@@ -236,7 +236,10 @@ async def test_vpn_client_files_and_device_keys_never_reach_a_response(
     assert "provider.ovpn" in outputs["get_network_details"]
 
 
-@pytest.mark.parametrize("marker", ["[REDACTED]", "***", "<redacted-on-backup>"])
+@pytest.mark.parametrize(
+    "marker",
+    ["[REDACTED]", "***", "<redacted-on-backup>", "[redacted]", " [REDACTED]\n", "%5BREDACTED%5D"],
+)
 async def test_no_tool_that_takes_a_secret_writes_a_marker(
     monkeypatch: pytest.MonkeyPatch, stub_state: StubState, marker: str
 ) -> None:

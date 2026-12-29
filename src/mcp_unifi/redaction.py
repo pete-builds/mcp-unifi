@@ -288,7 +288,7 @@ def url_secrets(url: str) -> list[str]:
     return [url, *pieces, *(unquote(piece) for piece in pieces)]
 
 
-def _is_marker(value: str) -> bool:
+def is_marker(value: str) -> bool:
     """True for a marker, also with other letter case, outer spaces or percent-encoding."""
     return unquote(value).strip().casefold() in _FOLDED_MARKERS
 
@@ -296,7 +296,7 @@ def _is_marker(value: str) -> bool:
 def _is_masked_url(value: str) -> bool:
     """True when ``value`` is what :func:`mask_url` writes for some URL."""
     host, slash, marker = value.strip().rpartition("/")
-    if not _is_marker(marker):
+    if not is_marker(marker):
         return False
     return not slash or mask_url(host, REDACTED) == host
 
@@ -306,7 +306,7 @@ def _holds_marker(value: Any) -> bool:
         return any(_holds_marker(item) for item in value.values())
     if isinstance(value, list | tuple):
         return any(_holds_marker(item) for item in value)
-    return isinstance(value, str) and _is_marker(value)
+    return isinstance(value, str) and is_marker(value)
 
 
 def masked_fields(values: Any) -> list[str]:
@@ -407,6 +407,7 @@ __all__ = [
     "REDACTION_MARKERS",
     "SENSITIVE_KEY_PATTERNS",
     "URL_KEYS",
+    "is_marker",
     "is_sensitive",
     "marker_refusal",
     "mask_url",

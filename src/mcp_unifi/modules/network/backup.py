@@ -155,7 +155,7 @@ from mcp_unifi.modules.network._common import (
 )
 from mcp_unifi.modules.network._pending import format_preview_envelope, get_pending_actions
 from mcp_unifi.modules.network._zone_policy import site_is_zone_based
-from mcp_unifi.redaction import REDACTED_ON_BACKUP, REDACTION_MARKERS, is_sensitive
+from mcp_unifi.redaction import REDACTED_ON_BACKUP, REDACTION_MARKERS, is_marker, is_sensitive
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -742,9 +742,9 @@ _REDACTION_SENTINELS: frozenset[str] = REDACTION_MARKERS
 
 
 def _carries_sentinel(value: Any) -> bool:
-    """True if any string at any depth of ``value`` is a redaction sentinel."""
+    """True if any string at any depth is a redaction sentinel, or a near copy of one."""
     if isinstance(value, str):
-        return value in _REDACTION_SENTINELS
+        return is_marker(value)
     if isinstance(value, dict):
         return any(_carries_sentinel(v) for v in value.values())
     if isinstance(value, list | tuple):
