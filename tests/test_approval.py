@@ -2119,6 +2119,34 @@ async def test_a_cancelled_recorder_is_armed_again(
 
 
 @pytest.mark.asyncio
+async def test_a_timer_armed_before_a_cancel_does_not_skip_the_backoff(tmp_path: Path) -> None:
+    """A call during the run arms an early timer; the cancel's backoff still holds."""
+    sink = _GatedSink(tmp_path / "early.jsonl")
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 2)
+    await asyncio.sleep(0.05)
+    gate._start_sweep()
+    first = gate._recorder
+    assert first is not None
+    await asyncio.sleep(0.05)
+    assert sink.blocked == 1
+    gate._schedule_sweep()
+    assert gate._timer is not None, "the second question should have armed a timer"
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await asyncio.sleep(0.3)
+    assert gate._recorder is first, "the early timer started a run inside the backoff"
+    armed = gate._timer
+    assert armed is not None, "nothing is armed for the end of the backoff"
+    wait = armed.when() - asyncio.get_running_loop().time()
+    assert approval.RECORD_RETRY_SECONDS - 5 < wait <= approval.RECORD_RETRY_SECONDS + 1
+    armed.cancel()
+    sink.release.set()
+
+
+@pytest.mark.asyncio
 async def test_a_crashed_recorder_backs_off_and_a_nudge_does_not_hurry_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

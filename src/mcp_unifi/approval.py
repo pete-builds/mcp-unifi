@@ -1361,6 +1361,10 @@ class ApprovalMiddleware(Middleware):
         recorder = self._recorder
         if recorder is not None and not recorder.done():
             return
+        if time.time() < self._retry_after:
+            # Armed before the last run failed or was cancelled: wait out the backoff.
+            self._schedule_sweep()
+            return
         self._recorder = asyncio.ensure_future(self._run_recorder())
         self._recorder.add_done_callback(self._rearm_if_cancelled)
 
