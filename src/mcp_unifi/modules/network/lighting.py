@@ -394,6 +394,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         traffic impact. Keys you leave out keep their color. Read
         ``get_etherlighting_colors`` first for the valid keys.
 
+        Port LEDs do not match hex codes on a screen. Saturated colors look best;
+        blue mixed into green reads as mint; red and orange look alike, and so do
+        pink and violet. Give the most distinct colors to the link speeds in use.
+
         Example: set_etherlighting_colors(speed={"10GbE": "#ff0000", "GbE": "default"})
 
         Args:

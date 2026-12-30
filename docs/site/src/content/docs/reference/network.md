@@ -180,6 +180,25 @@ Run it with `dry_run=true` first to inspect the predicted change set. Re-run wit
 }
 ```
 
+## Choosing Etherlighting colors
+
+Port LEDs do not look like the same hex code on a screen. These are observations from photos of one rack (USW Pro HD 24 PoE and USW Pro Max 24 PoE, brightness 100), not measurements:
+
+- **Start from the speeds in use.** `list_devices` with `compact=false` shows each port's `speed`. A palette that looks varied as a list can still light most of the rack in one color.
+- **Saturated colors look best.** Keep at least one of red, green and blue at `00`.
+- **Blue in a green reads as mint.** `#00ff50` looked close to the cyan `#00d0ff`; `#30ff00` looked green.
+- **Red and orange look alike.** `#ff0000`, `#ff7a00` and `#ffa000` were hard to tell apart.
+- **Pink and violet look alike.** So did `#ff0090` and `#a000ff`.
+- **Colors are site-wide**, so every Etherlighting switch shares them. `behavior` and `brightness` are per switch.
+
+A bright set to start from:
+
+```text
+set_etherlighting_colors(speed={"FE": "#ff0090", "GbE": "#30ff00", "2.5GbE": "#0080ff", "10GbE": "#ffe000"})
+```
+
+Check the result on the switch: the API confirms the stored value, not how it looks.
+
 ## Notes
 
 - **Stub mode**: every tool answers from an in-memory simulator. Creates, updates and deletes last until the process stops. The simulator does not prove that a real console accepts the same request.

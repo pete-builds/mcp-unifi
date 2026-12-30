@@ -15,6 +15,10 @@ value): port light colors on every Etherlighting switch of the site, no
 traffic impact. Keys you leave out keep their color. Read
 ``get_etherlighting_colors`` first for the valid keys.
 
+Port LEDs do not match hex codes on a screen. Saturated colors look best;
+blue mixed into green reads as mint; red and orange look alike, and so do
+pink and violet. Give the most distinct colors to the link speeds in use.
+
 ## Example
 
 ```python
