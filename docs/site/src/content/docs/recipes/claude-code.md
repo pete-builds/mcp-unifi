@@ -15,7 +15,7 @@ claude mcp add --transport stdio --scope user unifi \
   --env MCP_UNIFI_READONLY=true \
   --env UNIFI_HOST=192.168.1.1 \
   --env UNIFI_API_KEY=<your-local-api-key> \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.36.2 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
 ```
 
 The gateway address and API key are yours to fill in: create the key on the gateway under **Settings → Control Plane → Integrations → Create API Key**. The config file is plain text on disk, so keep it private.

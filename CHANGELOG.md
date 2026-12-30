@@ -7,13 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-29
+
+> **A reliability release.** A failed read no longer looks like "nothing there", a change that was cut off finishes or rolls back, and secrets nobody has listed yet are hidden. Tested against the simulator and mocked controllers; only read calls and secret hiding have been checked on a real console, with 0.36.2.
+>
+> **Behaviour changes to check before upgrading:**
+> - Some reads that answered with an empty list or "off" now return an error, because the server did not get a usable answer.
+> - Any field whose name starts with `x_` is hidden unless it is known to be public. A network restored from a backup with an unlisted `x_` field comes back disabled, with a warning.
+> - `.env.example` sets `MCP_UNIFI_READONLY=true`. The server's own default is still `false`, so an existing setup does not change.
+> - The Claude Desktop bundle writes its audit log to a new place.
+> - The startup log line names three fields differently.
+
 ### Security
 
-- **A secret field that is not on the list yet is hidden too.** The leaks fixed in 0.36.2 came from field names missing from a list. Now every field whose name starts with `x_`, the controller's mark for a secret, is hidden unless it is known to be public, and text that holds a private or pre-shared key is hidden in any field except `name`, `note` and `description`. Such a hidden value cannot be written back.
+- **A secret field that is not on the list yet is hidden too (#353).** The leaks fixed in 0.36.2 came from field names missing from a list. Now every field whose name starts with `x_`, the controller's mark for a secret, is hidden unless it is known to be public, and text that holds a private or pre-shared key is hidden in any field except `name`, `note` and `description`. Such a hidden value cannot be written back.
+- **An API key that contains a line break is no longer quoted in tool errors (#344).** It is set aside at startup, and the warning and the tool error name the setting only.
+- **The Claude Desktop bundle ships the same locked dependencies as the image (#349).** It was built from the newest versions on release day. The workflows that build and publish a release also pin every GitHub Action by commit SHA, and check `mcp-publisher` against a fixed SHA-256 (#339, #349).
+- **The documented `cosign` check accepts only this project's release workflow (#349).** The old pattern also matched other repositories of the same owner. The security guide now also shows how to check the image with `gh attestation verify`.
+
+### Added
+
+- **`mcp-unifi-check` tests the connection to your gateway (#344).** For each controller it checks reachability, TLS, the API key, the site and the Network version, with read requests only, and prints the fix for each failure. In the container: `python -m mcp_unifi.cli.check`.
+- **Startup warnings for settings that cannot work (#344):** a port or path in a host, a misspelled `MCP_UNIFI_*` or `UNIFI_*` variable, an unknown field in the controllers file, and the Access module without a hub.
+- **Record a console for the tests (#348).** `scripts/probe_integration_api.py --capture --console MODEL` prints a sanitised, read-only recording that can be added to the test suite. See `docs/compatibility-testing.md`.
+
+### Changed
+
+- The Claude Desktop bundle writes its audit log to `~/.mcp-unifi/audit.jsonl` instead of the folder Claude Desktop starts it in (#345). Your old log is not moved: it stays in the old folder, and the new file starts a new chain. To check both, run `mcp-unifi-audit-verify` with the old file first and the new file second (it comes with a `pipx` or `uvx` install, not with the bundle).
+- `https://`, a trailing slash and surrounding whitespace are removed from a controller's host, and surrounding whitespace from API keys (#344).
+- Most configuration errors at startup print their message without a traceback (#344).
+- The FastMCP banner, and the pypi.org version check it made on every start, are off (#344). Set `FASTMCP_SHOW_SERVER_BANNER=true` to bring them back.
+- The startup log line reports `key_set`, `access_key_set` and `os_pass_set` in place of `api_key_set`, `access_api_key_set` and `os_password_set`, whose values the log always hid (#344).
+- `.env.example` sets `MCP_UNIFI_READONLY=true` for new installs (#344).
+- **Documentation corrected against the code (#340).** The README is half as long. New pages: Compatibility, Troubleshooting, Codex, and any MCP client. The Claude Desktop and Cline HTTP instructions did not work and are replaced. Claims that every changing tool has a dry run, or that a person approves high risk changes by default, are corrected.
+- **Issue forms ask for what bugs depend on (#343):** the console model, UniFi OS and Network versions and the MCP client. A new form collects results from consoles the project has not been run on.
 
 ### Fixed
 
-- **One audit record that cannot be written no longer holds up the others (#292).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
+Reads that gave a wrong answer (#347):
+
+- Network and Protect list reads return an error, not an empty or wrong result, when the reply is not a list.
+- `list_motion_events` and `list_smart_detections` no longer answer `[]` when only the newest 1,000 events were checked and none matched.
+- `list_doorbell_messages` says when the Protect API does not mark doorbells, instead of listing none.
+- An unreadable Integration API site list no longer counts as a site without zones.
+- `get_gateway_stats` works on a UXG gateway (#341).
+- `diagnose_site` names `start_firmware_update` instead of saying there is no upgrade tool.
+
+Changes that were left half done or misreported (#341):
+
+- A client timeout or cancel in the middle of a composite tool, `restore_config` or `provision_camera` no longer leaves the change half applied. It finishes or rolls back.
+- Parallel changes to switch ports, AP radios or honeypots on one controller no longer overwrite each other.
+- Protect settings that the camera record does not show are reported as not confirmed instead of applied.
+- `set_threat_management` and `set_teleport_enabled` no longer report "off" after a successful change with an empty reply (#347).
+- More uncertain writes are reported as "outcome unknown": a Protect 502 or 504, a success status with a non-JSON body, and an Integration API create that returns no id.
+- An Integration API update that landed is no longer reported as failed or "not found" when the read after it fails.
+- `rollback_complete` is false when a created record came back without an id.
+- `restore_config` deletes or names a network or WLAN that it created but could not read back.
+- `provision_camera` no longer says "restored" for a setting that had no earlier value.
+
+Audit log and approval:
+
+- **One audit record that cannot be written no longer holds up the others (#292, #337).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
+- **A full disk no longer hides the first audit record written after it (#339).** The record starts on its own line instead of joining the cut-off one.
+- **The syslog audit sink reports records it could not send (#339).** With no socket, as in the container image, every record was lost and still counted as written. The documented `host:port` address now works, over UDP.
+- **The approval prompt names the settings the agent left out (#339)** (`MCP_UNIFI_APPROVAL=elicit`), with the default the tool uses, such as `src="any"` on a port forward. For a new firewall rule or policy, it also names each match field with no limit, such as the source address.
+
+### Dependencies
+
+- Lockfiles recompiled: anyio 4.17.0.
+
+### Internal
+
+- CI fails when a change removes, renames or narrows a released tool or parameter (#350).
+- Tests compare the simulator with the real client (#346).
+- Agent evals end as passed, failed, incomplete, unconfigured or skipped, so an unconfigured weekly run no longer looks like a pass. Six multi-step classes and spending caps are new (#342). No live model run has been made yet.
 
 ## [0.36.2] - 2026-12-29
 

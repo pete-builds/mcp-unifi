@@ -1,6 +1,6 @@
 # Roadmap to v1.0
 
-Last updated 2026-12-29, against main after 0.36.2, with #337 to #350 merged. It replaces the v0.36.0 plan, whose
+Last updated 2026-12-29, against 0.37.0. It replaces the v0.36.0 plan, whose
 two items shipped in that release.
 
 v1.0 is a promise about trust, not about size. The tool count stays where it is until v1.0 ships, unless a tool
@@ -33,7 +33,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 | Criterion | How it is checked | Today |
 |---|---|---|
 | **Blocker.** No open security finding of medium severity or higher, public or private | The private advisory list | Reviewed before each release |
-| **Blocker.** Everything the release pipeline runs is pinned: actions by commit, tools by checksum, the desktop bundle by the hash lock | A test over the workflow files | Done (#339, #349): `tests/test_dependency_pins.py`, `tests/test_release_workflows.py`. The next release is the first real run of the new release steps |
+| **Blocker.** Everything the release pipeline runs is pinned: actions by commit, tools by checksum, the desktop bundle by the hash lock | A test over the workflow files | Done (#339, #349): `tests/test_dependency_pins.py`, `tests/test_release_workflows.py`. 0.37.0 is the first real run of the new release steps |
 | **Blocker.** `elicit` approval seen working by a person in one real client, or labelled experimental | A recorded run ([ADR 0014](decisions/0014-high-and-critical-changes-are-approved-by-elicitation.md)) | Not recorded |
 | Every approval, scope and policy guarantee has a test that attacks it over real HTTP | Test suite | Attacked by hand on 2026-12-29 and not broken |
 

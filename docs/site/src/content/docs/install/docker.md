@@ -120,7 +120,7 @@ Get the API key from **Settings → Control Plane → Integrations → Create AP
 
 ### Check the connection
 
-`/health` says only that the server process is up. It never contacts the gateway, so a wrong API key still looks healthy. To check the gateway itself (in releases after 0.36.2), run the check command in the container. It uses the container's own settings, sends read requests only, and prints the fix under each line that needs one:
+`/health` says only that the server process is up. It never contacts the gateway, so a wrong API key still looks healthy. To check the gateway itself (0.37.0 and later), run the check command in the container. It uses the container's own settings, sends read requests only, and prints the fix under each line that needs one:
 
 ```bash
 docker exec <container> python -m mcp_unifi.cli.check
