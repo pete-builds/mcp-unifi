@@ -2087,6 +2087,88 @@ async def test_a_late_release_arms_the_recorder_again(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("started", [True, False], ids=["mid-run", "before it ran"])
+async def test_a_cancelled_recorder_is_armed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    """Cancelled while the server keeps running, the recorder comes back by itself."""
+    monkeypatch.setattr(approval, "RECORD_RETRY_SECONDS", 0.1)
+    path = tmp_path / "cancelled.jsonl"
+    sink = _GatedSink(path)
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 2)
+    await asyncio.sleep(0.05)
+    gate._start_sweep()
+    first = gate._recorder
+    assert first is not None
+    if started:
+        await asyncio.sleep(0.05)
+        assert sink.blocked == 1
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    sink.release.set()
+    # No tool call follows: only the gate's own timer can record these.
+    for _ in range(100):
+        if len(gate.tickets) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert sorted(r["args"]["vlan_id"] for r in _approval_records(path)) == [0, 1]
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_crashed_recorder_backs_off_and_a_nudge_does_not_hurry_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After a crash the next run waits out the backoff, however many calls nudge it."""
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    runs = 0
+
+    async def crash() -> bool:
+        nonlocal runs
+        runs += 1
+        raise RuntimeError("bug in the recorder")
+
+    monkeypatch.setattr(gate, "record_abandoned", crash)
+    gate._start_sweep()
+    assert gate._recorder is not None
+    await gate._recorder
+    armed = gate._timer
+    assert armed is not None, "a crash left the recorder with no retry"
+    wait = armed.when() - asyncio.get_running_loop().time()
+    assert approval.RECORD_RETRY_SECONDS - 5 < wait <= approval.RECORD_RETRY_SECONDS + 1
+    for _ in range(5):
+        gate._schedule_sweep()
+    await asyncio.sleep(0.1)
+    assert gate._timer is armed and runs == 1
+    armed.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_second_recorder_never_starts_beside_a_running_one(tmp_path: Path) -> None:
+    sink = _GatedSink(tmp_path / "one.jsonl")
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    gate._start_sweep()
+    running = gate._recorder
+    assert running is not None
+    await asyncio.sleep(0.05)
+    gate._start_sweep()
+    assert gate._recorder is running and not running.done()
+    sink.release.set()
+    await asyncio.wait_for(running, 5)
+    gate._start_sweep()
+    assert gate._recorder is not running, "a finished recorder blocked the next one"
+    await asyncio.wait_for(gate._recorder, 5)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("era", ERAS)
 async def test_an_approved_change_is_refused_if_the_audit_log_stalls_meanwhile(
     stub_state: StubState, audit_log_path: Path, era: str, monkeypatch: pytest.MonkeyPatch

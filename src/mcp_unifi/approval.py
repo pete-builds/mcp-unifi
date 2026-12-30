@@ -1362,6 +1362,18 @@ class ApprovalMiddleware(Middleware):
         if recorder is not None and not recorder.done():
             return
         self._recorder = asyncio.ensure_future(self._run_recorder())
+        self._recorder.add_done_callback(self._rearm_if_cancelled)
+
+    def _rearm_if_cancelled(self, recorder: asyncio.Future[None]) -> None:
+        """Arm the next run after a cancelled one, which could not do it itself.
+
+        A callback, not an ``except`` in the task: a task cancelled before its
+        first step never runs its body. It waits out the backoff like any
+        failed run, so a loop that is shutting down is not given new work.
+        """
+        if recorder.cancelled():
+            self._retry_after = time.time() + RECORD_RETRY_SECONDS
+            self._schedule_sweep()
 
     async def _run_recorder(self) -> None:
         """The recorder task: record what is due, then re-arm the timer."""
