@@ -331,8 +331,6 @@ async def test_the_medium_writes_are_exactly_the_adr_list() -> None:
         ("delete_firewall_group", "high"),
         # Can strand a remote operator; kept at high, ADR 0012 says why.
         ("set_teleport_enabled", "high"),
-        # volume=0 silences the doorbell.
-        ("set_chime_ring", "high"),
         ("update_wlan", "high"),
         # Reaches the WAN networkconf.
         ("update_vlan", "critical"),

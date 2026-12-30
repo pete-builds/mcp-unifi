@@ -422,7 +422,7 @@ def test_tool_title_spells_acronyms() -> None:
 async def test_every_tool_sets_its_own_title(server: FastMCP) -> None:
     """Set on the tool, not left to FastMCP's ``str.title()`` fallback."""
     tools = await server.list_tools()
-    assert len(tools) == 155
+    assert len(tools) == 153
     missing = sorted(t.name for t in tools if not t.title)
     assert missing == []
     wrong = sorted(t.name for t in tools if t.title != tool_title(t.name))
@@ -603,8 +603,6 @@ CASES: list[tuple[str, dict[str, Any], str, Any, Any]] = [
     ("set_device_screen", {"device_mac": AP_MAC, "dry_run": True}, "rotation", 270, 45),
     ("set_screen_defaults", {"dry_run": True}, "brightness", 100, 101),
     ("set_screen_defaults", {"dry_run": True}, "idle_timeout", 3600, 3601),
-    ("set_chime_ring", {"chime_id": "abc", "dry_run": True}, "volume", 0, 101),
-    ("set_chime_ring", {"chime_id": "abc", "dry_run": True}, "repeat_times", 6, 7),
     ("set_motion_sensitivity", {"camera_id": "abc", "dry_run": True}, "sensitivity", 0, -1),
     (
         "provision_camera",
@@ -725,8 +723,6 @@ def test_each_bound_matches_the_limit_its_tool_body_checks() -> None:
     assert _bounds(params.MotionSensitivity) == (0, 100)
     assert _bounds(params.LedBrightness) == (0, 100)
     assert _bounds(params.EtherlightingBrightness) == (1, 100)
-    assert _bounds(params.ChimeVolume) == (0, 100)
-    assert _bounds(params.ChimeRepeats) == (1, 6)
 
 
 # ---------------------------------------------------------------------------

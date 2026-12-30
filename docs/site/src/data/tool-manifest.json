@@ -1,5 +1,5 @@
 {
-  "tool_count": 155,
+  "tool_count": 153,
   "tools": [
     {
       "description": "Return credentials expiring within ``days_ahead`` days.\n\nSide effects: None (read-only).\n\nEach match carries ``days_until_expiry``. Credentials with no expiry are\nonly counted (``no_expiry_count``); ``already_expired`` (with\n``days_since_expiry``) and ``unparseable_expiry`` (not epoch ms) are\nlisted so nothing is skipped.\n\nExample: audit_expiring_credentials(days_ahead=14)",
@@ -2400,22 +2400,6 @@
       "risk": "low"
     },
     {
-      "description": "List Protect chimes, their ring settings, and the available ringtones.\n\nSide effects: None (read-only).\n\nReturns ``chimes`` (``id``, ``name``, ``cameraIds``, and\n``ringSettings`` per doorbell: ``cameraId``, ``ringtoneId``, ``volume``,\n``repeatTimes``) and ``ringtones`` (``id``, ``name``, ``isDefault``).\n``ringtones`` is null, with a ``note``, when the API does not list them.\n\nExample: list_chimes(controller=\"default\")",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "controller": {
-            "default": "default",
-            "description": "Name of the UniFi controller to target.",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "name": "list_chimes",
-      "risk": "low"
-    },
-    {
       "description": "List currently active wireless and wired clients.\n\nSide effects: None (read-only).\n\nEach record keeps: mac, name, hostname, oui, ip, network, network_id,\nis_guest, is_wired, essid, ap_mac, radio, channel, signal, satisfaction,\nsw_mac, sw_port, uptime, last_seen, blocked, use_fixedip, fixed_ip, note,\ntx_bytes, rx_bytes (fields the controller did not send are left out).\n\nExample: list_clients(controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
@@ -3414,72 +3398,6 @@
         "type": "object"
       },
       "name": "set_camera_recording_mode",
-      "risk": "high"
-    },
-    {
-      "description": "Set a chime's ringtone, volume, or repeats for its doorbells.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): ``volume=0`` silences the chime, so a visitor may go unnoticed.\nSettings you leave out keep their value. Read ``list_chimes`` first for\nthe ids. Does not play the sound.\n\nExample: set_chime_ring(chime_id=\"66a...\", ringtone_id=\"66b...\", volume=60)",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "camera_id": {
-            "default": "",
-            "description": "Change only this paired doorbell. Empty (default) changes\nevery paired doorbell.",
-            "type": "string"
-          },
-          "chime_id": {
-            "description": "Chime ``id``.",
-            "type": "string"
-          },
-          "controller": {
-            "default": "default",
-            "description": "Name of the UniFi controller to target.",
-            "type": "string"
-          },
-          "dry_run": {
-            "default": false,
-            "description": "Preview the change without applying it.",
-            "type": "boolean"
-          },
-          "repeat_times": {
-            "anyOf": [
-              {
-                "maximum": 6,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "How often the tone plays per ring, 1-6."
-          },
-          "ringtone_id": {
-            "default": "",
-            "description": "Ringtone ``id``.",
-            "type": "string"
-          },
-          "volume": {
-            "anyOf": [
-              {
-                "maximum": 100,
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Percent, 0-100."
-          }
-        },
-        "required": [
-          "chime_id"
-        ],
-        "type": "object"
-      },
-      "name": "set_chime_ring",
       "risk": "high"
     },
     {

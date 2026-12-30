@@ -107,7 +107,6 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "set_camera_recording_mode",
         "set_camera_privacy_mode",
         "set_motion_sensitivity",
-        "set_chime_ring",
         "provision_camera",
         # Phase 4 destructive (UCG-Fiber security/VPN settings)
         "set_guest_portal",
