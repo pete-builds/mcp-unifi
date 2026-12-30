@@ -207,6 +207,77 @@ async def test_colors_without_a_setting_record(
 
 
 # ---------------------------------------------------------------------------
+# Touchscreens
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("args", "after"),
+    [
+        ({"brightness": 40}, {"lcm_brightness": 40, "lcm_brightness_override": True}),
+        ({"idle_timeout": 60}, {"lcm_idle_timeout": 60, "lcm_idle_timeout_override": True}),
+        (
+            {"night_mode": "23:30-06:00"},
+            {"lcm_night_mode_begins": "23:30", "lcm_night_mode_ends": "06:00"},
+        ),
+        ({"night_mode": "OFF"}, {"lcm_night_mode_begins": "", "lcm_night_mode_ends": ""}),
+        ({"rotation": 0}, {"lcm_orientation_override": 0}),
+        (
+            {"follow_site": True},
+            {"lcm_brightness_override": False, "lcm_idle_timeout_override": False},
+        ),
+    ],
+)
+async def test_screen_changes_only_what_was_passed(
+    stub_server: FastMCP, stub_state: StubState, args: dict[str, Any], after: dict[str, Any]
+) -> None:
+    before = copy.deepcopy(_device(stub_state, SWITCH))
+    result = await _call(stub_server, "set_device_screen", {"device_mac": SWITCH, **args})
+    assert result["after"] == after
+    assert "note" not in result
+    assert _device(stub_state, SWITCH) == {**before, **after}
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ({"device_mac": SWITCH}, "at least one"),
+        ({"device_mac": AP, "brightness": 40}, "does not report a screen"),
+        ({"device_mac": SWITCH, "night_mode": "22:00"}, "invalid night_mode"),
+        ({"device_mac": SWITCH, "night_mode": "24:00-08:00"}, "invalid night_mode"),
+        ({"device_mac": SWITCH, "follow_site": True, "brightness": 4}, "cannot be combined"),
+        ({"device_mac": SWITCH, "follow_site": True, "idle_timeout": 40}, "cannot be combined"),
+    ],
+)
+async def test_screen_refusals_write_nothing(
+    stub_server: FastMCP, stub_state: StubState, args: dict[str, Any], message: str
+) -> None:
+    before = copy.deepcopy(stub_state.devices)
+    assert message in (await _call(stub_server, "set_device_screen", args))["error"]
+    assert stub_state.devices == before
+
+
+async def test_screen_defaults_keep_the_other_settings(
+    stub_server: FastMCP, stub_state: StubState
+) -> None:
+    before = copy.deepcopy(stub_state.settings["lcm"])
+    result = await _call(
+        stub_server, "set_screen_defaults", {"enabled": False, "touch": False, "idle_timeout": 60}
+    )
+    assert result["before"] == {"enabled": True, "touch_event": True, "idle_timeout": 300}
+    changed = {"enabled": False, "touch_event": False, "idle_timeout": 60}
+    assert stub_state.settings["lcm"] == {**before, **changed}
+
+
+async def test_screen_defaults_refusals(stub_server: FastMCP, stub_state: StubState) -> None:
+    assert "at least one" in (await _call(stub_server, "set_screen_defaults"))["error"]
+    del stub_state.settings["lcm"]
+    result = await _call(stub_server, "set_screen_defaults", {"brightness": 5})
+    assert "no 'lcm' setting" in result["error"]
+    assert "lcm" not in stub_state.settings
+
+
+# ---------------------------------------------------------------------------
 # All writes
 # ---------------------------------------------------------------------------
 
@@ -214,6 +285,8 @@ WRITES: list[tuple[str, dict[str, Any], str]] = [
     ("set_device_led", {"device_mac": AP, "state": "off"}, "update_device"),
     ("set_etherlighting", {"device_mac": SWITCH, "behavior": "steady"}, "update_device"),
     ("set_etherlighting_colors", {"speed": {"GbE": "#ff0000"}}, "set_setting"),
+    ("set_device_screen", {"device_mac": SWITCH, "brightness": 30}, "update_device"),
+    ("set_screen_defaults", {"brightness": 30}, "set_setting"),
 ]
 
 
@@ -294,3 +367,59 @@ async def test_real_colors_the_console_ignored_are_an_error(real_server: FastMCP
     assert json.loads(post.calls[0].request.content) == {
         "speed_overrides": [{"key": "GbE", "raw_color_hex": "ff0000"}]
     }
+
+
+@respx.mock
+async def test_real_an_empty_answer_is_read_back(real_server: FastMCP) -> None:
+    """Network 11.1.65 can answer a device write with ``data: []``."""
+    screen = {"lcm_brightness": 40, "lcm_brightness_override": True}
+    device = {**DEVICE, "lcm_brightness": 80}
+    get = respx.get(f"{BASE}/stat/device").mock(
+        side_effect=[
+            httpx.Response(200, json={"data": [device]}),
+            httpx.Response(200, json={"data": [{**device, **screen}]}),
+        ]
+    )
+    put = respx.put(f"{BASE}/rest/device/dev1").mock(
+        return_value=httpx.Response(200, json={"data": []})
+    )
+    result = await _call(real_server, "set_device_screen", {"device_mac": SWITCH, "brightness": 40})
+    assert result["updated"] is True
+    assert get.call_count == 2
+    assert json.loads(put.calls[0].request.content) == screen
+
+
+@respx.mock
+@pytest.mark.parametrize("sticks", [True, False])
+async def test_real_a_dropped_brightness_is_sent_once_more(
+    real_server: FastMCP, sticks: bool
+) -> None:
+    """Network 11.1.65 drops the brightness from the write that sets its flag."""
+    device = {**DEVICE, "lcm_brightness": 80}
+    dropped = {**device, "lcm_brightness_override": True}
+    second = {**dropped, "lcm_brightness": 40} if sticks else dropped
+    respx.get(f"{BASE}/stat/device").mock(return_value=httpx.Response(200, json={"data": [device]}))
+    put = respx.put(f"{BASE}/rest/device/dev1").mock(
+        side_effect=[httpx.Response(200, json={"data": [r]}) for r in (dropped, second)]
+    )
+    result = await _call(real_server, "set_device_screen", {"device_mac": SWITCH, "brightness": 40})
+    assert put.call_count == 2
+    if sticks:
+        assert result["updated"] is True
+    else:
+        assert "lcm_brightness" in result["error"]
+        assert "not confirmed" in result["error"]
+
+
+@respx.mock
+async def test_real_screen_defaults_the_console_ignored_are_an_error(real_server: FastMCP) -> None:
+    record = {"_id": "s1", "key": "lcm", "brightness": 80}
+    respx.get(f"{BASE}/rest/setting/lcm").mock(
+        return_value=httpx.Response(200, json={"data": [record]})
+    )
+    post = respx.post(f"{BASE}/set/setting/lcm").mock(
+        return_value=httpx.Response(200, json={"data": [record]})
+    )
+    result = await _call(real_server, "set_screen_defaults", {"brightness": 40})
+    assert "not confirmed" in result["error"]
+    assert json.loads(post.calls[0].request.content) == {"brightness": 40}

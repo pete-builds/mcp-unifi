@@ -1,5 +1,5 @@
 {
-  "tool_count": 153,
+  "tool_count": 155,
   "tools": [
     {
       "description": "Return credentials expiring within ``days_ahead`` days.\n\nSide effects: None (read-only).\n\nEach match carries ``days_until_expiry``. Credentials with no expiry are\nonly counted (``no_expiry_count``); ``already_expired`` (with\n``days_since_expiry``) and ``unparseable_expiry`` (not epoch ms) are\nlisted so nothing is skipped.\n\nExample: audit_expiring_credentials(days_ahead=14)",
@@ -3541,6 +3541,90 @@
       "risk": "medium"
     },
     {
+      "description": "Set the touchscreen of one switch: brightness, timeout, night mode, rotation.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): the screen only, no traffic impact. Settings you leave out keep\ntheir value. Refused on a device that reports no screen. For every\nscreen of the site use ``set_screen_defaults``.\n\nExample: set_device_screen(device_mac=\"aa:bb:cc:00:00:03\", brightness=40, rotation=180)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 1-100. Overrides the site default."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "device_mac": {
+            "description": "Switch MAC address (from ``list_devices``).",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "follow_site": {
+            "default": false,
+            "description": "True returns brightness and idle_timeout to the site default.",
+            "type": "boolean"
+          },
+          "idle_timeout": {
+            "anyOf": [
+              {
+                "maximum": 3600,
+                "minimum": 10,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Seconds, 10-3600. Overrides the site default."
+          },
+          "night_mode": {
+            "default": "",
+            "description": "Hours as ``\"22:00-08:00\"``, or ``\"off\"``.",
+            "type": "string"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "enum": [
+                  0,
+                  90,
+                  180,
+                  270
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Degrees: 0, 90, 180 or 270."
+          }
+        },
+        "required": [
+          "device_mac"
+        ],
+        "type": "object"
+      },
+      "name": "set_device_screen",
+      "risk": "medium"
+    },
+    {
       "description": "Set the Etherlighting port lights of one switch.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): the lights only, no traffic impact. Settings you leave out keep\ntheir value. Refused on a device without Etherlighting. The colors are\nsite-wide: ``set_etherlighting_colors``.\n\nExample: set_etherlighting(device_mac=\"aa:bb:cc:00:00:03\", mode=\"network\", brightness=60)",
       "input_schema": {
         "additionalProperties": false,
@@ -4174,6 +4258,79 @@
       },
       "name": "set_radio_tx_power",
       "risk": "high"
+    },
+    {
+      "description": "Set the site's touchscreen defaults: on or off, brightness, timeout, touch.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): every switch screen of the site without its own setting, no\ntraffic impact. Settings you leave out keep their value. For one switch\nuse ``set_device_screen``.\n\nExample: set_screen_defaults(brightness=50, idle_timeout=120)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 1-100."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Turn the screens on or off."
+          },
+          "idle_timeout": {
+            "anyOf": [
+              {
+                "maximum": 3600,
+                "minimum": 10,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Seconds, 10-3600."
+          },
+          "touch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the screens react to touch."
+          }
+        },
+        "type": "object"
+      },
+      "name": "set_screen_defaults",
+      "risk": "medium"
     },
     {
       "description": "Toggle the Teleport VPN listener.\n\nMutates controller state (``dry_run=True`` previews): ``False`` stops the\nlistener and drops active sessions; registered clients reconnect when it\nis re-enabled.\n\nExample: set_teleport_enabled(enabled=True)",

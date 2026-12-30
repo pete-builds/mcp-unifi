@@ -279,6 +279,8 @@ EXPECTED_MEDIUM_WRITES = frozenset(
         "set_device_led",
         "set_etherlighting",
         "set_etherlighting_colors",
+        "set_device_screen",
+        "set_screen_defaults",
         "trigger_speedtest",
         "update_clients",
     }

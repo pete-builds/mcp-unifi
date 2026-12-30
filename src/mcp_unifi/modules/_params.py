@@ -131,6 +131,11 @@ EtherlightingBehavior = Annotated[Literal["", "steady", "breath"], FoldLower]
 EtherlightingLedMode = Annotated[Literal["", "etherlighting", "standard"], FoldLower]
 EtherlightingBrightness = Annotated[int, Field(ge=1, le=100)]
 
+# Switch touchscreen settings; None leaves the field unchanged.
+ScreenBrightness = Annotated[int, Field(ge=1, le=100)]
+ScreenIdleTimeout = Annotated[int, Field(ge=10, le=3600)]
+ScreenRotation = Literal[0, 90, 180, 270]
+
 # Legacy firewall group types.
 FirewallGroupType = Annotated[
     Literal["address-group", "ipv6-address-group", "port-group"], FoldLower
@@ -222,6 +227,9 @@ __all__ = [
     "RecordingMode",
     "ResultLimit",
     "RouteDistance",
+    "ScreenBrightness",
+    "ScreenIdleTimeout",
+    "ScreenRotation",
     "SmartDetectType",
     "ThreatMode",
     "TxPowerMode",

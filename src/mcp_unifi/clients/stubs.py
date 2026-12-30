@@ -145,6 +145,10 @@ def _seed_devices() -> list[UniFiRecord]:
             "satisfaction": 97,
             "locating": False,
             "ether_lighting": {"mode": "speed", "brightness": 100, "behavior": "breath"},
+            "lcm_brightness": 80,
+            "lcm_orientation_override": 0,
+            "lcm_night_mode_begins": "22:00",
+            "lcm_night_mode_ends": "08:00",
             "port_table": [
                 {"port_idx": i, "enable": True, "poe_mode": "auto", "portconf_id": ""}
                 for i in range(1, 25)
@@ -860,6 +864,16 @@ def _seed_settings(default_network_id: str) -> dict[str, UniFiRecord]:
             "enabled_for_network_ids": [],
             "predefined_services": [{"code": c} for c in STUB_MDNS_PREDEFINED_CODES],
             "custom_services": [],
+        },
+        "lcm": {
+            "_id": _uid(),
+            "key": "lcm",
+            "site_id": SITE_ID,
+            "enabled": True,
+            "brightness": 80,
+            "idle_timeout": 300,
+            "sync": True,
+            "touch_event": True,
         },
         "ether_lighting": {
             # Shape probed read-only on a UDM-SE (2026-12-30):

@@ -235,6 +235,8 @@ WRITES: list[tuple[str, str, str, dict[str, Any]]] = [
     ("set_device_led", "", "", {"device_mac": AP, "state": "off", "color": "#00ff00"}),
     ("set_etherlighting", "", "", {"device_mac": SWITCH, "mode": "network", "brightness": 40}),
     ("set_etherlighting_colors", "", "", {"speed": {"10GbE": "#ff0000", "GbE": "default"}}),
+    ("set_device_screen", "", "", {"device_mac": SWITCH, "brightness": 40, "rotation": 180}),
+    ("set_screen_defaults", "", "", {"brightness": 40, "touch": False}),
     ("set_radio_channel", "", "", {"device_mac": AP, "band": "na", "channel": "44"}),
     ("restart_device", "", "", {"mac": AP}),
     ("locate_device", "", "", {"mac": AP}),
