@@ -16,8 +16,9 @@ Two places hold these settings, both probed read-only on a UDM-SE:
   (``GbE``) or a network ``_id`` (``none`` for no network).
 
 The object and the lists are written back whole, so each write starts from a
-fresh read under the controller's write lock. No write here has been run on a
-real console; each one checks the stored values and reports a mismatch.
+fresh read under the controller's write lock, checks the stored values, and
+reports a mismatch. ``led_mode`` and network colors have not been written on a
+real console.
 """
 
 from __future__ import annotations

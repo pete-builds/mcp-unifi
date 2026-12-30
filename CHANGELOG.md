@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Status LEDs and Etherlighting.** `set_device_led` sets a device's LED state, color and brightness. `set_etherlighting` sets a switch's port light mode, behavior and brightness. `get_etherlighting_colors` and `set_etherlighting_colors` read and change the site's colors per link speed and per network. Settings left out keep their value. A switch without Etherlighting is refused, and an LED setting the device never reported comes back with a note, because the model may lack that light. Field shapes were read from a UDM-SE; the writes have not been run on a real console.
+- **Status LEDs and Etherlighting.** `set_device_led` sets a device's LED state, color and brightness. `set_etherlighting` sets a switch's port light mode, behavior and brightness. `get_etherlighting_colors` and `set_etherlighting_colors` read and change the site's colors per link speed and per network. Settings left out keep their value. A switch without Etherlighting is refused, and an LED setting the device never reported comes back with a note, because the model may lack that light. Run on a UDM-SE with Network 11.1.65: each change was stored, read back and restored.
 - **Chimes** (Protect). `list_chimes` shows each chime's ring settings and, on the internal API, the ringtones. `set_chime_ring` sets the ringtone, volume and repeats for one paired doorbell or all of them. Not tested on a real console.
 
 ## [0.37.0] - 2026-12-29
