@@ -33,9 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The Claude Desktop bundle writes its audit log to `~/.mcp-unifi/audit.jsonl` instead of the folder Claude Desktop starts it in (#345). Your old log is not moved: it stays in the old folder, and the new file starts a new chain. To check both, run `mcp-unifi-audit-verify` with the old file first and the new file second.
+- The Claude Desktop bundle writes its audit log to `~/.mcp-unifi/audit.jsonl` instead of the folder Claude Desktop starts it in (#345). Your old log is not moved: it stays in the old folder, and the new file starts a new chain. To check both, run `mcp-unifi-audit-verify` with the old file first and the new file second (it comes with a `pipx` or `uvx` install, not with the bundle).
 - `https://`, a trailing slash and surrounding whitespace are removed from a controller's host, and surrounding whitespace from API keys (#344).
-- A configuration error at startup prints its message without a traceback (#344).
+- Most configuration errors at startup print their message without a traceback (#344).
 - The FastMCP banner, and the pypi.org version check it made on every start, are off (#344). Set `FASTMCP_SHOW_SERVER_BANNER=true` to bring them back.
 - The startup log line reports `key_set`, `access_key_set` and `os_pass_set` in place of `api_key_set`, `access_api_key_set` and `os_password_set`, whose values the log always hid (#344).
 - `.env.example` sets `MCP_UNIFI_READONLY=true` for new installs (#344).
@@ -69,8 +69,12 @@ Audit log and approval:
 
 - **One audit record that cannot be written no longer holds up the others (#292, #337).** With `MCP_UNIFI_APPROVAL=elicit`, each approval question nobody answers is recorded in the audit log. If one of those records failed every time, the server kept retrying it first and never wrote the rest. A failed record now goes to the back of the line, so the others are written on the next try, 30 seconds later.
 - **A full disk no longer hides the first audit record written after it (#339).** The record starts on its own line instead of joining the cut-off one.
-- **The syslog audit sink reports records it could not send (#339).** With no socket, as in the container image, every record was lost without an error. The documented `host:port` address now works, over UDP.
+- **The syslog audit sink reports records it could not send (#339).** With no socket, as in the container image, every record was lost and still counted as written. The documented `host:port` address now works, over UDP.
 - **The approval prompt names the settings the agent left out (#339)** (`MCP_UNIFI_APPROVAL=elicit`), with the default the tool uses, such as `src="any"` on a port forward. For a new firewall rule or policy, it also names each match field with no limit, such as the source address.
+
+### Dependencies
+
+- Lockfiles recompiled: anyio 4.17.0.
 
 ### Internal
 
