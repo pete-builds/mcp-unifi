@@ -34,6 +34,7 @@ from tests.network.conftest import _call
 PASSPHRASE = "correct-horse-battery"
 UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
 UNKNOWN_MAC = "00:00:5e:00:53:99"
+SWITCH = "f4:e2:c6:00:00:03"
 NEW_MAC = "00:00:5e:00:53:10"
 AP, SWITCH = "f4:e2:c6:00:00:02", "f4:e2:c6:00:00:03"
 NAS, ECHO = "aa:bb:cc:00:00:03", "aa:bb:cc:00:00:04"
@@ -163,6 +164,7 @@ READS: list[tuple[str, dict[str, Any]]] = [
             "get_teleport_config",
             "get_guest_portal",
             "get_mdns_settings",
+            "get_etherlighting_colors",
             "audit_open_ports",
             "backup_config",
         )
@@ -230,6 +232,9 @@ WRITES: list[tuple[str, str, str, dict[str, Any]]] = [
     ("create_port_profile", "", "", {"name": "cams"}),
     ("update_port_profile", "port_profiles", "profile_id", {"updates": {"poe_mode": "auto"}}),
     ("rename_device", "", "", {"device_mac": AP, "name": "Attic"}),
+    ("set_device_led", "", "", {"device_mac": AP, "state": "off", "color": "#00ff00"}),
+    ("set_etherlighting", "", "", {"device_mac": SWITCH, "mode": "network", "brightness": 40}),
+    ("set_etherlighting_colors", "", "", {"speed": {"10GbE": "#ff0000", "GbE": "default"}}),
     ("set_radio_channel", "", "", {"device_mac": AP, "band": "na", "channel": "44"}),
     ("restart_device", "", "", {"mac": AP}),
     ("locate_device", "", "", {"mac": AP}),

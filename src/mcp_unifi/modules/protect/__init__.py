@@ -39,6 +39,7 @@ from mcp_unifi.modules._params import (
 )
 from mcp_unifi.modules.network._common import finish_once_started, make_err
 from mcp_unifi.modules.network._common import format_json as _format_json
+from mcp_unifi.modules.protect import chimes
 from mcp_unifi.redaction import redact
 from mcp_unifi.untrusted import Verbatim
 
@@ -888,6 +889,8 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             )
 
         return await finish_once_started(_apply)
+
+    chimes.register(mcp, settings, registry)
 
 
 __all__ = ["register"]

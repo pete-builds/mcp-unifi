@@ -110,6 +110,9 @@ def _seed_devices() -> list[UniFiRecord]:
             "num_sta": 12,
             "satisfaction": 98,
             "locating": False,
+            "led_override": "default",
+            "led_override_color": "#0000ff",
+            "led_override_color_brightness": 100,
             "radio_table": [
                 {"radio": "ng", "channel": 6, "ht": 20, "tx_power": 23},
                 {"radio": "na", "channel": 36, "ht": 80, "tx_power": 26},
@@ -141,6 +144,7 @@ def _seed_devices() -> list[UniFiRecord]:
             "num_sta": 6,
             "satisfaction": 97,
             "locating": False,
+            "ether_lighting": {"mode": "speed", "brightness": 100, "behavior": "breath"},
             "port_table": [
                 {"port_idx": i, "enable": True, "poe_mode": "auto", "portconf_id": ""}
                 for i in range(1, 25)
@@ -856,6 +860,25 @@ def _seed_settings(default_network_id: str) -> dict[str, UniFiRecord]:
             "enabled_for_network_ids": [],
             "predefined_services": [{"code": c} for c in STUB_MDNS_PREDEFINED_CODES],
             "custom_services": [],
+        },
+        "ether_lighting": {
+            # Shape probed read-only on a UDM-SE (2026-12-30):
+            # GET /rest/setting/ether_lighting. Colors carry no "#".
+            "_id": _uid(),
+            "key": "ether_lighting",
+            "site_id": SITE_ID,
+            "speed_defaults": [
+                {"key": "FE", "raw_color_hex": "FFC105"},
+                {"key": "GbE", "raw_color_hex": "FFFFFF"},
+                {"key": "2.5GbE", "raw_color_hex": "0515FF"},
+                {"key": "10GbE", "raw_color_hex": "FFFFFF"},
+            ],
+            "speed_overrides": [{"key": "GbE", "raw_color_hex": "00ff2d"}],
+            "network_defaults": [
+                {"key": default_network_id, "raw_color_hex": "0544ff"},
+                {"key": "none", "raw_color_hex": "ffffff"},
+            ],
+            "network_overrides": [],
         },
         "teleport": {
             "_id": _uid(),

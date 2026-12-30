@@ -132,6 +132,10 @@ accepted until the policy layer reads the pending action.
   another, and a firmware install is the one device change a second call cannot undo.
   A client capped at `high` by the policy file should not be able to put the whole
   network through that cycle, so it sits with the other network-wide changes.
+- **Light settings are `medium`** (added 2026-12-30, after the counts above).
+  `set_device_led`, `set_etherlighting` and `set_etherlighting_colors` change what the
+  hardware shows, like `locate_device`, and interrupt nothing. `set_chime_ring` is
+  `high`: `volume=0` silences a doorbell, and nobody notices until a visitor is missed.
 - **Raised by rule 3 above where the rubric alone puts it.** `delete_honeypot` removes a
   decoy address and interrupts nothing. It is `high` only because it is annotated
   destructive. Rule 3 wins so the annotation and the tier never disagree.

@@ -122,6 +122,39 @@ def _seed_cameras() -> list[UniFiRecord]:
     ]
 
 
+def _seed_ringtones() -> list[UniFiRecord]:
+    """Shape from uiprotect's sample bootstrap."""
+    return [
+        {"id": _oid(), "name": "Default", "size": 208, "isDefault": True, "modelKey": "ringtone"},
+        {"id": _oid(), "name": "Bells", "size": 180, "isDefault": False, "modelKey": "ringtone"},
+    ]
+
+
+def _seed_chimes(cameras: list[UniFiRecord], ringtones: list[UniFiRecord]) -> list[UniFiRecord]:
+    doorbells = [c["id"] for c in cameras if c.get("isDoorbell")]
+    return [
+        {
+            "id": _oid(),
+            "name": "Hallway Chime",
+            "type": "UP Chime",
+            "modelKey": "chime",
+            "mac": "f4:e2:c6:00:00:20",
+            "state": "CONNECTED",
+            "isConnected": True,
+            "cameraIds": doorbells,
+            "ringSettings": [
+                {
+                    "cameraId": camera_id,
+                    "ringtoneId": ringtones[0]["id"],
+                    "volume": 100,
+                    "repeatTimes": 1,
+                }
+                for camera_id in doorbells
+            ],
+        }
+    ]
+
+
 def _seed_motion_events(cameras: list[UniFiRecord]) -> list[UniFiRecord]:
     """5 motion events spread across both cameras."""
     cam1 = cameras[0]
@@ -185,12 +218,14 @@ class ProtectStubState:
     """In-memory mock Protect state.
 
     A fresh instance always starts from seeded data: 2 cameras (one doorbell,
-    one outdoor), 5 motion events, and 2 smart-detection events. Per-controller
+    one outdoor), 1 chime, 5 motion events, and 2 smart-detection events. Per-controller
     isolation matches the Network :class:`StubState` pattern.
     """
 
     def __init__(self) -> None:
         self.cameras: list[UniFiRecord] = _seed_cameras()
+        self.ringtones: list[UniFiRecord] = _seed_ringtones()
+        self.chimes: list[UniFiRecord] = _seed_chimes(self.cameras, self.ringtones)
         self.events: list[UniFiRecord] = _seed_motion_events(self.cameras) + _seed_smart_events(
             self.cameras
         )
@@ -242,6 +277,29 @@ class ProtectStubState:
             return None
         _deep_merge(cam, copy.deepcopy(patch))
         return copy.deepcopy(cam)
+
+    # ----- Chimes ---------------------------------------------------------
+    def list_chimes(self) -> list[UniFiRecord]:
+        self._check_failure("list_chimes")
+        return copy.deepcopy(self.chimes)
+
+    def get_chime(self, chime_id: str) -> UniFiRecord | None:
+        self._check_failure("get_chime")
+        path_segment(chime_id, "chime_id")
+        return copy.deepcopy(next((c for c in self.chimes if c["id"] == chime_id), None))
+
+    def update_chime(self, chime_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
+        self._check_failure("update_chime")
+        path_segment(chime_id, "chime_id")
+        chime = next((c for c in self.chimes if c["id"] == chime_id), None)
+        if chime is None:
+            return None
+        _deep_merge(chime, copy.deepcopy(patch))
+        return copy.deepcopy(chime)
+
+    def list_ringtones(self) -> list[UniFiRecord] | None:
+        self._check_failure("list_ringtones")
+        return copy.deepcopy(self.ringtones)
 
     # ----- Events ---------------------------------------------------------
     def list_events(

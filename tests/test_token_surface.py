@@ -51,6 +51,7 @@ from mcp_unifi.modules.network import (
     firewall,
     guest_portal,
     ipv6,
+    lighting,
     observability,
     threat_management,
 )
@@ -415,12 +416,13 @@ def test_tool_title_spells_acronyms() -> None:
     assert tool_title("list_ap_groups") == "List AP Groups"
     assert tool_title("list_clients") == "List Clients"
     assert tool_title("get_mdns_settings") == "Get mDNS Settings"
+    assert tool_title("set_device_led") == "Set Device LED"
 
 
 async def test_every_tool_sets_its_own_title(server: FastMCP) -> None:
     """Set on the tool, not left to FastMCP's ``str.title()`` fallback."""
     tools = await server.list_tools()
-    assert len(tools) == 147
+    assert len(tools) == 153
     missing = sorted(t.name for t in tools if not t.title)
     assert missing == []
     wrong = sorted(t.name for t in tools if t.title != tool_title(t.name))
@@ -590,6 +592,14 @@ CASES: list[tuple[str, dict[str, Any], str, Any, Any]] = [
         100,
         101,
     ),
+    ("set_device_led", {"device_mac": AP_MAC, "dry_run": True}, "state", "ON", "blink"),
+    ("set_device_led", {"device_mac": AP_MAC, "dry_run": True}, "brightness", 0, 101),
+    ("set_etherlighting", {"device_mac": AP_MAC, "dry_run": True}, "mode", "Speed", "vlan"),
+    ("set_etherlighting", {"device_mac": AP_MAC, "dry_run": True}, "behavior", "breath", "blink"),
+    ("set_etherlighting", {"device_mac": AP_MAC, "dry_run": True}, "led_mode", "standard", "off"),
+    ("set_etherlighting", {"device_mac": AP_MAC, "dry_run": True}, "brightness", 1, 0),
+    ("set_chime_ring", {"chime_id": "abc", "dry_run": True}, "volume", 0, 101),
+    ("set_chime_ring", {"chime_id": "abc", "dry_run": True}, "repeat_times", 6, 7),
     ("set_motion_sensitivity", {"camera_id": "abc", "dry_run": True}, "sensitivity", 0, -1),
     (
         "provision_camera",
@@ -685,6 +695,10 @@ def test_each_enum_matches_the_constant_its_tool_body_checks() -> None:
     assert _enum(params.V6DnsPreference) == {"", *ipv6._PREFERENCE}
     assert _enum(params.LanV6InterfaceType) == {"", *ipv6._LAN_V6_INTERFACE_TYPES}
     assert _enum(params.LanV6AddressAssignment) == {"", *ipv6._LAN_V6_ASSIGNMENT}
+    assert _enum(params.LedState) == set(lighting.LED_STATES)
+    assert _enum(params.EtherlightingMode) == set(lighting.ETHERLIGHTING_MODES)
+    assert _enum(params.EtherlightingBehavior) == set(lighting.ETHERLIGHTING_BEHAVIORS)
+    assert _enum(params.EtherlightingLedMode) == set(lighting.ETHERLIGHTING_LED_MODES)
     assert _enum(params.ThreatMode) == {"", *threat_management._ALLOWED_MODES}
     assert _enum(params.GuestPortalAuth) == set(guest_portal.ALLOWED_AUTH)
     assert _enum(params.RecordingMode) == set(protect_mod.RECORDING_MODES)
@@ -704,6 +718,10 @@ def test_each_bound_matches_the_limit_its_tool_body_checks() -> None:
     assert _bounds(params.RouteDistance) == (1, 255)
     assert _bounds(params.MinRssiDbm) == (-100, 0)
     assert _bounds(params.MotionSensitivity) == (0, 100)
+    assert _bounds(params.LedBrightness) == (0, 100)
+    assert _bounds(params.EtherlightingBrightness) == (1, 100)
+    assert _bounds(params.ChimeVolume) == (0, 100)
+    assert _bounds(params.ChimeRepeats) == (1, 6)
 
 
 # ---------------------------------------------------------------------------

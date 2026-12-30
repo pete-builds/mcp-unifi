@@ -190,6 +190,39 @@ class ProtectClient:
         )
 
     # ------------------------------------------------------------------
+    # Chimes
+    # ------------------------------------------------------------------
+
+    async def list_chimes(self) -> list[UniFiRecord]:
+        return self._ensure_list(await self._request("GET", "/chimes"))
+
+    async def get_chime(self, chime_id: str) -> UniFiRecord:
+        return self._ensure_record(
+            await self._request("GET", f"/chimes/{path_segment(chime_id, 'chime_id')}")
+        )
+
+    async def update_chime(self, chime_id: str, payload: dict[str, Any]) -> UniFiRecord:
+        """Patch a chime. ``ringSettings`` replaces the whole list."""
+        return self._ensure_record(
+            await self._request(
+                "PATCH", f"/chimes/{path_segment(chime_id, 'chime_id')}", json=payload
+            )
+        )
+
+    async def list_ringtones(self) -> list[UniFiRecord] | None:
+        """The console's ringtones, or ``None`` when this API does not list them.
+
+        Only the internal API has them, inside ``bootstrap``. The rest of that
+        answer (users, access keys) is dropped here.
+        """
+        if self.api_mode == "integration":
+            return None
+        bootstrap = self._ensure_record(await self._request("GET", "/bootstrap"))
+        if "ringtones" not in bootstrap:
+            return None
+        return self._ensure_list(bootstrap["ringtones"])
+
+    # ------------------------------------------------------------------
     # Events
     # ------------------------------------------------------------------
 

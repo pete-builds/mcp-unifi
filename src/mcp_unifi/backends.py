@@ -1021,6 +1021,12 @@ class ProtectBackend(Protocol):
     async def get_camera(self, camera_id: str) -> UniFiRecord | None: ...
     async def update_camera(self, camera_id: str, patch: dict[str, Any]) -> UniFiRecord | None: ...
 
+    # ----- Chimes ---------------------------------------------------------
+    async def list_chimes(self) -> list[UniFiRecord]: ...
+    async def get_chime(self, chime_id: str) -> UniFiRecord | None: ...
+    async def update_chime(self, chime_id: str, patch: dict[str, Any]) -> UniFiRecord | None: ...
+    async def list_ringtones(self) -> list[UniFiRecord] | None: ...
+
     # ----- Events ---------------------------------------------------------
     async def list_events(
         self, types: list[str], start_ms: int, end_ms: int, limit: int
@@ -1055,6 +1061,18 @@ class ProtectStubBackend:
 
     async def update_camera(self, camera_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
         return self.state.update_camera(camera_id, patch)
+
+    async def list_chimes(self) -> list[UniFiRecord]:
+        return self.state.list_chimes()
+
+    async def get_chime(self, chime_id: str) -> UniFiRecord | None:
+        return self.state.get_chime(chime_id)
+
+    async def update_chime(self, chime_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
+        return self.state.update_chime(chime_id, patch)
+
+    async def list_ringtones(self) -> list[UniFiRecord] | None:
+        return self.state.list_ringtones()
 
     async def list_events(
         self, types: list[str], start_ms: int, end_ms: int, limit: int
@@ -1118,6 +1136,26 @@ class ProtectRealBackend:
             error.outcome_unknown = True
             raise error
         return record
+
+    async def list_chimes(self) -> list[UniFiRecord]:
+        return await self.client.list_chimes()
+
+    async def get_chime(self, chime_id: str) -> UniFiRecord | None:
+        return await self.client.get_chime(chime_id) or None
+
+    async def update_chime(self, chime_id: str, patch: dict[str, Any]) -> UniFiRecord | None:
+        record = await self.client.update_chime(chime_id, patch)
+        if not record:
+            # A 2xx with no body says nothing about what was stored: read it.
+            try:
+                record = await self.client.get_chime(chime_id)
+            except UniFiError as exc:
+                mark_accepted_but_unread(exc)
+                raise
+        return record or None
+
+    async def list_ringtones(self) -> list[UniFiRecord] | None:
+        return await self.client.list_ringtones()
 
     async def list_events(
         self, types: list[str], start_ms: int, end_ms: int, limit: int

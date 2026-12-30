@@ -123,6 +123,14 @@ ChannelWidth = Annotated[Literal[0, 20, 40, 80, 160, 240, 320], IntIfNumeric]
 # Minimum-RSSI threshold in dBm; 0 means "not supplied".
 MinRssiDbm = Annotated[int, Field(ge=-100, le=0)]
 
+# Status LED and Etherlighting settings; "" and None leave the field unchanged.
+LedState = Annotated[Literal["", "default", "on", "off"], FoldLower]
+LedBrightness = Annotated[int, Field(ge=0, le=100)]
+EtherlightingMode = Annotated[Literal["", "speed", "network"], FoldLower]
+EtherlightingBehavior = Annotated[Literal["", "steady", "breath"], FoldLower]
+EtherlightingLedMode = Annotated[Literal["", "etherlighting", "standard"], FoldLower]
+EtherlightingBrightness = Annotated[int, Field(ge=1, le=100)]
+
 # Legacy firewall group types.
 FirewallGroupType = Annotated[
     Literal["address-group", "ipv6-address-group", "port-group"], FoldLower
@@ -160,6 +168,10 @@ NonNegativeDays = Annotated[int, Field(ge=0)]
 # Protect motion sensitivity.
 MotionSensitivity = Annotated[int, Field(ge=0, le=100)]
 
+# Protect chime ring settings, per doorbell.
+ChimeVolume = Annotated[int, Field(ge=0, le=100)]
+ChimeRepeats = Annotated[int, Field(ge=1, le=6)]
+
 # Protect recording modes and smart-detection types.
 RecordingMode = Literal["always", "motion", "never"]
 SmartDetectType = Literal["person", "vehicle", "animal", "package"]
@@ -179,7 +191,13 @@ __all__ = [
     "BoundedText",
     "BoundedYaml",
     "ChannelWidth",
+    "ChimeRepeats",
+    "ChimeVolume",
     "CredentialTypeFilter",
+    "EtherlightingBehavior",
+    "EtherlightingBrightness",
+    "EtherlightingLedMode",
+    "EtherlightingMode",
     "FirewallGroupType",
     "FoldLower",
     "FoldUpper",
@@ -187,6 +205,8 @@ __all__ = [
     "IntIfNumeric",
     "LanV6AddressAssignment",
     "LanV6InterfaceType",
+    "LedBrightness",
+    "LedState",
     "LookbackHours",
     "MinRssiDbm",
     "MotionSensitivity",

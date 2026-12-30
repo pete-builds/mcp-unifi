@@ -41,6 +41,7 @@ The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio
 | `list_recordings` | read | — | List Protect recordings for one camera over the last `hours_back` hours. One record per stored clip segment. |
 | `list_camera_firmware` | read | — | Report each camera's firmware, the latest firmware, and whether an update waits. Report only. Firmware state needs `protect_api: internal`. |
 | `list_doorbell_messages` | read | — | List the subset of cameras that are doorbells (`isDoorbell=True`). |
+| `list_chimes` | read | — | List chimes with the ring settings of each paired doorbell, and the console's ringtones. Ringtones need `protect_api: internal`. |
 
 ## Write
 
@@ -49,6 +50,7 @@ The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio
 | `set_camera_recording_mode` | write | yes | Set a camera's recording mode (`always`, `motion`, or `never`). PATCHes `recordingSettings.mode`. |
 | `set_camera_privacy_mode` | write | yes | Toggle a camera's privacy mask (lens cover) on or off. When `enabled=True`, the camera stops capturing video. |
 | `set_motion_sensitivity` | write | yes | Set a camera's motion sensitivity (0-100). 0 effectively disables motion-based recording. |
+| `set_chime_ring` | write | yes | Set a chime's ringtone, volume (0-100) and repeats (1-6), for one paired doorbell or all of them. 0 volume silences the chime. |
 
 ## Composite (with rollback)
 
@@ -60,7 +62,7 @@ The Protect tool surface is intentionally narrow: no live RTSP, no two-way audio
 
 ## Stub mode
 
-In stub mode, the Protect backend exposes two fake cameras (one of which is a doorbell), a small stream of fake motion and smart-detection events, and fake JPEG bytes for snapshots and thumbnails. Every destructive tool persists in the in-memory state for the lifetime of the process.
+In stub mode, the Protect backend exposes two fake cameras (one of which is a doorbell), a chime with two ringtones, a small stream of fake motion and smart-detection events, and fake JPEG bytes for snapshots and thumbnails. Every destructive tool persists in the in-memory state for the lifetime of the process.
 
 ## Notes on enums
 
@@ -75,4 +77,4 @@ The Protect tools require a UniFi Protect application running on the same gatewa
 
 The default `protect_api: internal` uses `/proxy/protect/api`, preserving existing behavior. On UniFi OS 5.x, a valid API key may receive 401 from that internal endpoint while Network works. Set `UNIFI_PROTECT_API=integration` for a legacy single-controller deployment, or `protect_api: integration` on the controller in multi-site YAML, to use `/proxy/protect/integration/v1` instead. This was verified by a field reporter on two UniFi OS 5.1.31 consoles (Network 10.6.101): camera list/details and snapshots worked with the same API key.
 
-The Integration API v1 does **not** expose the event, recording or event-thumbnail endpoints used by this module. Those tools return a clear error in integration mode. Camera update endpoints on that surface have not been verified on live hardware; use read-only mode if only camera reads are needed. There is no automatic fallback to the internal API because that could change the authentication surface without the operator's choice.
+The Integration API v1 does **not** expose the event, recording or event-thumbnail endpoints used by this module, and does not list ringtones: `list_chimes` then shows only the ringtone ids already in use. Those tools return a clear error in integration mode. Camera update endpoints on that surface have not been verified on live hardware; use read-only mode if only camera reads are needed. There is no automatic fallback to the internal API because that could change the authentication surface without the operator's choice.

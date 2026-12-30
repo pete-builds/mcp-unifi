@@ -88,6 +88,9 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "set_radio_min_rssi",
         "set_radio_channel",
         "rename_device",
+        "set_device_led",
+        "set_etherlighting",
+        "set_etherlighting_colors",
         # ipv6
         "set_wan_ipv6",
         "set_lan_ipv6",
@@ -102,6 +105,7 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "set_camera_recording_mode",
         "set_camera_privacy_mode",
         "set_motion_sensitivity",
+        "set_chime_ring",
         "provision_camera",
         # Phase 4 destructive (UCG-Fiber security/VPN settings)
         "set_guest_portal",
