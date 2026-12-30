@@ -54,7 +54,7 @@ Where the bundle runs, compared to a hand-edited `claude_desktop_config.json` po
 
 - Needs no JSON editing. Settings are entered in the extension's configuration form.
 - Marks the API key field sensitive in its manifest. Claude Desktop [stores such values](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) in the operating system's secure storage (Keychain, Credential Manager or the Linux keyring), not in a plaintext config file.
-- Keeps the audit log at `~/.mcp-unifi/audit.jsonl` (after 0.36.2; before that it went to the folder Claude Desktop started the server in).
+- Keeps the audit log at `~/.mcp-unifi/audit.jsonl` (since 0.37.0; before that it went to the folder Claude Desktop started the server in).
 - Sets `MCP_TRANSPORT=stdio` for you, so there is no transport setting to get wrong.
 
 For macOS and Windows today, and whenever you'd rather hand-edit `claude_desktop_config.json`, see the [Claude Desktop recipe](/mcp-unifi/recipes/claude-desktop/).
