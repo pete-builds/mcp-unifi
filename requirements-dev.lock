@@ -451,9 +451,9 @@ cryptography==50.0.2 \
     #   -r requirements.in
     #   joserfc
     #   pyjwt
-cyclopts==5.10.0 \
-    --hash=sha256:616becab116d5796c3a75b87b325927e3901ad5a5fdb764a307056a13ec27b90 \
-    --hash=sha256:7e9d2318ad4c2ed367ca7737d8ac92d05ddd5080bc91e72f296cfe0bd2d04587
+cyclopts==5.11.0 \
+    --hash=sha256:0437fe145414a36715b3583862e5c9ffa9dce4a18e0e5560ab82ce87b50d519a \
+    --hash=sha256:794f385ecd8f2b7194fd28eef6c2e8871e474e37e2b176fbe14dffc598062716
     # via fastmcp-slim
 dnspython==2.9.2 \
     --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
