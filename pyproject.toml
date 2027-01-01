@@ -21,10 +21,10 @@ classifiers = [
     "Topic :: System :: Networking",
 ]
 dependencies = [
-    "fastmcp==4.2.10",
+    "fastmcp==4.2.11",
     "httpx==0.29.0",
     "uvicorn==0.58.0",
-    "python-dotenv==1.2.4",
+    "python-dotenv==1.2.5",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "pyyaml==6.0.5",
@@ -52,7 +52,7 @@ dev = [
     "ruff==0.17.8",
     "mypy==2.5.0",
     "types-PyYAML==6.0.12.20261226",
-    "hypothesis==6.177.1",
+    "hypothesis==6.179.0",
 ]
 
 [project.scripts]
