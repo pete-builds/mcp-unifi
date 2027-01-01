@@ -1,0 +1,250 @@
+"""The Docker smoke check removes only what it started and passes only what it ran.
+
+Every test runs against a fake ``docker`` command. No test starts, stops or
+looks at a real container.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.test_docs_drift import CI_WORKFLOW, smoke_docker_install
+
+#: A ``docker`` that keeps its containers in a JSON file and logs each call.
+FAKE_DOCKER = """#!{python}
+import json, pathlib, sys, time
+home = pathlib.Path({home!r})
+state = json.loads((home / "state.json").read_text())
+args = sys.argv[1:]
+with (home / "calls.jsonl").open("a") as log:
+    log.write(json.dumps(args) + "\\n")
+
+def save():
+    (home / "state.json").write_text(json.dumps(state))
+
+def options(name):
+    return [args[i + 1] for i, arg in enumerate(args) if arg == name]
+
+if args[0] == "ps":
+    wanted = options("--filter")
+    for name, box in state["containers"].items():
+        facts = [f"publish={{box['publish']}}", f"label={{box['label']}}"]
+        if all(one in facts for one in wanted):
+            print(name)
+elif args[0] == "rm":
+    del state["containers"][args[-1]]
+    save()
+elif args[0] == "run" and "--entrypoint" in args:
+    time.sleep(state["client_seconds"])
+    print("tools/list answered")
+elif args[0] == "run":
+    token = [v.split("=", 1)[1] for v in options("-e") if "AUTH_TOKENS=" in v]
+    if token == [""]:
+        print(state["refusal"], file=sys.stderr)
+        time.sleep(state["refusal_seconds"])
+        sys.exit(state["refusal_code"])
+    label = (options("--label") or [""])[0]
+    state["containers"][f"made{{len(state['containers'])}}"] = {{"publish": 3714, "label": label}}
+    save()
+elif args[:2] == ["compose", "up"]:
+    import os
+    override = json.loads(pathlib.Path(os.environ["COMPOSE_FILE"].split(os.pathsep)[1]).read_text())
+    own = override["services"]["mcp-unifi"]
+    (key, value), = own["labels"].items()
+    state["containers"]["composed"] = {{"publish": 3714, "label": f"{{key}}={{value}}"}}
+    save()
+"""
+
+LIVE = {"publish": 3714, "label": "somebody=else"}
+RUN = (
+    "docker run --rm -p 3714:3714 \\\n  -e STUB_MODE=true \\\n"
+    '  -e MCP_UNIFI_AUTH_TOKENS="$MCP_UNIFI_TOKEN" \\\n  ghcr.io/pete-builds/mcp-unifi:latest'
+)
+PAGE = f"# Title\n\n## Quickstart\n\n```bash\n{RUN}\n```\n"
+
+
+class Docker:
+    """The fake's state, for a test to set and read."""
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        self.write(
+            containers={},
+            client_seconds=0,
+            refusal=f"ConfigurationError: {smoke_docker_install.STARTUP_REFUSAL}.",
+            refusal_code=1,
+            refusal_seconds=0,
+        )
+
+    def read(self) -> dict[str, Any]:
+        state: dict[str, Any] = json.loads((self.home / "state.json").read_text())
+        return state
+
+    def write(self, **changes: Any) -> None:
+        held = self.read() if (self.home / "state.json").exists() else {}
+        (self.home / "state.json").write_text(json.dumps({**held, **changes}))
+
+    def calls(self) -> list[list[str]]:
+        log = self.home / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@pytest.fixture
+def docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Docker]:
+    """A fake docker first on PATH, and a repository with one documented command."""
+    home = tmp_path / "fake"
+    home.mkdir()
+    fake = home / "docker"
+    fake.write_text(FAKE_DOCKER.format(python=sys.executable, home=str(home)))
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{home}:/usr/bin:/bin")
+    repo = tmp_path / "repo"
+    (repo / "docs/site/src").mkdir(parents=True)
+    (repo / "README.md").write_text(PAGE)
+    (repo / ".env.example").write_text("A=1\nMCP_UNIFI_AUTH_TOKENS=\n")
+    monkeypatch.setattr(smoke_docker_install, "REPO_ROOT", repo)
+    monkeypatch.setattr(smoke_docker_install, "START_SECONDS", 5.0)
+    with smoke_docker_install.socket.socket() as probe:
+        probe.bind(("", 0))
+        monkeypatch.setattr(smoke_docker_install, "PORT", probe.getsockname()[1])
+    monkeypatch.setattr(
+        smoke_docker_install, "status", lambda path: 200 if path == "/health" else 401
+    )
+    monkeypatch.setattr(smoke_docker_install.runnable_examples, "__defaults__", ({},))
+    yield Docker(home)
+
+
+def test_only_containers_of_this_run_are_removed(docker: Docker) -> None:
+    own = {"publish": 3714, "label": smoke_docker_install.LABEL}
+    docker.write(containers={"live": LIVE, "ours": own})
+    smoke_docker_install.stop()
+    assert list(docker.read()["containers"]) == ["live"]
+
+
+@pytest.mark.parametrize("seen_by", ["docker", "the host"])
+def test_a_port_in_use_stops_the_check_before_it_starts_anything(
+    docker: Docker, seen_by: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with smoke_docker_install.socket.socket() as other:
+        if seen_by == "docker":
+            port = smoke_docker_install.PORT
+            docker.write(containers={"live": {**LIVE, "publish": port}})
+        else:
+            other.bind(("", 0))
+            other.listen()
+            monkeypatch.setattr(smoke_docker_install, "PORT", other.getsockname()[1])
+        before = docker.read()
+        with pytest.raises(SystemExit, match="in use"):
+            smoke_docker_install.main("image:ci")
+    assert docker.read() == before
+    assert all(call[0] == "ps" for call in docker.calls())
+
+
+def test_a_whole_run_leaves_other_containers_and_tags_alone(docker: Docker) -> None:
+    docker.write(containers={"other": {"publish": 1, "label": "somebody=else"}})
+    smoke_docker_install.main("image:ci")
+    assert list(docker.read()["containers"]) == ["other"]
+    tag = smoke_docker_install.TAG
+    calls = docker.calls()
+    assert [c for c in calls if c[0] in ("tag", "rmi")] == [["tag", "image:ci", tag], ["rmi", tag]]
+    assert not any("ghcr.io" in arg for call in calls for arg in call)
+    assert ["compose", "up", "-d"] in calls and ["compose", "down"] in calls
+    assert not (smoke_docker_install.REPO_ROOT / ".env").exists()
+
+
+def test_another_server_on_the_port_does_not_pass_for_ours(docker: Docker) -> None:
+    """``/health`` answers, but no container of this run is there."""
+    assert smoke_docker_install.starts("true", {}) is False
+
+
+def test_our_tag_is_removed_when_an_example_fails(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(smoke_docker_install, "status", lambda path: 200)
+    with pytest.raises(SystemExit, match="without a token gave 200"):
+        smoke_docker_install.main("image:ci")
+    assert docker.read()["containers"] == {}
+    assert docker.calls()[-1] == ["rmi", smoke_docker_install.TAG]
+
+
+def test_the_control_accepts_the_token_error(docker: Docker) -> None:
+    smoke_docker_install.control(smoke_docker_install.as_run(RUN))
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"refusal": "docker: no such image", "refusal_code": 125},
+        {"refusal_code": 0},
+        {"refusal_seconds": 20},
+    ],
+    ids=["docker failed", "it did not fail", "it never ended"],
+)
+def test_the_control_accepts_nothing_else(
+    docker: Docker, state: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.write(**state)
+    monkeypatch.setattr(smoke_docker_install, "START_SECONDS", 1.0)
+    with pytest.raises(SystemExit, match="control failed"):
+        smoke_docker_install.control(smoke_docker_install.as_run(RUN))
+
+
+def test_a_client_that_hangs_fails_the_check(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.write(client_seconds=20)
+    monkeypatch.setattr(smoke_docker_install, "DOCKER_SECONDS", 2.0)
+    with pytest.raises(SystemExit, match="in time"):
+        smoke_docker_install.check(
+            "x", smoke_docker_install.as_run(RUN), {"MCP_UNIFI_TOKEN": "t"}, "t"
+        )
+    assert docker.read()["containers"] == {}
+
+
+@pytest.mark.parametrize(
+    ("right", "wrong"),
+    [
+        ("STUB_MODE=true", "STUB_MOD=true"),
+        ("STUB_MODE=true", "STUB_MODE=false"),
+        ("pete-builds/mcp-unifi:latest", "pete-build/mcp-unifi:latest"),
+        ("mcp-unifi:latest", "mcp-unifi"),
+        ("--rm", "--rm -v ./a:/a"),
+    ],
+)
+def test_an_example_that_cannot_be_run_fails(docker: Docker, right: str, wrong: str) -> None:
+    page = smoke_docker_install.REPO_ROOT / "README.md"
+    assert smoke_docker_install.runnable_examples([page]) == {RUN: "README.md"}
+    page.write_text(PAGE + PAGE.replace(right, wrong))
+    with pytest.raises(SystemExit, match=r"README\.md"):
+        smoke_docker_install.runnable_examples([page])
+
+
+def test_the_skip_list_names_exactly_one_command_each(docker: Docker) -> None:
+    page = smoke_docker_install.REPO_ROOT / "README.md"
+    broken = PAGE.replace("STUB_MODE=true", "STUB_MODE=false")
+    skip = {("README.md", "Quickstart"): "needs a gateway"}
+    page.write_text(broken)
+    assert smoke_docker_install.runnable_examples([page], skip) == {}
+    page.write_text(broken + broken)
+    with pytest.raises(SystemExit, match="NOT_RUN does not name it"):
+        smoke_docker_install.runnable_examples([page], skip)
+    page.write_text("nothing here\n")
+    with pytest.raises(SystemExit, match="no longer have"):
+        smoke_docker_install.runnable_examples([page], skip)
+
+
+def test_ci_lints_the_script_and_limits_its_time() -> None:
+    ci = CI_WORKFLOW.read_text(encoding="utf-8")
+    script = "scripts/smoke_docker_install.py"
+    for tool in ("ruff check", "ruff format --check", "mypy"):
+        (line,) = [one for one in ci.splitlines() if f"run: {tool} " in one]
+        assert script in line, f"{tool} does not read {script}"
+    job = ci[ci.index("  build-and-scan:") :]
+    assert "    timeout-minutes: " in job[: job.index("    steps:")]
+    assert "        timeout-minutes: " in job[job.index("Documented Docker installs") :]

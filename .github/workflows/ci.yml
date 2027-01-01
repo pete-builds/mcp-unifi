@@ -97,13 +97,13 @@ jobs:
           pip install -e . --no-deps
 
       - name: Ruff (lint)
-        run: ruff check src tests evals scripts/probe_integration_api.py
+        run: ruff check src tests evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
 
       - name: Ruff (format check)
-        run: ruff format --check src tests evals scripts/probe_integration_api.py
+        run: ruff format --check src tests evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
 
       - name: Mypy (strict)
-        run: mypy src/mcp_unifi evals scripts/probe_integration_api.py
+        run: mypy src/mcp_unifi evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
 
   test:
     name: Tests + Coverage
@@ -142,6 +142,7 @@ jobs:
   build-and-scan:
     name: Build image + Trivy scan
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [lint-and-type, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,4 +205,5 @@ jobs:
       # Last, so that a broken example cannot keep the scans above from running.
       # It carries its own control: without a token the server must not start.
       - name: Documented Docker installs reach a working tools/list
+        timeout-minutes: 12
         run: python3 scripts/smoke_docker_install.py mcp-unifi:ci
