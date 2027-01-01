@@ -200,3 +200,8 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
+      # Last, so that a broken example cannot keep the scans above from running.
+      # It carries its own control: without a token the server must not start.
+      - name: Documented Docker installs reach a working tools/list
+        run: python3 scripts/smoke_docker_install.py mcp-unifi:ci
