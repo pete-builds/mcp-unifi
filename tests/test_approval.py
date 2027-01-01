@@ -1726,6 +1726,33 @@ async def test_a_controller_that_hangs_does_not_hold_the_question_back(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_a_policy_lookup_that_fails_says_so(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not "pass the id": the agent may have, and the controller is what did not answer."""
+    policy, _ = await _two_policies(stub_state)
+    server = _server(stub_state)
+    call = {"policy": policy["id"], "enabled": False}
+    registry = _gate(server)._registry
+    assert registry is not None
+
+    async def _down() -> Any:
+        raise UniFiError("controller unreachable")
+
+    monkeypatch.setattr(registry.get("default"), "list_v1_firewall_policies", _down)
+    async with Client(server, elicitation_handler=Person()) as client:
+        down = await client.call_tool("update_firewall_policy", call, raise_on_error=False)
+        monkeypatch.undo()
+        unknown = await client.call_tool(
+            "update_firewall_policy", {**call, "policy": "No such policy"}, raise_on_error=False
+        )
+    assert "could not be asked" in _text(down)
+    assert "pass the id" not in _text(down)
+    assert "List the records and pass the id" in _text(unknown)
+    assert "could not be asked" not in _text(unknown)
+
+
 async def _two_policies(stub: StubState) -> tuple[dict[str, Any], dict[str, Any]]:
     """Two editable zone policies, ``Allow Plex`` and ``Other``."""
     stub.zone_firewall.migrate()
@@ -2688,7 +2715,7 @@ async def test_a_clock_set_back_does_not_delay_the_retry(
 async def test_a_deadline_does_not_depend_on_the_system_clock(
     system: float, tool: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An answer in time counts, and a late one does not, whatever the clock was set to."""
+    """A late answer never counts. One in time does, unless the clock was set past its end."""
     network = _lab_network(stub_state)
     call = CREATE_VLAN if tool == "create_vlan" else {"network_id": network["_id"]}
     async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
@@ -2700,7 +2727,73 @@ async def test_a_deadline_does_not_depend_on_the_system_clock(
         in_time = await _first_leg(client, tool, call)
         _clocks(monkeypatch, system=system, elapsed=290)
         done = await _retry(client, tool, call, in_time.request_state, ACCEPT_WIRE)
-    assert not done.is_error, _text(done)
+    assert done.is_error is (system > 0), _text(done)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["create_vlan", "delete_vlan"])
+async def test_an_answer_does_not_outlive_its_minutes_while_the_computer_sleeps(
+    tool: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asleep, the system clock moves on and ``time.monotonic`` stands still."""
+    network = _lab_network(stub_state)
+    call = CREATE_VLAN if tool == "create_vlan" else {"network_id": network["_id"]}
+    before = _vlan_count(stub_state)
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, tool, call)
+        _clocks(monkeypatch, system=301)
+        late = await _retry(client, tool, call, first.request_state, ACCEPT_WIRE)
+    assert late.is_error and "expired" in _text(late)
+    assert _vlan_count(stub_state) == before
+
+
+def test_a_question_about_a_preview_ends_with_the_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Asked 200 seconds after the preview, it has 100 left on both clocks."""
+
+    async def run() -> str:
+        return "{}"
+
+    pending = _pending.reset_pending_actions().put("delete_vlan", "default", {"_id": "x"}, run)
+    _clocks(monkeypatch, elapsed=200)
+    _, ticket = ApprovalTickets().issue(digest="d", client_id=None, pending=pending)
+    _clocks(monkeypatch, system=299)
+    assert not ticket.expired()
+    _clocks(monkeypatch, system=301)
+    assert ticket.expired()
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_answer_does_not_count_after_a_sleep(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def asleep_then_yes(*_args: Any) -> Any:
+        _clocks(monkeypatch, system=approval.ELICIT_TIMEOUT_SECONDS + 1)
+        return APPROVE
+
+    async with Client(
+        _server(stub_state), mode=LEGACY, elicitation_handler=asleep_then_yes
+    ) as client:
+        result = await client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False)
+    assert "no answer to the approval prompt within" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_the_recorder_is_due_at_once_after_a_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=300)
+    _abandon(gate, 1)
+    gate._schedule_sweep()
+    _clocks(monkeypatch, system=301)
+    assert gate.tickets.claim_due() is not None
+    gate.tickets._recording.clear()
+    gate._schedule_sweep()
+    assert gate._timer is not None
+    try:
+        assert gate._timer.when() - asyncio.get_running_loop().time() < 2
+    finally:
+        gate._timer.cancel()
 
 
 @pytest.mark.asyncio
@@ -2730,13 +2823,15 @@ async def test_every_question_keeps_its_own_deadline(
     sink.write = real_write  # type: ignore[method-assign]
     _clocks(monkeypatch, system=system)
     gate._schedule_sweep()
+    # Set a day forward, the clock ends the fourth question too.
+    left = 0 if system > 0 else 1
     for _ in range(100):
-        if len(due) == 1:
+        if len(due) == left:
             break
         await asyncio.sleep(0.02)
-    assert len(_approval_records(path)) == 3
+    assert len(_approval_records(path)) == 4 - left
     ticket = due.take(waiting)
-    assert ticket is not None and not ticket.expired()
+    assert (ticket is not None and not ticket.expired()) is bool(left)
 
 
 @pytest.mark.asyncio
@@ -2744,13 +2839,15 @@ async def test_every_question_keeps_its_own_deadline(
 async def test_the_recorder_wakes_at_the_deadline_whatever_the_system_clock_says(
     system: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """After its own seconds at the latest, and at once if the clock was set past its end."""
     gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=5)
     _abandon(gate, 1)
     _clocks(monkeypatch, system=system)
     gate._schedule_sweep()
     assert gate._timer is not None
+    earliest, latest = (-1, 2) if system > 0 else (4, 6)
     try:
-        assert 4 < gate._timer.when() - asyncio.get_running_loop().time() < 6
+        assert earliest < gate._timer.when() - asyncio.get_running_loop().time() < latest
     finally:
         gate._timer.cancel()
 

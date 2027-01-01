@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A restore too big to approve now says what to do (#368).** The refusal said to use smaller steps, which a restore cannot do. It now says to make some of the changes with their own tools first, or to run that restore in token mode.
-- **A question's deadline does not depend on the system clock (#368).** The same is true for the 5 minutes that a preview token is valid.
+- **Setting the clock back no longer gives a question or a preview token more time (#368).** Both end after 5 minutes, also when the computer was asleep in between. If the clock is set forward past that time, ask or preview again.
 - **A cancelled recorder of unanswered approval questions starts again by itself (#292).** With `MCP_UNIFI_APPROVAL=elicit`, a background task writes an audit record for each question nobody answers. If that task was cancelled while the server kept running, the records waited until the next tool call. It now tries again after 30 seconds.
 
 ## [0.37.0] - 2026-12-29

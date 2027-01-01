@@ -246,6 +246,39 @@ def test_an_expired_preview_frees_its_slot(
     assert _put(registry).token in registry
 
 
+@pytest.mark.parametrize(("system", "valid"), [(301, False), (299, True), (-86_400, True)])
+def test_a_token_does_not_outlive_its_minutes_while_the_computer_sleeps(
+    system: float, valid: bool, identity: _Identity, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asleep, the system clock moves on and ``time.monotonic`` stands still."""
+    registry = reset_pending_actions()
+    identity.client_id = "alice"
+    token = _put(registry).token
+    monkeypatch.setattr(
+        _pending,
+        "time",
+        SimpleNamespace(time=lambda: time.time() + system, monotonic=time.monotonic),
+    )
+    assert (registry.claim(token) is not None) is valid
+
+
+@pytest.mark.parametrize("system", [0, -86_400])
+def test_a_clock_set_back_does_not_revive_a_token(
+    system: float, identity: _Identity, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = reset_pending_actions()
+    identity.client_id = "alice"
+    token = _put(registry).token
+    monkeypatch.setattr(
+        _pending,
+        "time",
+        SimpleNamespace(
+            time=lambda: time.time() + system, monotonic=lambda: time.monotonic() + 301
+        ),
+    )
+    assert registry.claim(token) is None
+
+
 async def test_a_refused_preview_reaches_the_caller_and_touches_nothing(
     stub_server: FastMCP, stub_state: StubState, identity: _Identity
 ) -> None:

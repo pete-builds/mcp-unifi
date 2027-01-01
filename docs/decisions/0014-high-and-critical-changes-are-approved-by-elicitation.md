@@ -96,7 +96,9 @@ the gate does not trust them. The first leg stores a ticket in process memory
 under a random single-use nonce: the SHA-256 of the canonical JSON of the tool
 name, the arguments, the caller's `client_id` and the controller the call
 resolves to, and a deadline 300 seconds out. The state carries the nonce and the
-digest. A question's deadline does not depend on the system clock.
+digest. A question ends when either of two clocks says so: the system clock,
+which can be set back, or the monotonic clock, which can stand still while the
+computer sleeps. A clock set forward can only mean asking again.
 The retry runs only if the nonce is known and unused, the ticket has not
 expired, the caller is the same client, and the retry's own digest equals both
 the ticket's and the state's. The nonce is consumed on the first retry

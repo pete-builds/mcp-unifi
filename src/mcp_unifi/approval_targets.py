@@ -129,13 +129,20 @@ def _shorten(value: Any) -> Any:
     return value[:MAX_SHOWN_CHARS] + TRUNCATION_MARKER.format(length=len(value))
 
 
+class TargetLookupError(Exception):
+    """The controller could not be asked for its records."""
+
+
 async def read_target(
     registry: ControllerRegistry, tool_name: str, arguments: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
     """The id of the record ``tool_name`` is about to change, and what to show of it.
 
-    ``None`` when the record does not exist, the name is ambiguous or the
-    controller did not answer within :data:`LOOKUP_TIMEOUT_SECONDS`. Never raises.
+    ``None`` when the record does not exist or the name is ambiguous.
+
+    Raises:
+        TargetLookupError: the lookup failed, or took longer than
+            :data:`LOOKUP_TIMEOUT_SECONDS`.
     """
     spec = RECORD_TARGETS[tool_name]
     ref = str(arguments.get(spec.argument, ""))
@@ -151,9 +158,9 @@ async def read_target(
             matches = [
                 r for r in records if isinstance(r, dict) and ref in [r.get(k) for k in spec.keys]
             ]
-    except Exception:
+    except Exception as exc:
         logger.exception("the record to approve could not be read", extra={"tool": tool_name})
-        return None
+        raise TargetLookupError(tool_name) from exc
     if len(matches) != 1:
         return None
     record = matches[0]
@@ -162,4 +169,11 @@ async def read_target(
     return record_id, {"id": record_id, **shown}
 
 
-__all__ = ["RECORD_TARGETS", "RecordTarget", "bound_record_id", "bound_to", "read_target"]
+__all__ = [
+    "RECORD_TARGETS",
+    "RecordTarget",
+    "TargetLookupError",
+    "bound_record_id",
+    "bound_to",
+    "read_target",
+]

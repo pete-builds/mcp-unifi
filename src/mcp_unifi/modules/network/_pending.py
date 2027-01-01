@@ -42,10 +42,9 @@ Design notes
   backend call, then hands it to the registry. This keeps the registry
   ignorant of resource shape — it only knows "run this when the user
   confirms."
-* ``time.monotonic`` would be slightly safer against wall-clock jumps, but
-  tests need to express "the token is expired" by advancing the clock, and
-  monkeypatching ``time.time`` is the established pattern in this repo.
-  Using ``time.time`` here keeps that pattern intact.
+* A token is valid only while two clocks agree that it is. ``time.monotonic``
+  stands still while the computer sleeps, and ``time.time`` can be set back;
+  either one alone would let a token outlive its five minutes.
 * A token belongs to the client that asked for the preview. ``put`` records
   the authenticated ``client_id`` (``None`` on stdio or with auth off) and
   :meth:`PendingActionsRegistry.claim` only hands the action to that same
@@ -166,8 +165,8 @@ class PendingAction:
         resource: Snapshot of the resource at preview time. Always carries
             ``_id`` plus whatever subset of fields the tool considered
             user-facing (name, ssid, mac, etc.).
-        expires_at: Wall-clock epoch seconds shown to the caller as the expiry.
-            For display only: ``deadline`` decides.
+        expires_at: ``time.time()`` value at which the token stops being
+            valid, shown to the caller as the expiry.
         executor: Async callable that performs the actual mutation and
             returns the same JSON string the legacy delete tool returned.
         issuer: Authenticated ``client_id`` that requested the preview, or
@@ -178,7 +177,8 @@ class PendingAction:
             this action, or ``None`` when it was queued outside an audited
             call (tests, direct registry use). The confirm record carries it.
         deadline: ``time.monotonic()`` value at which the token stops being
-            valid. Lazy sweeps drop tokens whose deadline has passed.
+            valid, if ``expires_at`` has not passed first (:meth:`expired`).
+            Lazy sweeps drop expired tokens.
     """
 
     token: str
@@ -191,6 +191,10 @@ class PendingAction:
     issuer_known: bool = True
     operation_id: str | None = None
     deadline: float = field(kw_only=True)
+
+    def expired(self) -> bool:
+        """True once either clock is past the end: see the module docstring."""
+        return self.deadline <= time.monotonic() or self.expires_at <= time.time()
 
     def expires_at_iso(self) -> str:
         """Return ``expires_at`` formatted as ISO 8601 UTC."""
@@ -247,8 +251,7 @@ class PendingActionsRegistry:
 
     def _sweep(self) -> None:
         """Drop expired tokens. Called from every public access path."""
-        now = time.monotonic()
-        expired = [tok for tok, act in self._actions.items() if act.deadline <= now]
+        expired = [tok for tok, act in self._actions.items() if act.expired()]
         for tok in expired:
             self._actions.pop(tok, None)
 

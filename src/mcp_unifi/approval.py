@@ -137,7 +137,12 @@ from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
-from mcp_unifi.approval_targets import RECORD_TARGETS, bound_to, read_target
+from mcp_unifi.approval_targets import (
+    RECORD_TARGETS,
+    TargetLookupError,
+    bound_to,
+    read_target,
+)
 from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, recordable
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
@@ -646,9 +651,11 @@ class ApprovalTicket:
 
     digest: str
     client_id: str | None
-    #: ``time.monotonic()`` value after which no answer counts. Set when the
-    #: question is asked; the system clock has no part in it.
+    #: ``time.monotonic()`` and ``time.time()`` values after which no answer
+    #: counts. Whichever passes first ends the question: the first clock stands
+    #: still while the computer sleeps, and the second can be set back.
     deadline: float
+    expires_at: float
     #: The queued preview action this approval would execute, if any.
     pending_token: str | None = None
     #: The call asked about, kept so an abandoned question can be recorded:
@@ -662,16 +669,19 @@ class ApprovalTicket:
     #: Id of the record the person was shown, if the gate looked one up.
     record_id: str | None = None
 
+    def seconds_left(self) -> float:
+        return min(self.deadline - time.monotonic(), self.expires_at - time.time())
+
     def expired(self) -> bool:
-        return self.deadline <= time.monotonic()
+        return self.seconds_left() <= 0
 
 
 class ApprovalTickets:
     """Single-use, expiring, bounded store of outstanding approval questions.
 
     In process memory on purpose: a restart forgets every ticket, and a retry
-    that arrives after one is refused. Every deadline is on ``time.monotonic``,
-    as the preview registry's are.
+    that arrives after one is refused. Every question ends on two clocks, as
+    the preview registry's tokens do (:meth:`ApprovalTicket.expired`).
 
     A ticket that expires unanswered stays in the store until its abandonment
     record is written: the gate's recorder claims it (:meth:`claim_due`),
@@ -731,13 +741,15 @@ class ApprovalTickets:
                 f"{self._max_per_client} per client, {self._max_total} in all). Answer "
                 f"or abandon them and try again after {int(self._ttl)} seconds"
             )
-        deadline = time.monotonic() + self._ttl
+        deadline, expires_at = time.monotonic() + self._ttl, time.time() + self._ttl
         if pending is not None:
             deadline = min(deadline, pending.deadline)
+            expires_at = min(expires_at, pending.expires_at)
         ticket = ApprovalTicket(
             digest=digest,
             client_id=client_id,
             deadline=deadline,
+            expires_at=expires_at,
             pending_token=pending.token if pending is not None else None,
             tool=tool,
             arguments=audit_snapshot(arguments or {}),
@@ -796,11 +808,9 @@ class ApprovalTickets:
         return (False, None) if entry is None else (True, entry[1])
 
     def next_expiry(self) -> float | None:
-        """``time.monotonic()`` value at the next unclaimed question's deadline, or ``None``."""
-        return min(
-            (t.deadline for n, t in self._tickets.items() if n not in self._recording),
-            default=None,
-        )
+        """``time.monotonic()`` value at the next unclaimed question's end, or ``None``."""
+        left = [t.seconds_left() for n, t in self._tickets.items() if n not in self._recording]
+        return time.monotonic() + min(left) if left else None
 
     @property
     def ttl_seconds(self) -> float:
@@ -1120,16 +1130,25 @@ class ApprovalMiddleware(Middleware):
             record_id, target = None, None
             looked_up = self._registry is not None and tool_name in RECORD_TARGETS
             if self._registry is not None and looked_up:
-                found = await read_target(self._registry, tool_name, arguments)
+                # Without an id, a yes to a name alone could land on any record
+                # that has the name by then, so there is nothing to ask about.
+                by_name = RECORD_TARGETS[tool_name].by_name
+                try:
+                    found = await read_target(self._registry, tool_name, arguments)
+                except TargetLookupError as exc:
+                    found = None
+                    if by_name:
+                        raise _Refused(
+                            "the controller could not be asked which record this call names. "
+                            "Try again when it answers"
+                        ) from exc
                 if found is not None:
                     record_id, target = found
-                elif RECORD_TARGETS[tool_name].by_name:
-                    # A yes to a name alone could land on any record that has
-                    # the name by then, so there is nothing to ask about.
+                elif by_name:
                     raise _Refused(
                         "the server could not look up the record this call names: it does "
-                        "not exist, its name is not unique, or the controller did not "
-                        "answer. List the records and pass the id"
+                        "not exist, or its name is not unique. List the records and pass "
+                        "the id"
                     )
             prompt = _prompt_or_refuse(
                 tool_name=tool_name,
@@ -1222,6 +1241,11 @@ class ApprovalMiddleware(Middleware):
 
     async def _ask_handshake(self, fastmcp_context: Context, prompt: str) -> tuple[bool, str]:
         """Push ``elicitation/create`` and wait, bounded, for the answer."""
+        too_late = (
+            False,
+            f"no answer to the approval prompt within {int(self._timeout)} seconds",
+        )
+        expires_at = time.time() + self._timeout
         try:
             with anyio.fail_after(self._timeout):
                 answer = await fastmcp_context.session.elicit(
@@ -1230,14 +1254,15 @@ class ApprovalMiddleware(Middleware):
                     related_request_id=fastmcp_context.request_id,
                 )
         except TimeoutError:
-            return False, f"no answer to the approval prompt within {int(self._timeout)} seconds"
+            return too_late
         except Exception as exc:
             logger.warning(
                 "approval prompt failed in the client",
                 extra={"error_type": type(exc).__name__},
             )
             return False, "the client could not show the approval prompt"
-        return read_answer(answer)
+        # The wait above stands still while the computer sleeps.
+        return too_late if expires_at <= time.time() else read_answer(answer)
 
     def _ask_modern(
         self,
