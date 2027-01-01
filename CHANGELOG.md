@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Status LEDs and Etherlighting.** `set_device_led` sets a device's LED state, color and brightness. `set_etherlighting` sets a switch's port light mode, behavior and brightness. `get_etherlighting_colors` and `set_etherlighting_colors` read and change the site's colors per link speed and per network. Settings left out keep their value. A switch without Etherlighting is refused, and an LED setting the device never reported comes back with a note, because the model may lack that light. Run on a UDM-SE with Network 11.1.65: each change was stored, read back and restored.
 - **Touchscreens.** `set_device_screen` sets one switch's screen brightness, idle timeout, night mode hours and rotation, or returns it to the site defaults. `set_screen_defaults` sets those defaults and turns the screens or their touch input on or off.
 
+### Fixed
+
+- **A cancelled recorder of unanswered approval questions starts again by itself (#292).** With `MCP_UNIFI_APPROVAL=elicit`, a background task writes an audit record for each question nobody answers. If that task was cancelled while the server kept running, the records waited until the next tool call. It now tries again after 30 seconds.
+
 ## [0.37.0] - 2026-12-29
 
 > **A reliability release.** A failed read no longer looks like "nothing there", a change that was cut off finishes or rolls back, and secrets nobody has listed yet are hidden. Tested against the simulator and mocked controllers; only read calls and secret hiding have been checked on a real console, with 0.36.2.

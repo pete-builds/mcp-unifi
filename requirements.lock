@@ -271,9 +271,9 @@ cryptography==50.0.2 \
     #   -r requirements.in
     #   joserfc
     #   pyjwt
-cyclopts==5.10.0 \
-    --hash=sha256:616becab116d5796c3a75b87b325927e3901ad5a5fdb764a307056a13ec27b90 \
-    --hash=sha256:7e9d2318ad4c2ed367ca7737d8ac92d05ddd5080bc91e72f296cfe0bd2d04587
+cyclopts==5.11.0 \
+    --hash=sha256:0437fe145414a36715b3583862e5c9ffa9dce4a18e0e5560ab82ce87b50d519a \
+    --hash=sha256:794f385ecd8f2b7194fd28eef6c2e8871e474e37e2b176fbe14dffc598062716
     # via fastmcp-slim
 dnspython==2.9.2 \
     --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
@@ -804,9 +804,9 @@ rpds-py==2026.12.2 \
     # via
     #   jsonschema
     #   referencing
-sse-starlette==5.0.0 \
-    --hash=sha256:b661fdea3bca44a2f5e3c0bfdcdab74437ae2562351e65dd14322acbe27608fd \
-    --hash=sha256:de880ef8eb8e4385ef5eac4f45a6a017096635e50a18853d4b14cbf8de205695
+sse-starlette==5.0.1 \
+    --hash=sha256:1304e33a72c74c4f226f8dd14a4954906689d0e634c56d9a047f53b0096e3dd3 \
+    --hash=sha256:78e5b6f2924cc1a2879421048b418fad44e67ed3a099f27154a2ba3628976990
     # via mcp
 starlette==1.11.2 \
     --hash=sha256:1b1fea89bb142be4c71d5f5570ad4f113a418c5909c5bb351a69a041a4cd89dc \

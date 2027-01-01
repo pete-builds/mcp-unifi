@@ -51,7 +51,7 @@ dev = [
     "respx==0.23.1",
     "ruff==0.17.8",
     "mypy==2.5.0",
-    "types-PyYAML==6.0.12.20261122",
+    "types-PyYAML==6.0.12.20261226",
     "hypothesis==6.177.1",
 ]
 
