@@ -48,10 +48,13 @@ LABEL = f"{LABEL_KEY}={RUN_ID}"
 #: What the server says when it refuses to start without a token.
 STARTUP_REFUSAL = "HTTP transport requires MCP_UNIFI_AUTH_TOKENS"
 
+#: What may stand between two words of a command: blanks and continued lines.
+_GAP = r"(?:[ \t]|\\[ \t]*\n)+"
+_DOCKER_RUN = rf"docker{_GAP}(?:container{_GAP})?run{_GAP}"
 #: A documented ``docker run`` command, with its continuation lines. Any image, so
 #: that a wrong image name is found and not skipped. A backtick before it makes it a
 #: mention in a sentence.
-DOCKER_RUN_RE = re.compile(r"(?<!`)docker[ \t]+run[ \t]+(?=[-\w\"$<])(?:[^\n]*\\[ \t]*\n)*[^\n]*")
+DOCKER_RUN_RE = re.compile(rf"(?<!`){_DOCKER_RUN}(?=[-\w\"$<])(?:[^\n]*\\[ \t]*\n)*[^\n]*")
 
 _DOCS = "docs/site/src/content/docs"
 #: The documented commands that are not run: (page, heading above it) -> why.
@@ -148,7 +151,7 @@ def status(path: str) -> int:
 
 def as_run(command: str) -> str:
     """The documented command with this run's label and image tag."""
-    labelled = re.sub(r"^docker\s+run", f"docker run --pull never --label {LABEL}", command)
+    labelled = re.sub(rf"^{_DOCKER_RUN}", f"docker run --pull never --label {LABEL} ", command)
     return labelled.replace(IMAGE, TAG)
 
 

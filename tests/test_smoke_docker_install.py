@@ -248,3 +248,30 @@ def test_ci_lints_the_script_and_limits_its_time() -> None:
     job = ci[ci.index("  build-and-scan:") :]
     assert "    timeout-minutes: " in job[: job.index("    steps:")]
     assert "        timeout-minutes: " in job[job.index("Documented Docker installs") :]
+
+
+#: Ways the start of the command can be written. The second one breaks in a shell, so
+#: the check has to find it too.
+SPELLINGS = {
+    "line-break-after-run": "docker run \\\n  --rm",
+    "spaces-after-the-backslash": "docker run \\  \n  --rm",
+    "container-run": "docker container run --rm",
+    "container-run-and-line-break": "docker container run \\\n  --rm",
+}
+
+
+@pytest.mark.parametrize("start", SPELLINGS.values(), ids=SPELLINGS.keys())
+def test_a_command_is_found_however_its_start_is_written(docker: Docker, start: str) -> None:
+    page = smoke_docker_install.REPO_ROOT / "README.md"
+    page.write_text(PAGE.replace("docker run --rm", start))
+    (match,) = smoke_docker_install.DOCKER_RUN_RE.finditer(page.read_text())
+    assert match[0].startswith(start) and match[0].endswith("mcp-unifi:latest")
+    (command,) = smoke_docker_install.runnable_examples([page])
+    # Without the label the check could not find, and remove, its own container.
+    labelled = f"docker run --pull never --label {smoke_docker_install.LABEL} "
+    assert smoke_docker_install.as_run(command).startswith(labelled)
+
+
+@pytest.mark.parametrize("text", ["`docker run` starts it", "docker run\nit", "docker running -d"])
+def test_a_mention_in_a_sentence_is_not_a_command(text: str) -> None:
+    assert smoke_docker_install.DOCKER_RUN_RE.search(text) is None
