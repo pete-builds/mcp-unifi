@@ -9,7 +9,9 @@ if ``confirm_destructive_action`` goes back to an issuer-blind ``pop``.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -237,8 +239,10 @@ def test_an_expired_preview_frees_its_slot(
     registry = reset_pending_actions(ttl_seconds=10, max_per_client=1, max_total=10)
     identity.client_id = "alice"
     _put(registry)
-    now = _pending.time.time()
-    monkeypatch.setattr(_pending.time, "time", lambda: now + 11)
+    now = time.monotonic()
+    monkeypatch.setattr(
+        _pending, "time", SimpleNamespace(time=time.time, monotonic=lambda: now + 11)
+    )
     assert _put(registry).token in registry
 
 

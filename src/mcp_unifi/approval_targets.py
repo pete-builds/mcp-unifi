@@ -4,19 +4,52 @@ A preview tool resolves its own target before the person is asked. The other
 high and critical tools that change an existing record only receive its id, and
 a person cannot tell from an id which network or rule it is. For those the gate
 reads the record here, before it asks. Nothing in this module writes.
+
+The yes covers the record that was shown. A tool that also takes a name looks it
+up again when it runs, so the gate passes the shown id along
+(:func:`bound_to`) and the tool refuses any other record.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+import anyio
+
 from mcp_unifi.clients.zone_policy import find_by_id_or_name
 from mcp_unifi.dispatcher import ControllerRegistry, resolve_backend
+from mcp_unifi.untrusted import TRUNCATION_MARKER
 
 logger = logging.getLogger("mcp_unifi.approval")
+
+#: How long the lookup may take before the question is asked without it.
+LOOKUP_TIMEOUT_SECONDS: Final = 10.0
+
+#: Longest text shown for one field of the record. Real names are far shorter.
+MAX_SHOWN_CHARS: Final = 120
+
+#: Id of the record the person was shown, while the approved call runs.
+_BOUND_ID: ContextVar[str | None] = ContextVar("mcp_unifi_approved_record", default=None)
+
+
+@contextmanager
+def bound_to(record_id: str | None) -> Iterator[None]:
+    """Tie the run inside the block to the record the person was shown."""
+    reset = _BOUND_ID.set(record_id)
+    try:
+        yield
+    finally:
+        _BOUND_ID.reset(reset)
+
+
+def bound_record_id() -> str | None:
+    """The approved record's id, or ``None`` outside an approved run."""
+    return _BOUND_ID.get()
 
 
 @dataclass(frozen=True)
@@ -31,8 +64,10 @@ class RecordTarget:
     #: long list here could push a change past what one prompt may hold.
     fields: tuple[str, ...]
     module: Literal["network", "protect"] = "network"
-    #: The record field that ``argument`` is compared with.
-    key: str = "_id"
+    #: The record fields that hold its id. ``argument`` may equal any of them.
+    keys: tuple[str, ...] = ("_id",)
+    #: True when ``argument`` may also be the record's name.
+    by_name: bool = False
 
 
 _NETWORK = RecordTarget("network_id", "list_networks", ("name", "vlan", "ip_subnet"))
@@ -42,7 +77,9 @@ _TRAFFIC_RULE = RecordTarget(
 _TRAFFIC_ROUTE = RecordTarget(
     "route_id", "list_traffic_routes", ("description", "matching_target", "network_id", "enabled")
 )
-_CAMERA = RecordTarget("camera_id", "list_cameras", ("name", "mac"), module="protect", key="id")
+_CAMERA = RecordTarget(
+    "camera_id", "list_cameras", ("name", "mac"), module="protect", keys=("id", "_id")
+)
 
 #: Every high or critical tool that names an existing record by id and is not
 #: a preview tool. ``tests/test_approval.py`` fails when one is missing.
@@ -57,7 +94,11 @@ RECORD_TARGETS: Final[Mapping[str, RecordTarget]] = {
         "group_id", "list_firewall_groups", ("name", "group_type")
     ),
     "update_firewall_policy": RecordTarget(
-        "policy", "list_v1_firewall_policies", ("name", "action", "enabled"), key="id"
+        "policy",
+        "list_v1_firewall_policies",
+        ("name", "action", "enabled"),
+        keys=("id",),
+        by_name=True,
     ),
     "update_route": RecordTarget(
         "route_id", "list_routes", ("name", "static-route_network", "static-route_nexthop")
@@ -81,34 +122,44 @@ RECORD_TARGETS: Final[Mapping[str, RecordTarget]] = {
 }
 
 
+def _shorten(value: Any) -> Any:
+    """Cut a long text and say so, so that it cannot push the change off the prompt."""
+    if not isinstance(value, str) or len(value) <= MAX_SHOWN_CHARS:
+        return value
+    return value[:MAX_SHOWN_CHARS] + TRUNCATION_MARKER.format(length=len(value))
+
+
 async def read_target(
     registry: ControllerRegistry, tool_name: str, arguments: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    """The record ``tool_name`` is about to change, by its identifying fields.
+) -> tuple[str, dict[str, Any]] | None:
+    """The id of the record ``tool_name`` is about to change, and what to show of it.
 
     ``None`` when the record does not exist, the name is ambiguous or the
-    controller did not answer. Never raises: the question is still asked then,
-    and says that the record could not be looked up.
+    controller did not answer within :data:`LOOKUP_TIMEOUT_SECONDS`. Never raises.
     """
     spec = RECORD_TARGETS[tool_name]
     ref = str(arguments.get(spec.argument, ""))
     controller = str(arguments.get("controller", "default"))
     try:
         backend = resolve_backend(registry, controller, spec.module)
-        records = await getattr(backend, spec.lister)()
-        if spec.argument == "policy":
-            # The one tool that also takes a name, matched as the tool matches it.
+        with anyio.fail_after(LOOKUP_TIMEOUT_SECONDS):
+            records = await getattr(backend, spec.lister)()
+        if spec.by_name:
+            # Matched exactly as the tool matches it.
             matches = find_by_id_or_name(records, ref, refuse_lookalikes=True)
         else:
-            matches = [r for r in records if isinstance(r, dict) and r.get(spec.key) == ref]
+            matches = [
+                r for r in records if isinstance(r, dict) and ref in [r.get(k) for k in spec.keys]
+            ]
     except Exception:
         logger.exception("the record to approve could not be read", extra={"tool": tool_name})
         return None
     if len(matches) != 1:
         return None
     record = matches[0]
-    shown = {name: record[name] for name in spec.fields if record.get(name) not in (None, "")}
-    return {spec.key: record.get(spec.key), **shown}
+    record_id = str(record.get(spec.keys[0])) if spec.by_name else ref
+    shown = {n: _shorten(record[n]) for n in spec.fields if record.get(n) not in (None, "")}
+    return record_id, {"id": record_id, **shown}
 
 
-__all__ = ["RECORD_TARGETS", "RecordTarget", "read_target"]
+__all__ = ["RECORD_TARGETS", "RecordTarget", "bound_record_id", "bound_to", "read_target"]

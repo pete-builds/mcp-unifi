@@ -38,7 +38,7 @@ from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.tools import FunctionTool
 from mcp import types as mt
 
-from mcp_unifi import approval, audit, audit_chain
+from mcp_unifi import approval, approval_targets, audit, audit_chain
 from mcp_unifi.approval import (
     APPROVAL_KEY,
     APPROVED_BY_ELICITATION,
@@ -61,6 +61,7 @@ from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import ControllerConfig, Settings
 from mcp_unifi.modules import _audit as audit_marks
 from mcp_unifi.modules._audit import risk_of, tool_risks
+from mcp_unifi.modules.network import _pending
 from mcp_unifi.modules.network._pending import PREVIEW_TOOLS, get_pending_actions
 from mcp_unifi.scoping import (
     DENIED_BY_POLICY,
@@ -145,6 +146,20 @@ class Person:
 
 def _text(result: Any) -> str:
     return "".join(getattr(c, "text", "") for c in result.content)
+
+
+def _clocks(monkeypatch: pytest.MonkeyPatch, *, system: float = 0.0, elapsed: float = 0.0) -> None:
+    """Set the system clock by ``system`` seconds, and let ``elapsed`` seconds really pass.
+
+    Only for the gate and the preview registry: the MCP SDK and asyncio keep
+    the real clocks.
+    """
+    clocks = SimpleNamespace(
+        time=lambda: time.time() + system + elapsed,
+        monotonic=lambda: time.monotonic() + elapsed,
+    )
+    monkeypatch.setattr(approval, "time", clocks)
+    monkeypatch.setattr(_pending, "time", clocks)
 
 
 def _vlan_count(stub: StubState) -> int:
@@ -721,8 +736,7 @@ async def test_modern_state_expires(
 ) -> None:
     async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
         first = await _first_leg(client, "create_vlan", CREATE_VLAN)
-        real = time.time
-        monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
+        _clocks(monkeypatch, elapsed=301)
         result = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
     assert result.is_error
     assert "expired" in _text(result)
@@ -1464,12 +1478,13 @@ async def test_a_restore_too_big_to_show_can_be_finished_as_the_refusal_says(
     person = Person(APPROVE)
     async with Client(_server(stub_state), elicitation_handler=person) as client:
         backup = json.loads(_text(await client.call_tool("backup_config", {})))
-        group = {"group_type": "address-group"}
-        for i in range(2):
-            members = [f"10.{i}.{n // 250}.{n % 250}" for n in range(1000)]
-            backup["resources"]["firewall_groups"].append(
-                {**group, "name": f"big{i}", "group_members": members}
-            )
+        members = {
+            f"big{i}": [f"10.{i}.{n // 250}.{n % 250}" for n in range(1000)] for i in range(2)
+        }
+        backup["resources"]["firewall_groups"] += [
+            {"group_type": "address-group", "name": name, "group_members": held}
+            for name, held in members.items()
+        ]
         restore = {"backup_json": json.dumps(backup), "dry_run": False}
         refused = await client.call_tool("restore_config", restore, raise_on_error=False)
         text = _text(refused)
@@ -1479,13 +1494,14 @@ async def test_a_restore_too_big_to_show_can_be_finished_as_the_refusal_says(
         assert person.prompts == []
         made = await client.call_tool(
             "create_firewall_group",
-            {"name": "big0", "group_type": "address-group", "members": ["10.0.0.0/22"]},
+            {"name": "big0", "group_type": "address-group", "members": members["big0"]},
         )
         assert not made.is_error
         done = await client.call_tool("restore_config", restore, raise_on_error=False)
     assert not done.is_error, _text(done)
-    assert len(person.prompts) == 1
-    assert "big1" in {g["name"] for g in stub_state.firewall_groups}
+    assert len(person.prompts) == 1  # the restore; making a group is not gated
+    restored = {g["name"]: g["group_members"] for g in stub_state.firewall_groups}
+    assert {name: restored.get(name) for name in members} == members
 
 
 # ---------------------------------------------------------------------------
@@ -1571,10 +1587,11 @@ async def test_each_record_is_found_by_its_id(
         cameras: Any = registry.get_protect("default")
         record = cameras.state.cameras[0]
         del record["_id"]  # the stub carries both keys; Protect's own one is ``id``
-    found = await read_target(registry, tool, {spec.argument: record[spec.key]})
+    record_id = record.get("_id") or record["id"]
+    found = await read_target(registry, tool, {spec.argument: record_id})
     assert found is not None
-    assert found.pop(spec.key) == record[spec.key]
-    assert found and all(record[name] == value for name, value in found.items())
+    assert found[0] == found[1].pop("id") == record_id
+    assert found[1] and all(record[name] == value for name, value in found[1].items())
     assert await read_target(registry, tool, {spec.argument: "no-such-record"}) is None
 
 
@@ -1619,6 +1636,158 @@ async def test_a_record_that_cannot_be_looked_up_is_said_so(
     (prompt,) = person.prompts
     assert "could not look up the record" in prompt
     assert "What this will act on" not in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", [("id",), ("_id",), ("id", "_id")])
+async def test_a_camera_is_found_under_either_id_field(
+    held: tuple[str, ...], stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Protect record can carry ``id``, ``_id`` or both, and the tools take either."""
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect")
+    registry = _gate(_server(stub_state))._registry
+    assert registry is not None
+    cameras: Any = registry.get_protect("default")
+    record = cameras.state.cameras[0]
+    camera_id = record["id"]
+    for name in {"id", "_id"} - set(held):
+        del record[name]
+    found = await read_target(registry, "set_camera_privacy_mode", {"camera_id": camera_id})
+    assert found is not None
+    assert found[0] == found[1]["id"] == camera_id
+    assert found[1]["name"] == record["name"]
+
+
+@pytest.mark.asyncio
+async def test_the_record_is_read_from_the_controller_the_call_names() -> None:
+    person = Person(DECLINE)
+    server = _two_site_server()
+    registry = _gate(server)._registry
+    assert registry is not None
+    lab: Any = registry.get("lab")
+    made = await lab.create_network({"name": "Only in the lab", "vlan": 88})
+    call = {"network_id": made["_id"], "updates": {"mdns_enabled": True}, "controller": "lab"}
+    async with Client(server, elicitation_handler=person) as client:
+        await client.call_tool("update_vlan", call, raise_on_error=False)
+    (prompt,) = person.prompts
+    assert json.loads(_shown(prompt, "target name")) == "Only in the lab"
+
+
+@pytest.mark.asyncio
+async def test_a_field_that_is_off_is_shown_as_off(stub_state: StubState) -> None:
+    """Off is a state the person needs to see, not a value that is missing."""
+    rule = stub_state.firewall_rules[0]
+    rule["enabled"] = False
+    person = Person(DECLINE)
+    call = {"rule_id": rule["_id"], "updates": {"enabled": True}}
+    async with Client(_server(stub_state), elicitation_handler=person) as client:
+        await client.call_tool("update_firewall_rule", call, raise_on_error=False)
+    (prompt,) = person.prompts
+    assert json.loads(_shown(prompt, "target enabled")) is False
+
+
+@pytest.mark.asyncio
+async def test_a_very_long_name_is_cut_and_the_id_is_not(stub_state: StubState) -> None:
+    lab = _lab_network(stub_state, name="N" * 30_000)
+    person = Person(APPROVE)
+    call = {"network_id": lab["_id"], "updates": {"mdns_enabled": True}}
+    async with Client(_server(stub_state), elicitation_handler=person) as client:
+        result = await client.call_tool("update_vlan", call, raise_on_error=False)
+    assert not result.is_error, _text(result)
+    (prompt,) = person.prompts
+    assert "[truncated from 30000 characters]" in prompt
+    assert "N" * 100 in prompt
+    assert json.loads(_shown(prompt, "target id")) == lab["_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_controller_that_hangs_does_not_hold_the_question_back(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(approval_targets, "LOOKUP_TIMEOUT_SECONDS", 0.05)
+    server = _server(stub_state)
+    registry = _gate(server)._registry
+    assert registry is not None
+
+    async def _hang() -> Any:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(registry.get("default"), "list_networks", _hang)
+    person = Person(DECLINE)
+    call = {"network_id": "abc", "updates": {"mdns_enabled": True}}
+    async with Client(server, elicitation_handler=person) as client:
+        await asyncio.wait_for(client.call_tool("update_vlan", call, raise_on_error=False), 10)
+    (prompt,) = person.prompts
+    assert "could not look up the record" in prompt
+
+
+# ---------------------------------------------------------------------------
+# A yes covers the record that was shown, not whatever has its name later (#292)
+# ---------------------------------------------------------------------------
+
+
+async def _two_policies(stub: StubState) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Two editable zone policies, ``Allow Plex`` and ``Other``."""
+    stub.zone_firewall.migrate()
+    ends = {"source_zone": "Internal", "destination_zone": "Dmz", "action": "block"}
+    async with Client(_server(stub, approval_mode="token")) as client:
+        for name in ("Allow Plex", "Other"):
+            await client.call_tool("create_firewall_policy", {"name": name, **ends})
+    first, second = stub.zone_firewall.policies[-2:]
+    return first, second
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize("change", ["swapped", "gone", "none", "renamed, asked by id"])
+async def test_an_approval_covers_only_the_policy_that_was_shown(
+    era: str, change: str, stub_state: StubState
+) -> None:
+    shown, other = await _two_policies(stub_state)
+    shown_id, other_id = shown["id"], other["id"]
+
+    async def _rename() -> None:
+        if change != "none":
+            shown["name"] = "Renamed"
+        if change in ("swapped", "renamed, asked by id"):
+            other["name"] = "Allow Plex"
+
+    person = Person(APPROVE, before=_rename)
+    ref = shown_id if change == "renamed, asked by id" else "Allow Plex"
+    call = {"policy": ref, "enabled": False}
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("update_firewall_policy", call, raise_on_error=False)
+    (prompt,) = person.prompts
+    assert json.loads(_shown(prompt, "target id")) == shown_id
+    enabled = {p["id"]: p["enabled"] for p in stub_state.zone_firewall.policies}
+    assert enabled[other_id] is True, "the change landed on a policy nobody approved"
+    if change in ("swapped", "gone"):
+        assert result.is_error
+        assert ("no longer names" if change == "swapped" else "not found") in _text(result)
+        assert enabled[shown_id] is True
+    else:
+        assert not result.is_error, _text(result)
+        assert enabled[shown_id] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize("cause", ["unknown", "shared", "lookalike"])
+async def test_a_policy_name_that_is_not_one_policy_is_never_asked_about(
+    era: str, cause: str, stub_state: StubState
+) -> None:
+    _, other = await _two_policies(stub_state)
+    if cause == "shared":
+        other["name"] = "Allow Plex"
+    elif cause == "lookalike":
+        other["name"] = "Allow Plex\n"
+    person = Person(APPROVE)
+    call = {"policy": "No such" if cause == "unknown" else "Allow Plex", "enabled": False}
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("update_firewall_policy", call, raise_on_error=False)
+    assert person.prompts == []
+    assert result.is_error and "could not look up the record" in _text(result)
+    assert all(p["enabled"] for p in stub_state.zone_firewall.policies)
 
 
 # ---------------------------------------------------------------------------
@@ -1737,8 +1906,7 @@ async def test_an_abandoned_question_is_recorded_once(
     async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
         await _first_leg(client, "create_vlan", CREATE_VLAN)
         assert _events(audit_log_path) == []
-        real = time.time
-        monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
+        _clocks(monkeypatch, elapsed=301)
         # A later call through the gate nudges the recorder (it never waits
         # for it); a second nudge adds nothing.
         await client.call_tool("list_networks", {})
@@ -1772,8 +1940,7 @@ async def test_an_abandoned_delete_is_filed_under_its_preview(
     server = _server(stub_state)
     async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
         await _first_leg(client, "delete_vlan", {"network_id": network["_id"]})
-        real = time.time
-        monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
+        _clocks(monkeypatch, elapsed=301)
         await _gate(server).record_abandoned()
         await _gate(server).record_abandoned()
     events = _events(audit_log_path)
@@ -1795,8 +1962,7 @@ async def test_a_late_retry_is_the_one_record_and_keeps_the_operation(
     server = _server(stub_state)
     async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
         first = await _first_leg(client, "delete_vlan", arguments)
-        real = time.time
-        monkeypatch.setattr(approval.time, "time", lambda: real() + 301)
+        _clocks(monkeypatch, elapsed=301)
         late = await _retry(client, "delete_vlan", arguments, first.request_state, ACCEPT_WIRE)
         await _gate(server).record_abandoned()
     assert late.is_error and "expired" in _text(late)
@@ -2507,14 +2673,117 @@ async def test_a_clock_set_back_does_not_delay_the_retry(
     await gate._recorder
     assert len(gate.tickets) == 1
     sink.write = real_write  # type: ignore[method-assign]
-    an_hour_back = SimpleNamespace(time=lambda: time.time() - 3600, monotonic=time.monotonic)
-    monkeypatch.setattr(approval, "time", an_hour_back)
+    _clocks(monkeypatch, system=-3600)
     for _ in range(100):
         if len(gate.tickets) == 0:
             break
         await asyncio.sleep(0.02)
     assert len(_approval_records(path)) == 1
     assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("system", [-86_400, 86_400])
+@pytest.mark.parametrize("tool", ["create_vlan", "delete_vlan"])
+async def test_a_deadline_does_not_depend_on_the_system_clock(
+    system: float, tool: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An answer in time counts, and a late one does not, whatever the clock was set to."""
+    network = _lab_network(stub_state)
+    call = CREATE_VLAN if tool == "create_vlan" else {"network_id": network["_id"]}
+    async with Client(_server(stub_state), mode=MODERN, elicitation_handler=Person()) as client:
+        late = await _first_leg(client, tool, call)
+        _clocks(monkeypatch, system=system, elapsed=301)
+        refused = await _retry(client, tool, call, late.request_state, ACCEPT_WIRE)
+        assert refused.is_error and "expired" in _text(refused)
+        _clocks(monkeypatch)
+        in_time = await _first_leg(client, tool, call)
+        _clocks(monkeypatch, system=system, elapsed=290)
+        done = await _retry(client, tool, call, in_time.request_state, ACCEPT_WIRE)
+    assert not done.is_error, _text(done)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("system", [-86_400, 86_400])
+async def test_every_question_keeps_its_own_deadline(
+    system: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three due and one not: one failed write, a clock change, and still each in its time."""
+    monkeypatch.setattr(approval, "RECORD_RETRY_SECONDS", 0.1)
+    path = tmp_path / "several.jsonl"
+    sink = _GatedSink(path, block=False)
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 3)
+    due = gate.tickets
+    await asyncio.sleep(0.05)
+    due._ttl = 300
+    (waiting,) = _abandon(gate, 1)
+    real_write = sink.write
+
+    async def failing(event: Any) -> None:
+        raise OSError("disk full")
+
+    sink.write = failing  # type: ignore[method-assign]
+    assert await gate.record_abandoned() is False
+    assert len(due) == 4
+    sink.write = real_write  # type: ignore[method-assign]
+    _clocks(monkeypatch, system=system)
+    gate._schedule_sweep()
+    for _ in range(100):
+        if len(due) == 1:
+            break
+        await asyncio.sleep(0.02)
+    assert len(_approval_records(path)) == 3
+    ticket = due.take(waiting)
+    assert ticket is not None and not ticket.expired()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("system", [-86_400, 86_400])
+async def test_the_recorder_wakes_at_the_deadline_whatever_the_system_clock_says(
+    system: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=5)
+    _abandon(gate, 1)
+    _clocks(monkeypatch, system=system)
+    gate._schedule_sweep()
+    assert gate._timer is not None
+    try:
+        assert 4 < gate._timer.when() - asyncio.get_running_loop().time() < 6
+    finally:
+        gate._timer.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_fails_late_is_tried_again_after_the_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record is released after the run gave up, and the retry then really comes."""
+    monkeypatch.setattr(approval, "RECORD_RETRY_SECONDS", 0.1)
+    path = tmp_path / "late-retry.jsonl"
+
+    class LateFailure(_GatedSink):
+        async def write(self, event: Any) -> None:
+            if self.block:
+                await self.release.wait()
+                raise OSError("No space left on device")
+            await self._file.write(event)
+
+    sink = LateFailure(path)
+    set_audit_log(AuditLog(sink=sink, write_bound=0.05))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    assert await gate.record_abandoned() is False
+    sink.release.set()
+    await asyncio.sleep(0.02)
+    sink.block = False
+    for _ in range(100):
+        if len(gate.tickets) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert len(_approval_records(path)) == 1
 
 
 @pytest.mark.asyncio

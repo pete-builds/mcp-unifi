@@ -117,7 +117,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, get_type_hints
 
 import anyio
@@ -137,7 +137,7 @@ from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
-from mcp_unifi.approval_targets import RECORD_TARGETS, read_target
+from mcp_unifi.approval_targets import RECORD_TARGETS, bound_to, read_target
 from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, recordable
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
@@ -646,7 +646,9 @@ class ApprovalTicket:
 
     digest: str
     client_id: str | None
-    expires_at: float
+    #: ``time.monotonic()`` value after which no answer counts. Set when the
+    #: question is asked; the system clock has no part in it.
+    deadline: float
     #: The queued preview action this approval would execute, if any.
     pending_token: str | None = None
     #: The call asked about, kept so an abandoned question can be recorded:
@@ -657,17 +659,19 @@ class ApprovalTicket:
     #: The preview's ``operation_id``, or a fresh one, so every refusal of
     #: this question (abandoned, late retry) is filed under one operation.
     operation_id: str | None = None
+    #: Id of the record the person was shown, if the gate looked one up.
+    record_id: str | None = None
 
     def expired(self) -> bool:
-        return self.expires_at <= time.time()
+        return self.deadline <= time.monotonic()
 
 
 class ApprovalTickets:
     """Single-use, expiring, bounded store of outstanding approval questions.
 
     In process memory on purpose: a restart forgets every ticket, and a retry
-    that arrives after one is refused. The clock is ``time.time`` so it agrees
-    with the preview registry's expiry.
+    that arrives after one is refused. Every deadline is on ``time.monotonic``,
+    as the preview registry's are.
 
     A ticket that expires unanswered stays in the store until its abandonment
     record is written: the gate's recorder claims it (:meth:`claim_due`),
@@ -699,7 +703,7 @@ class ApprovalTickets:
         self._max_total = max_total
 
     def _forget_old(self) -> None:
-        now = time.time()
+        now = time.monotonic()
         for nonce in [n for n, (at, _) in self._recorded.items() if at <= now]:
             del self._recorded[nonce]
 
@@ -711,6 +715,7 @@ class ApprovalTickets:
         pending: PendingAction | None = None,
         tool: str = "",
         arguments: Mapping[str, Any] | None = None,
+        record_id: str | None = None,
     ) -> tuple[str, ApprovalTicket]:
         """Store a ticket and return its fresh nonce.
 
@@ -726,17 +731,18 @@ class ApprovalTickets:
                 f"{self._max_per_client} per client, {self._max_total} in all). Answer "
                 f"or abandon them and try again after {int(self._ttl)} seconds"
             )
-        expires_at = time.time() + self._ttl
+        deadline = time.monotonic() + self._ttl
         if pending is not None:
-            expires_at = min(expires_at, pending.expires_at)
+            deadline = min(deadline, pending.deadline)
         ticket = ApprovalTicket(
             digest=digest,
             client_id=client_id,
-            expires_at=expires_at,
+            deadline=deadline,
             pending_token=pending.token if pending is not None else None,
             tool=tool,
             arguments=audit_snapshot(arguments or {}),
             operation_id=pending.operation_id if pending is not None else uuid.uuid4().hex,
+            record_id=record_id,
         )
         nonce = secrets.token_hex(16)
         self._tickets[nonce] = ticket
@@ -765,18 +771,17 @@ class ApprovalTickets:
         """End a claim: remove the ticket once recorded, or leave it for a later run.
 
         A ticket left behind goes to the back, so one record that can never be
-        written does not keep :meth:`claim_due` from reaching the others. It
-        stays expired even if the system clock is set back before that run.
+        written does not keep :meth:`claim_due` from reaching the others.
         """
         self._recording.discard(nonce)
         ticket = self._tickets.pop(nonce, None)
         if ticket is None:
             return
         if not recorded:
-            self._tickets[nonce] = replace(ticket, expires_at=0.0)
+            self._tickets[nonce] = ticket
             return
         self._forget_old()
-        forget_at = time.time() + max(self._ttl, RECORDED_RETENTION_SECONDS)
+        forget_at = time.monotonic() + max(self._ttl, RECORDED_RETENTION_SECONDS)
         self._recorded[nonce] = (forget_at, ticket.operation_id)
         while len(self._recorded) > self._max_total:
             del self._recorded[next(iter(self._recorded))]
@@ -791,9 +796,9 @@ class ApprovalTickets:
         return (False, None) if entry is None else (True, entry[1])
 
     def next_expiry(self) -> float | None:
-        """When the next unclaimed question expires (possibly already), or ``None``."""
+        """``time.monotonic()`` value at the next unclaimed question's deadline, or ``None``."""
         return min(
-            (t.expires_at for n, t in self._tickets.items() if n not in self._recording),
+            (t.deadline for n, t in self._tickets.items() if n not in self._recording),
             default=None,
         )
 
@@ -832,7 +837,7 @@ def audit_snapshot(arguments: Mapping[str, Any]) -> dict[str, Any]:
 
 def _encode_state(nonce: str, ticket: ApprovalTicket) -> str:
     return json.dumps(
-        {"v": _STATE_VERSION, "n": nonce, "d": ticket.digest, "e": ticket.expires_at},
+        {"v": _STATE_VERSION, "n": nonce, "d": ticket.digest},
         separators=(",", ":"),
     )
 
@@ -1048,8 +1053,7 @@ class ApprovalMiddleware(Middleware):
         self._recorder: asyncio.Future[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._timer_loop: asyncio.AbstractEventLoop | None = None
-        #: When the recorder may run again after a failed run, on the clock
-        #: that cannot be set back (``time.monotonic``).
+        #: When the recorder may run again after a failed run (``time.monotonic``).
         self._retry_after = 0.0
 
     async def on_call_tool(
@@ -1113,10 +1117,20 @@ class ApprovalMiddleware(Middleware):
                 return await self._preview_then_ask(
                     context, call_next, fastmcp_context, tool_name, tier, arguments, modern
                 )
-            target = None
+            record_id, target = None, None
             looked_up = self._registry is not None and tool_name in RECORD_TARGETS
             if self._registry is not None and looked_up:
-                target = await read_target(self._registry, tool_name, arguments)
+                found = await read_target(self._registry, tool_name, arguments)
+                if found is not None:
+                    record_id, target = found
+                elif RECORD_TARGETS[tool_name].by_name:
+                    # A yes to a name alone could land on any record that has
+                    # the name by then, so there is nothing to ask about.
+                    raise _Refused(
+                        "the server could not look up the record this call names: it does "
+                        "not exist, its name is not unique, or the controller did not "
+                        "answer. List the records and pass the id"
+                    )
             prompt = _prompt_or_refuse(
                 tool_name=tool_name,
                 tier=tier,
@@ -1127,14 +1141,16 @@ class ApprovalMiddleware(Middleware):
                 target_unknown=looked_up and target is None,
             )
             if modern:
-                return self._ask_modern(tool_name, arguments, prompt, pending=None)
+                return self._ask_modern(
+                    tool_name, arguments, prompt, pending=None, record_id=record_id
+                )
             approved, reason = await self._ask_or_record(
                 fastmcp_context, prompt, tool_name, arguments, pending=None
             )
             if not approved:
                 raise _Refused(reason)
             self._log_granted(tool_name, arguments)
-            with approved_through(APPROVED_BY_ELICITATION):
+            with approved_through(APPROVED_BY_ELICITATION), bound_to(record_id):
                 return await call_next(context)
         except _Refused as refused:
             if refused.pending is not None:
@@ -1230,6 +1246,7 @@ class ApprovalMiddleware(Middleware):
         prompt: str,
         *,
         pending: PendingAction | None,
+        record_id: str | None = None,
     ) -> ToolResult:
         """Answer the first 2026-07-28 leg with the question and a bound ticket."""
         try:
@@ -1246,6 +1263,7 @@ class ApprovalMiddleware(Middleware):
                 pending=pending,
                 tool=tool_name,
                 arguments=arguments,
+                record_id=record_id,
             )
         except ApprovalTicketsFullError as exc:
             raise _Refused(str(exc), pending=pending) from exc
@@ -1339,7 +1357,7 @@ class ApprovalMiddleware(Middleware):
                     operation_id=ticket.operation_id,
                 )
             return await self._execute_pending(context, pending)
-        with approved_through(APPROVED_BY_ELICITATION):
+        with approved_through(APPROVED_BY_ELICITATION), bound_to(ticket.record_id):
             return await call_next(context)
 
     # -- abandoned 2026-07-28 questions ----------------------------------------
@@ -1368,7 +1386,7 @@ class ApprovalMiddleware(Middleware):
                 timer.cancel()
                 self._timer = None
             return
-        wait = max(0.0, due - time.time(), self._retry_after - time.monotonic())
+        wait = max(0.0, max(due, self._retry_after) - time.monotonic())
         if timer is not None and timer.when() <= loop.time() + wait + 1.0:
             return
         if timer is not None:

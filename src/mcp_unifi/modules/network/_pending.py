@@ -166,8 +166,8 @@ class PendingAction:
         resource: Snapshot of the resource at preview time. Always carries
             ``_id`` plus whatever subset of fields the tool considered
             user-facing (name, ssid, mac, etc.).
-        expires_at: Wall-clock epoch seconds at which the token is no longer
-            valid. Lazy sweeps drop tokens with ``expires_at <= time.time()``.
+        expires_at: Wall-clock epoch seconds shown to the caller as the expiry.
+            For display only: ``deadline`` decides.
         executor: Async callable that performs the actual mutation and
             returns the same JSON string the legacy delete tool returned.
         issuer: Authenticated ``client_id`` that requested the preview, or
@@ -177,6 +177,8 @@ class PendingAction:
         operation_id: ``event_id`` of the audited preview call that queued
             this action, or ``None`` when it was queued outside an audited
             call (tests, direct registry use). The confirm record carries it.
+        deadline: ``time.monotonic()`` value at which the token stops being
+            valid. Lazy sweeps drop tokens whose deadline has passed.
     """
 
     token: str
@@ -188,6 +190,7 @@ class PendingAction:
     issuer: str | None = None
     issuer_known: bool = True
     operation_id: str | None = None
+    deadline: float = field(kw_only=True)
 
     def expires_at_iso(self) -> str:
         """Return ``expires_at`` formatted as ISO 8601 UTC."""
@@ -244,8 +247,8 @@ class PendingActionsRegistry:
 
     def _sweep(self) -> None:
         """Drop expired tokens. Called from every public access path."""
-        now = time.time()
-        expired = [tok for tok, act in self._actions.items() if act.expires_at <= now]
+        now = time.monotonic()
+        expired = [tok for tok, act in self._actions.items() if act.deadline <= now]
         for tok in expired:
             self._actions.pop(tok, None)
 
@@ -310,6 +313,7 @@ class PendingActionsRegistry:
             issuer=issuer,
             issuer_known=issuer_known,
             operation_id=current_operation_id(),
+            deadline=time.monotonic() + self._ttl_seconds,
         )
         self._actions[token] = pending
         sink = _CAPTURE.get()
