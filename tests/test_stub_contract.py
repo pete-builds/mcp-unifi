@@ -34,7 +34,6 @@ from tests.network.conftest import _call
 PASSPHRASE = "correct-horse-battery"
 UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
 UNKNOWN_MAC = "00:00:5e:00:53:99"
-SWITCH = "f4:e2:c6:00:00:03"
 NEW_MAC = "00:00:5e:00:53:10"
 AP, SWITCH = "f4:e2:c6:00:00:02", "f4:e2:c6:00:00:03"
 NAS, ECHO = "aa:bb:cc:00:00:03", "aa:bb:cc:00:00:04"
