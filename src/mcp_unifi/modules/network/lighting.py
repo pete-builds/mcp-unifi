@@ -23,8 +23,8 @@ write that turns its flag on, and stores it when the same write is sent again.
 
 The object and the lists are written back whole, so each write starts from a
 fresh read under the controller's write lock, checks the stored values, and
-reports a mismatch. ``led_mode``, and ``enabled`` and ``touch_event`` of the screen
-defaults, have not been written on a real console.
+reports a mismatch. Network 11.1.65 accepts ``led_mode`` on a switch that did not
+report it, and the switch reports it from then on.
 """
 
 from __future__ import annotations
