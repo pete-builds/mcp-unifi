@@ -58,6 +58,9 @@ with ``denied_by="schema"`` and lets the refusal continue to the caller
 unchanged. The record's ``error`` names the offending fields and Pydantic's
 error types only, never the value: the framework's own message quotes the
 input, and a too-long passphrase would otherwise reach the log as written.
+
+Arguments no audit record can hold are refused earlier, outside every gate, by
+:class:`UnrecordableArgumentsMiddleware`, also with ``denied_by="schema"``.
 """
 
 from __future__ import annotations
@@ -77,7 +80,7 @@ from fastmcp.tools import Tool, ToolResult
 from mcp import types as mt
 
 from mcp_unifi import audit, telemetry
-from mcp_unifi.audit import controller_label
+from mcp_unifi.audit import controller_label, is_recordable, recordable
 from mcp_unifi.modules._audit import tool_mutates
 from mcp_unifi.redaction import redact
 from mcp_unifi.responses import dumps_minified
@@ -103,7 +106,8 @@ DENIED_BY_SCOPE = "scope"
 #: The per-client policy file (``MCP_UNIFI_POLICY_FILE``, ADR 0015). Enforced
 #: by :class:`mcp_unifi.policy.PolicyMiddleware`, between scope and read-only.
 DENIED_BY_POLICY = "policy"
-#: An argument the tool's input schema refused, before the tool body ran.
+#: An argument the tool's input schema refused, or one no audit record can
+#: hold, before the tool body ran.
 DENIED_BY_SCHEMA = "schema"
 #: A tool that changes state, refused while the audit log is stalled (#292).
 DENIED_BY_AUDIT = "audit"
@@ -452,6 +456,45 @@ class AuditStallMiddleware(Middleware):
         return refusal_result(message, stub_mode=self._stub_mode)
 
 
+class UnrecordableArgumentsMiddleware(Middleware):
+    """Refuse a call whose arguments no audit record can hold, before anything runs.
+
+    That is an argument nested past :data:`mcp_unifi.audit.MAX_RECORD_DEPTH`,
+    an integer too long to write, or ``NaN``, ``Infinity`` or a number that
+    overflows to it (see :func:`mcp_unifi.audit.is_recordable`). Registered
+    outside every gate, so the record of a call any of them refuses is covered
+    too. The message names neither the tool nor the argument: a scoped client
+    learns nothing about a tool it cannot see. The record keeps every other
+    argument.
+    """
+
+    def __init__(self, *, stub_mode: bool) -> None:
+        self._stub_mode = stub_mode
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, Any],
+    ) -> Any:
+        attempted = _attempted_args(context)
+        if is_recordable(attempted):
+            return await call_next(context)
+        message = (
+            "The audit log cannot record these arguments: a value is nested more than "
+            f"{audit.MAX_RECORD_DEPTH} levels deep, or is a number that is too long or not "
+            "finite (NaN, Infinity). The tool did not run and no call was made to the "
+            "controller."
+        )
+        await _record_refusal(
+            context,
+            tool_name=context.message.name,
+            denied_by=DENIED_BY_SCHEMA,
+            error=message,
+            args=neutralize_untrusted_text(recordable(attempted)),
+        )
+        return refusal_result(message, stub_mode=self._stub_mode)
+
+
 class SchemaRefusalAuditMiddleware(Middleware):
     """Record every call the tool's input schema refused, then let it fail as before.
 
@@ -501,9 +544,9 @@ async def record_schema_refusal(
         args = neutralize_untrusted_text(attempted)
     except RecursionError:
         # Nesting deep enough to exhaust the cleaner: record the refusal
-        # with a note rather than lose it to the error.
+        # with a note in that argument's place rather than lose it to the error.
         args = {
-            "controller": controller_label(attempted),
+            **neutralize_untrusted_text(recordable(attempted)),
             "_arguments": "not recorded: nested too deeply",
         }
     await _record_refusal(
@@ -584,6 +627,7 @@ __all__ = [
     "AuditStallMiddleware",
     "SchemaRefusalAuditMiddleware",
     "ScopeMiddleware",
+    "UnrecordableArgumentsMiddleware",
     "WriteGateMiddleware",
     "record_schema_refusal",
     "refusal_result",

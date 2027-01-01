@@ -52,7 +52,8 @@ characters. Canonical means: object keys sorted by code point at every level and
 never repeated; `separators=(",", ":")`, so no whitespace; `ensure_ascii=True`, so
 every non-ASCII character is a lowercase `\uXXXX` escape; integers in decimal;
 floats as Python's `repr` (the shortest form that round-trips: `12.345`, `-0.0`,
-`1e+16`); the bare tokens `NaN`, `Infinity` and `-Infinity` for non-finite floats;
+`1e+16`); the bare tokens `NaN`, `Infinity` and `-Infinity` for non-finite floats,
+which only records up to 0.37.0 can hold (see the amendment below);
 `true`, `false`, `null`; then UTF-8. The material includes `prev_hash`. The first
 record of a segment uses 64 zeros as `prev_hash` and names why it starts in
 `chain_start`. The code is in `src/mcp_unifi/audit_chain.py`; two fixed vectors in
@@ -119,6 +120,27 @@ so it can be re-implemented elsewhere.
 
 The schema version moved from `"1"` to `"2"`. Every added field has a default, so
 `parse_jsonl` and the evals read old and new records alike.
+
+## Amendment 2027-01-01: every line is strict JSON and names its target
+
+`NaN` and `Infinity` are not JSON. Python and `jq` read a line that holds one, but
+`JSON.parse`, Go's `encoding/json` and most log pipelines reject the whole line, so a
+record that held one was lost to them. And when no record could hold an argument
+(nesting past 256 levels, an integer too long to write), or the arguments were over
+the size limit, every argument was left out, the id of the changed object included.
+
+- A call with an argument no record can hold, non-finite numbers included, is refused
+  before any gate and before the tool runs (`UnrecordableArgumentsMiddleware` in
+  `src/mcp_unifi/scoping.py`), with `denied_by: "schema"`.
+- A record leaves out only what it cannot hold. A note takes the place of an argument
+  that cannot be written. When the arguments are too long, long strings are cut
+  first, then the longest arguments go. `args._arguments` marks such a record, and
+  replay skips it.
+- `to_json` refuses a non-finite number (`allow_nan=False`).
+
+The canonical form above does not change, so files written before this still verify
+with `mcp-unifi-audit-verify` and a server continues their chain. The schema version
+stays `"2"`.
 
 ## Alternatives considered
 

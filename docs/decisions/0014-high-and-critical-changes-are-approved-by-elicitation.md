@@ -70,14 +70,14 @@ agent not to retry unasked, and writes an audit record with `denied_by:
 "approval"` (ADR 0006). A preview tool's refusal is filed under the preview's
 `operation_id` (ADR 0011).
 
-**Before anyone is asked.** A name no tool is registered under falls through
-to FastMCP's own unknown tool error, with no approval record, as in `token`
-mode; a registered tool with no tier is refused. The arguments are then
-checked against the tool's input schema without running it, by a validator
-built from the tool's own signature the way FastMCP builds its own, around a
-function that does nothing. A call the schema refuses gets the normal schema
-refusal and one `denied_by: "schema"` record, and nobody is asked: a person
-is never shown a change that could not run.
+**Before anyone is asked.** A name no tool is registered under is refused by
+the gate with FastMCP's own unknown tool error, with no approval record, as in
+`token` mode, and is never passed on; a registered tool with no tier is
+refused. The arguments are then checked against the tool's input schema
+without running it, by a validator built from the tool's own signature the way
+FastMCP builds its own, around a function that does nothing. A call the schema
+refuses gets the normal schema refusal and one `denied_by: "schema"` record,
+and nobody is asked: a person is never shown a change that could not run.
 
 **Order.** `ApprovalMiddleware` (`src/mcp_unifi/approval.py`) is registered
 right after the read-only gate, so the scope, per-client policy (ADR 0015) and
@@ -203,9 +203,9 @@ more than 32 values in one block (the widest high or critical tool,
 `create_firewall_rule`, has 19 parameters, and a test pins the cap at or above
 the widest), a label over 96 characters, or a prompt over 24,000 characters.
 A value the prompt cannot render at all (an integer past Python's 4300 digit
-limit, nesting deep enough to exhaust the stack) is refused the same way. Its
-record keeps the arguments up to 256 levels of nesting, about what the
-transport delivers, and a note in their place beyond that. The one exception
+limit, nesting deep enough to exhaust the stack) is refused the same way. A
+call with a value no audit record can hold never gets here: it is refused
+before every gate (ADR 0011). The one exception
 is `restore_config`'s `backup_json`, a whole backup: the prompt gives its size and a SHA-256 prefix on a server line and
 shows, whole, the plan the preview built from it, which is exactly what runs
 on approval. The controller line names the controller the call resolves to,

@@ -147,7 +147,9 @@ class AuditEvent:
     schema: str = field(default=audit_chain.CHAINED_SCHEMA)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), default=str, sort_keys=True)
+        # No fallback: the record is hashed by now, so a value rewritten here
+        # would no longer match its hash. ``emit`` keeps such values out.
+        return json.dumps(asdict(self), default=str, sort_keys=True, allow_nan=False)
 
 
 def _utc_now_iso() -> str:
@@ -409,7 +411,14 @@ MAX_RECORD_ERROR = 4096
 MAX_RECORD_LABEL = 256
 #: Starts the note left where a string was cut. Replay skips a record with one.
 CUT_MARKER = "[cut by the audit log:"
-_TOO_DEEP = "not recorded: nested too deeply or holding a number too long to write"
+#: Where strings are cut when ``args`` is still too long: shorter each time.
+_STRING_LIMITS = (MAX_RECORD_STRING, 1024, 128)
+#: Longest list of argument names in the note on what was left out.
+_MAX_NAMES = 512
+_UNWRITABLE = (
+    "not recorded: nested too deeply, or holding a number that is too long or not finite "
+    "(NaN, Infinity)"
+)
 
 
 def _depth(value: Any) -> int:
@@ -427,12 +436,17 @@ def _depth(value: Any) -> int:
     return deepest
 
 
-def _writable(value: Any) -> bool:
-    """True when the recursive scrubbers and the JSON encoder can take ``value``."""
+def is_recordable(value: Any) -> bool:
+    """True when the recursive scrubbers can take ``value`` and it can be written as JSON.
+
+    Nesting past :data:`MAX_RECORD_DEPTH` exhausts the scrubbers, an integer
+    past Python's digit limit cannot be written, and ``NaN`` and the
+    infinities are not JSON: strict parsers reject the whole line.
+    """
     try:
         if _depth(value) > MAX_RECORD_DEPTH:
             return False
-        json.dumps(value, default=str)
+        json.dumps(value, default=str, allow_nan=False)
     except (ValueError, TypeError, RecursionError):
         return False
     return True
@@ -447,16 +461,18 @@ def controller_label(arguments: Mapping[str, Any]) -> str:
 
 
 def recordable(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The arguments, or a stand-in when no audit record could hold them.
+    """The arguments, with a note in place of each one no record could hold.
 
-    Nesting past :data:`MAX_RECORD_DEPTH` exhausts the recursive scrubbers,
-    and an integer past Python's digit limit cannot be written as JSON. A
-    record that failed to write would leave the call unrecorded, so those
-    calls are recorded with the controller and a note instead.
+    Only the argument :func:`is_recordable` refuses is replaced, so the record
+    still names what the call was about. ``_arguments`` marks the record as
+    incomplete; replay skips it.
     """
-    if _writable(arguments):
+    if is_recordable(arguments):
         return dict(arguments)
-    return {"controller": controller_label(arguments), "_arguments": _TOO_DEEP}
+    kept = {k: v if is_recordable({k: v}) else _UNWRITABLE for k, v in arguments.items()}
+    if "controller" in kept:
+        kept["controller"] = controller_label(arguments)
+    return {**kept, "_arguments": _UNWRITABLE}
 
 
 def _cut(text: str, limit: int) -> str:
@@ -466,28 +482,62 @@ def _cut(text: str, limit: int) -> str:
     return f"{text[:limit]}{CUT_MARKER} {len(text)} characters, sha256 {digest}]"
 
 
-def _cut_strings(value: Any) -> Any:
+def _cut_strings(value: Any, limit: int = MAX_RECORD_STRING) -> Any:
     if isinstance(value, str):
-        return _cut(value, MAX_RECORD_STRING)
+        return _cut(value, limit)
     if isinstance(value, dict):
-        return {_cut_strings(k): _cut_strings(v) for k, v in value.items()}
+        return {_cut_strings(k, limit): _cut_strings(v, limit) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_cut_strings(item) for item in value]
+        return [_cut_strings(item, limit) for item in value]
     return value
 
 
-def _bounded(value: Any) -> tuple[Any, str | None]:
-    """``value`` scrubbed and cut for a record, or a note saying why it is not kept."""
-    if not _writable(value):
-        return None, _TOO_DEEP
-    kept = _cut_strings(scrub(value))
-    text = json.dumps(kept, default=str)
-    if len(text) <= MAX_RECORD_CHARS:
-        return kept, None
+def _as_json(value: Any) -> str:
+    return json.dumps(value, default=str, allow_nan=False)
+
+
+def _too_long(text: str, limit: int) -> str:
     digest = hashlib.sha256(text.encode("ascii")).hexdigest()
-    return None, (
-        f"not recorded: {len(text)} characters as JSON, over {MAX_RECORD_CHARS}; sha256 {digest}"
-    )
+    return f"{len(text)} characters as JSON, over {limit}; sha256 {digest}"
+
+
+def fit_arguments(arguments: Mapping[str, Any], limit: int = MAX_RECORD_CHARS) -> dict[str, Any]:
+    """Recordable ``arguments``, cut to ``limit`` JSON characters.
+
+    Long strings are cut first, shorter each time. If that is not enough the
+    longest arguments are left out and named in ``_arguments``, so a short
+    one, such as the id of what the call changes, is always kept.
+    """
+    kept: dict[str, Any] = {}
+    text = ""
+    for longest in _STRING_LIMITS:
+        kept = dict(_cut_strings(dict(arguments), longest))
+        text = _as_json(kept)
+        if len(text) <= limit:
+            return kept
+    sizes = {name: len(_as_json({name: value})) for name, value in kept.items()}
+    room = limit - 2 * _MAX_NAMES
+    fitted: dict[str, Any] = {}
+    for name in sorted(kept, key=lambda name: sizes[name]):
+        room -= sizes[name]
+        if room < 0:
+            break
+        fitted[name] = kept[name]
+    left_out = ", ".join(name for name in kept if name not in fitted)
+    if len(_as_json(left_out)) > _MAX_NAMES:
+        left_out = f"{len(kept) - len(fitted)} arguments"
+    return {**fitted, "_arguments": f"not recorded: {left_out} ({_too_long(text, limit)})"}
+
+
+def _bounded_result(result: Any) -> Any:
+    """``result`` scrubbed and cut for a record, or a note saying why it is not kept."""
+    if not is_recordable(result):
+        return {"_result": _UNWRITABLE}
+    kept = _cut_strings(scrub(result))
+    text = _as_json(kept)
+    if len(text) <= MAX_RECORD_CHARS:
+        return kept
+    return {"_result": f"not recorded: {_too_long(text, MAX_RECORD_CHARS)}"}
 
 
 class AuditLog:
@@ -749,7 +799,7 @@ class AuditLog:
         # it a record can mix integer and string keys, which cannot be sorted.
         # A record bigger than the byte budget is still taken when nothing waits.
         try:
-            size = len(json.dumps(asdict(event), default=str))
+            size = len(_as_json(asdict(event)))
         except Exception:  # never let an estimate fail a call; the writer logs it
             size = 0
         over_bytes = self._waiting and self._waiting_bytes + size > self._max_backlog_bytes
@@ -826,12 +876,8 @@ class AuditLog:
         to be stuck would only slow every call down.
         """
         eid = event_id or self._new_id()
-        kept_args, note = _bounded(args)
-        if note is not None:
-            kept_args = {"controller": controller_label(args), "_arguments": note}
-        kept_result, note = _bounded(result)
-        if note is not None:
-            kept_result = {"_result": note}
+        kept_args = fit_arguments(scrub(recordable(args)))
+        kept_result = _bounded_result(result)
         controller = _cut(controller, MAX_RECORD_LABEL)
         tool = _cut(tool, MAX_RECORD_LABEL)
         error = None if error is None else _cut(error, MAX_RECORD_ERROR)

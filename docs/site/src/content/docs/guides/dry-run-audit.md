@@ -177,7 +177,7 @@ A call that a control turned away never reaches a tool body, so it would otherwi
 |---|---|---|
 | `"readonly"` | The read-only write gate (`MCP_UNIFI_READONLY=true`) | Turn the posture off, or run the change by hand. |
 | `"scope"` | Per-client module scoping (`MCP_UNIFI_AUTH_TOKENS`) | Widen that client's module allowlist. |
-| `"schema"` | The tool's input schema: an unknown, missing or out-of-range argument | Fix the arguments. The tool's page in the [Tool Manifest](/mcp-unifi/tools/) lists them. |
+| `"schema"` | The tool's input schema: an unknown, missing or out-of-range argument. Or a value the audit log cannot record: nested more than 256 levels deep, a number too long to write, or `NaN` or `Infinity` | Fix the arguments. The tool's page in the [Tool Manifest](/mcp-unifi/tools/) lists them. |
 | `"approval"` | A high or critical change the person did not approve: declined, cancelled, no answer, or a client that cannot ask (`MCP_UNIFI_APPROVAL=elicit`) | Approve it when asked, or use a client that supports MCP elicitation. See the [Security guide](/mcp-unifi/guides/security/#approval-by-the-person). |
 | `"policy"` | The per-client policy file (`MCP_UNIFI_POLICY_FILE`). `error` starts with the entry and rule as `[entry=... rule=...]`. | Change that client's entry in the file and restart. |
 | `"audit"` | A change refused because the audit log could not record it: a write to the audit sink hung past 10 seconds, or too many records were waiting. Reads are not refused. | Fix the audit sink (a hung mount, a full disk); `/health` shows `audit.stalled` and `audit.backlog`. Retry once it recovers. |
