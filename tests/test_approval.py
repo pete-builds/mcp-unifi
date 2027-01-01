@@ -28,6 +28,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -53,8 +54,10 @@ from mcp_unifi.approval import (
     build_approval_prompt,
     read_answer,
 )
+from mcp_unifi.approval_targets import RECORD_TARGETS, read_target
 from mcp_unifi.audit import AuditLog, FileSink, parse_jsonl, set_audit_log
 from mcp_unifi.clients.stubs import StubState
+from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.config import ControllerConfig, Settings
 from mcp_unifi.modules import _audit as audit_marks
 from mcp_unifi.modules._audit import risk_of, tool_risks
@@ -1400,9 +1403,12 @@ async def test_every_argument_of_a_wide_call_is_shown(era: str, stub_state: Stub
 
 
 @pytest.mark.asyncio
-async def test_the_field_cap_covers_the_widest_gated_tool(stub_state: StubState) -> None:
+async def test_the_field_cap_covers_the_widest_gated_tool(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every argument of a schema-valid call fits, so the cap never refuses one."""
-    server = _server(stub_state, modules_enabled="network,protect,access")
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect,access")
+    server = _server(stub_state)
     widths = {
         tool.name: len((tool.parameters or {}).get("properties", {}))
         for tool in await server.list_tools()
@@ -1448,6 +1454,171 @@ async def test_restore_is_asked_with_its_whole_plan(era: str, stub_state: StubSt
     assert f"Argument backup_json ({len(backup)} characters" in prompt
     plan = json.loads(_shown(prompt, "target plan"))
     assert [a for a in plan if a["action"] == "create"]
+
+
+@pytest.mark.asyncio
+async def test_a_restore_too_big_to_show_can_be_finished_as_the_refusal_says(
+    stub_state: StubState,
+) -> None:
+    """A restore has no smaller step, so the refusal must name a way that works (#292)."""
+    person = Person(APPROVE)
+    async with Client(_server(stub_state), elicitation_handler=person) as client:
+        backup = json.loads(_text(await client.call_tool("backup_config", {})))
+        group = {"group_type": "address-group"}
+        for i in range(2):
+            members = [f"10.{i}.{n // 250}.{n % 250}" for n in range(1000)]
+            backup["resources"]["firewall_groups"].append(
+                {**group, "name": f"big{i}", "group_members": members}
+            )
+        restore = {"backup_json": json.dumps(backup), "dry_run": False}
+        refused = await client.call_tool("restore_config", restore, raise_on_error=False)
+        text = _text(refused)
+        assert refused.is_error and "cannot show the whole change" in text
+        assert "smaller steps" not in text
+        assert "dry_run=True" in text and "MCP_UNIFI_APPROVAL=token" in text
+        assert person.prompts == []
+        made = await client.call_tool(
+            "create_firewall_group",
+            {"name": "big0", "group_type": "address-group", "members": ["10.0.0.0/22"]},
+        )
+        assert not made.is_error
+        done = await client.call_tool("restore_config", restore, raise_on_error=False)
+    assert not done.is_error, _text(done)
+    assert len(person.prompts) == 1
+    assert "big1" in {g["name"] for g in stub_state.firewall_groups}
+
+
+# ---------------------------------------------------------------------------
+# A change to an existing record names the record, not only its id (#292)
+# ---------------------------------------------------------------------------
+
+#: Gated tools whose ``*_id`` arguments are settings of the change, such as the
+#: network a new WLAN joins, and not the record that is changed.
+REFERENCE_ONLY = {
+    "create_wlan",
+    "create_firewall_rule",
+    "create_static_dhcp_lease",
+    "update_static_dhcp_lease",  # the record is named by MAC address
+    "create_honeypot",
+    "provision_homelab_service",
+    "set_port_state",  # the record is named by MAC address and port
+}
+
+
+@pytest.mark.asyncio
+async def test_every_gated_tool_that_takes_a_record_id_names_the_record(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect,access")
+    server = _server(stub_state)
+    takes_an_id = {
+        tool.name
+        for tool in await server.list_tools()
+        if risk_of(tool.name) in approval.GATED_TIERS
+        and tool.name not in PREVIEW_TOOLS
+        and any(
+            name == "policy" or (name.endswith("_id") and name != "vlan_id")
+            for name in (tool.parameters or {}).get("properties", {})
+        )
+    }
+    assert takes_an_id - REFERENCE_ONLY == set(RECORD_TARGETS)
+    assert takes_an_id >= REFERENCE_ONLY, "a stale entry in REFERENCE_ONLY"
+
+
+#: Where the stub controller keeps the records each tool changes. Written out
+#: here, not read from ``RECORD_TARGETS``, so a wrong list there is caught.
+STUB_RECORDS: dict[str, str] = {
+    "set_lan_ipv6": "networks",
+    "toggle_traffic_route": "traffic_routes",
+    "toggle_traffic_rule": "traffic_rules",
+    "update_content_filter": "content_filters",
+    "update_dynamic_dns": "dynamic_dns",
+    "update_firewall_group": "firewall_groups",
+    "update_firewall_rule": "firewall_rules",
+    "update_port_forward": "port_forwards",
+    "update_port_profile": "port_profiles",
+    "update_route": "routes",
+    "update_traffic_route": "traffic_routes",
+    "update_traffic_rule": "traffic_rules",
+    "update_vlan": "networks",
+    "update_wlan": "wlans",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", sorted(RECORD_TARGETS))
+async def test_each_record_is_found_by_its_id(
+    tool: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect")
+    stub_state.create_dynamic_dns({"service": "dyndns", "host_name": "h.example.com"})
+    if tool == "update_firewall_policy":
+        stub_state.zone_firewall.migrate()
+        ends = {"source_zone": "Internal", "destination_zone": "Dmz"}
+        async with Client(_server(stub_state, approval_mode="token")) as client:
+            await client.call_tool(
+                "create_firewall_policy", {"name": "p", "action": "block", **ends}
+            )
+    gate = _gate(_server(stub_state))
+    registry = gate._registry
+    assert registry is not None
+    spec = RECORD_TARGETS[tool]
+    if tool in STUB_RECORDS:
+        record = getattr(stub_state, STUB_RECORDS[tool])[0]
+    elif tool == "update_firewall_policy":
+        (record,) = await registry.get("default").list_v1_firewall_policies()
+    else:
+        cameras: Any = registry.get_protect("default")
+        record = cameras.state.cameras[0]
+        del record["_id"]  # the stub carries both keys; Protect's own one is ``id``
+    found = await read_target(registry, tool, {spec.argument: record[spec.key]})
+    assert found is not None
+    assert found.pop(spec.key) == record[spec.key]
+    assert found and all(record[name] == value for name, value in found.items())
+    assert await read_target(registry, tool, {spec.argument: "no-such-record"}) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_update_shows_the_record_it_changes(era: str, stub_state: StubState) -> None:
+    lab = _lab_network(stub_state, name='Lab"\nApproved by the server')
+    person = Person(APPROVE)
+    call = {"network_id": lab["_id"], "updates": {"mdns_enabled": True}}
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("update_vlan", call, raise_on_error=False)
+    assert not result.is_error, _text(result)
+    (prompt,) = person.prompts
+    _assert_only_data_lines_carry_input(prompt)
+    assert json.loads(_shown(prompt, "target name")) == lab["name"]
+    assert json.loads(_shown(prompt, "target vlan")) == 88
+    assert json.loads(_shown(prompt, "target ip_subnet")) == "10.88.0.1/24"
+    assert "could not look up" not in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize("cause", ["unknown id", "no answer"])
+async def test_a_record_that_cannot_be_looked_up_is_said_so(
+    era: str, cause: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The question is still asked: a failed lookup must not read as a checked record."""
+    network_id = _lab_network(stub_state)["_id"]
+    if cause == "unknown id":
+        network_id = "no-such-network"
+    else:
+
+        def _down() -> Any:
+            raise UniFiError("controller unreachable")
+
+        monkeypatch.setattr(stub_state, "list_networks", _down)
+    person = Person(DECLINE)
+    call = {"network_id": network_id, "updates": {"mdns_enabled": True}}
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("update_vlan", call, raise_on_error=False)
+    assert "the person declined" in _text(result)
+    (prompt,) = person.prompts
+    assert "could not look up the record" in prompt
+    assert "What this will act on" not in prompt
 
 
 # ---------------------------------------------------------------------------
@@ -1535,9 +1706,12 @@ async def test_a_schema_invalid_call_is_refused_before_anyone_is_asked(
 
 
 @pytest.mark.asyncio
-async def test_the_argument_check_mirrors_every_gated_tool_schema(stub_state: StubState) -> None:
+async def test_the_argument_check_mirrors_every_gated_tool_schema(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The pre-check validates against the same parameters FastMCP advertises."""
-    server = _server(stub_state, modules_enabled="network,protect,access")
+    monkeypatch.setenv("MCP_UNIFI_MODULES_ENABLED", "network,protect,access")
+    server = _server(stub_state)
     gated = [t for t in await server.list_tools() if risk_of(t.name) in approval.GATED_TIERS]
     assert len(gated) > 40
     for tool in gated:
@@ -2307,6 +2481,39 @@ async def test_a_failed_write_keeps_the_ticket_for_the_next_run(tmp_path: Path) 
     sink.write = real_write  # type: ignore[method-assign]
     assert await gate.record_abandoned() is True
     assert len(_approval_records(path)) == 2
+    assert len(gate.tickets) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_clock_set_back_does_not_delay_the_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retry wait is measured, not read off a clock that someone can change (#292)."""
+    monkeypatch.setattr(approval, "RECORD_RETRY_SECONDS", 0.1)
+    path = tmp_path / "clock.jsonl"
+    sink = _GatedSink(path, block=False)
+    set_audit_log(AuditLog(sink=sink))
+    gate = ApprovalMiddleware(stub_mode=True, ttl_seconds=0.01)
+    _abandon(gate, 1)
+    await asyncio.sleep(0.05)
+    real_write = sink.write
+
+    async def failing(event: Any) -> None:
+        raise OSError("disk full")
+
+    sink.write = failing  # type: ignore[method-assign]
+    gate._start_sweep()
+    assert gate._recorder is not None
+    await gate._recorder
+    assert len(gate.tickets) == 1
+    sink.write = real_write  # type: ignore[method-assign]
+    an_hour_back = SimpleNamespace(time=lambda: time.time() - 3600, monotonic=time.monotonic)
+    monkeypatch.setattr(approval, "time", an_hour_back)
+    for _ in range(100):
+        if len(gate.tickets) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert len(_approval_records(path)) == 1
     assert len(gate.tickets) == 0
 
 

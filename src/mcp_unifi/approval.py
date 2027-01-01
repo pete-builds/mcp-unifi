@@ -66,6 +66,10 @@ token never leaves the server. On any refusal the queued action is dropped.
 mode: nobody holds a token to give it, and it must not become a way around
 the question.
 
+Other tools that change an existing record by its id get the same help from
+the gate itself, which reads the record and shows what it is
+(:mod:`mcp_unifi.approval_targets`).
+
 THE PROMPT IS AN INJECTION TARGET
 ---------------------------------
 The prompt is shown to a person and it carries text the agent chose (the
@@ -113,7 +117,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, get_type_hints
 
 import anyio
@@ -133,6 +137,7 @@ from pydantic import TypeAdapter
 
 from mcp_unifi import audit, telemetry
 from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
+from mcp_unifi.approval_targets import RECORD_TARGETS, read_target
 from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, recordable
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
@@ -533,6 +538,7 @@ def build_approval_prompt(
     target: Mapping[str, Any] | None = None,
     controller: str | None = None,
     left_out: Mapping[str, Any] | None = None,
+    target_unknown: bool = False,
 ) -> str:
     """Build the question shown to the person, entirely server side.
 
@@ -542,6 +548,7 @@ def build_approval_prompt(
     the call resolves to; when the agent asked for it by another name (the
     ``default`` alias), that name is shown too. ``left_out`` maps each argument
     the agent did not send to the tool's own default (:func:`_left_out`).
+    ``target_unknown`` says that the record the call names could not be read.
 
     Raises:
         PromptTooLargeError: the whole change does not fit in one prompt.
@@ -579,6 +586,12 @@ def build_approval_prompt(
         lines.append(
             "A name or note there is only a label and can be changed without approval. "
             "Check the addresses and ids."
+        )
+    if target_unknown:
+        lines.append(
+            "The server could not look up the record this call names: it does not exist, "
+            "its name is not unique, or the controller did not answer. Check the id "
+            "before you approve."
         )
     if secret_shown:
         lines.append(
@@ -752,14 +765,15 @@ class ApprovalTickets:
         """End a claim: remove the ticket once recorded, or leave it for a later run.
 
         A ticket left behind goes to the back, so one record that can never be
-        written does not keep :meth:`claim_due` from reaching the others.
+        written does not keep :meth:`claim_due` from reaching the others. It
+        stays expired even if the system clock is set back before that run.
         """
         self._recording.discard(nonce)
         ticket = self._tickets.pop(nonce, None)
         if ticket is None:
             return
         if not recorded:
-            self._tickets[nonce] = ticket
+            self._tickets[nonce] = replace(ticket, expires_at=0.0)
             return
         self._forget_old()
         forget_at = time.time() + max(self._ttl, RECORDED_RETENTION_SECONDS)
@@ -1034,6 +1048,8 @@ class ApprovalMiddleware(Middleware):
         self._recorder: asyncio.Future[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._timer_loop: asyncio.AbstractEventLoop | None = None
+        #: When the recorder may run again after a failed run, on the clock
+        #: that cannot be set back (``time.monotonic``).
         self._retry_after = 0.0
 
     async def on_call_tool(
@@ -1097,12 +1113,18 @@ class ApprovalMiddleware(Middleware):
                 return await self._preview_then_ask(
                     context, call_next, fastmcp_context, tool_name, tier, arguments, modern
                 )
+            target = None
+            looked_up = self._registry is not None and tool_name in RECORD_TARGETS
+            if self._registry is not None and looked_up:
+                target = await read_target(self._registry, tool_name, arguments)
             prompt = _prompt_or_refuse(
                 tool_name=tool_name,
                 tier=tier,
                 arguments=arguments,
+                target=target,
                 controller=controller,
                 left_out=_left_out(tool, arguments),
+                target_unknown=looked_up and target is None,
             )
             if modern:
                 return self._ask_modern(tool_name, arguments, prompt, pending=None)
@@ -1346,13 +1368,12 @@ class ApprovalMiddleware(Middleware):
                 timer.cancel()
                 self._timer = None
             return
-        due = max(due, self._retry_after)
-        if timer is not None and timer.when() <= loop.time() + (due - time.time()) + 1.0:
+        wait = max(0.0, due - time.time(), self._retry_after - time.monotonic())
+        if timer is not None and timer.when() <= loop.time() + wait + 1.0:
             return
         if timer is not None:
             timer.cancel()
-        delay = max(0.0, due - time.time()) + _SWEEP_SLACK_SECONDS
-        self._timer = loop.call_later(delay, self._start_sweep)
+        self._timer = loop.call_later(wait + _SWEEP_SLACK_SECONDS, self._start_sweep)
         self._timer_loop = loop
 
     def _start_sweep(self) -> None:
@@ -1361,7 +1382,7 @@ class ApprovalMiddleware(Middleware):
         recorder = self._recorder
         if recorder is not None and not recorder.done():
             return
-        if time.time() < self._retry_after:
+        if time.monotonic() < self._retry_after:
             # Armed before the last run failed or was cancelled: wait out the backoff.
             self._schedule_sweep()
             return
@@ -1376,7 +1397,7 @@ class ApprovalMiddleware(Middleware):
         failed run, so a loop that is shutting down is not given new work.
         """
         if recorder.cancelled():
-            self._retry_after = time.time() + RECORD_RETRY_SECONDS
+            self._retry_after = time.monotonic() + RECORD_RETRY_SECONDS
             self._schedule_sweep()
 
     async def _run_recorder(self) -> None:
@@ -1387,7 +1408,7 @@ class ApprovalMiddleware(Middleware):
             logger.exception("the recorder of abandoned approval questions failed")
             recorded = False
         if not recorded:
-            self._retry_after = time.time() + RECORD_RETRY_SECONDS
+            self._retry_after = time.monotonic() + RECORD_RETRY_SECONDS
         self._schedule_sweep()
 
     async def record_abandoned(self) -> bool:
@@ -1419,7 +1440,7 @@ class ApprovalMiddleware(Middleware):
                 self.tickets.finish(nonce, recorded=outcome is None)
                 if outcome is not None:
                     # Released after this run stopped: arm a retry, after the backoff.
-                    self._retry_after = time.time() + RECORD_RETRY_SECONDS
+                    self._retry_after = time.monotonic() + RECORD_RETRY_SECONDS
                     self._schedule_sweep()
 
             try:
@@ -1630,10 +1651,19 @@ def _prompt_or_refuse(**kwargs: Any) -> str:
     try:
         return build_approval_prompt(**kwargs)
     except PromptTooLargeError as exc:
+        way_out = "Make the change in smaller steps, or ask the operator"
+        if kwargs["tool_name"] == "restore_config":
+            # A restore has no smaller step of its own, and trimming the backup
+            # by hand can turn records into deletes, so neither is suggested.
+            way_out = (
+                "Do not edit the backup to make it fit. Use dry_run=True to read the "
+                "plan, then make some of its changes with their own tools, which leaves "
+                "a shorter plan, or ask the operator to run this restore with "
+                "MCP_UNIFI_APPROVAL=token"
+            )
         raise _Refused(
             f"the approval prompt cannot show the whole change ({exc}), and a person "
-            "is never asked to approve part of one. Make the change in smaller steps, "
-            "or ask the operator"
+            f"is never asked to approve part of one. {way_out}"
         ) from exc
     except (ValueError, TypeError, RecursionError) as exc:
         # An integer past Python's digit limit, nesting deep enough to exhaust

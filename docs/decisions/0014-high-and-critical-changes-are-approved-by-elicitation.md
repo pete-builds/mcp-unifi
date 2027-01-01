@@ -123,7 +123,7 @@ one expired ticket, drops its queued action, writes the record, and then
 removes the ticket. A write that fails, or a recorder cancelled mid-write
 (natively or by anyio), leaves the ticket, which the next run records; nothing
 is shielded, and after a failed or cancelled run the recorder waits 30 seconds
-before trying again, with no tool call needed to wake it. A ticket whose write failed goes to the back, so one record that
+before trying again, with no tool call needed to wake it (a wait that setting the system clock back does not stretch). A ticket whose write failed goes to the back, so one record that
 can never be written does not hold up the others. The write has no time limit of its own. The file sink writes in
 a thread that no cancel can stop, so a recorder that gave up waiting would
 release the audit lock while its record was still landing: the record would
@@ -323,13 +323,16 @@ not to change behaviour for existing clients in 0.34.0.
   own change, not a hostile or misconfigured MCP client; a bearer token was
   already full trust in the client, and that is unchanged.
 - **A change too big to show is refused.** A `restore_config` plan over
-  24,000 characters cannot be approved by elicitation at all; the operator
-  can restore in smaller steps or, for that run, use
-  `MCP_UNIFI_APPROVAL=token`. A better way out is a follow-up.
-- **Updates outside the preview set show a raw id.** `update_vlan`,
-  `update_wlan`, `update_firewall_rule` and the other non-preview updates
-  show the id the agent passed, not the resolved name. Resolving their target
-  first is a follow-up.
+  24,000 characters cannot be approved by elicitation at all. The refusal says
+  what does work: make some of the plan's changes with their own tools, which
+  leaves a shorter plan, or have the operator use `MCP_UNIFI_APPROVAL=token` for
+  that run. A better way out is a follow-up.
+- **Updates outside the preview set cost one read before the question**
+  (amended 2027-01-01, #292). A tool such as `update_vlan` gets only an id, so
+  the gate reads the record and shows its name and a few more fields
+  (`src/mcp_unifi/approval_targets.py`). When the record is not found or the
+  controller does not answer, the question is still asked and says so. Tools
+  that name a client or a device by MAC address still show only the address.
 - **The executed record of a delete is filed under
   `confirm_destructive_action`**, not the tool the agent called; the shared
   `operation_id` ties it to the `delete_*` preview record.
