@@ -276,6 +276,11 @@ EXPECTED_MEDIUM_WRITES = frozenset(
         "create_port_profile",
         "locate_device",
         "rename_device",
+        "set_device_led",
+        "set_etherlighting",
+        "set_etherlighting_colors",
+        "set_device_screen",
+        "set_screen_defaults",
         "trigger_speedtest",
         "update_clients",
     }

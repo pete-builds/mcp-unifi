@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Status LEDs and Etherlighting.** `set_device_led` sets a device's LED state, color and brightness. `set_etherlighting` sets a switch's port light mode, behavior and brightness. `get_etherlighting_colors` and `set_etherlighting_colors` read and change the site's colors per link speed and per network. Settings left out keep their value. A switch without Etherlighting is refused, and an LED setting the device never reported comes back with a note, because the model may lack that light. Run on a UDM-SE with Network 11.1.65: each change was stored, read back and restored.
+- **Touchscreens.** `set_device_screen` sets one switch's screen brightness, idle timeout, night mode hours and rotation, or returns it to the site defaults. `set_screen_defaults` sets those defaults and turns the screens or their touch input on or off.
 - **A page that shows which UniFi settings the server can read and change, and which it cannot (#240).** Settings Coverage in the docs lists them area by area with the tool for each. A test compares the page with the tools and with the arguments of every tool that changes something; the page says what it does not check.
 
 ### Changed

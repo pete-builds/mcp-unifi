@@ -88,6 +88,11 @@ DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
         "set_radio_min_rssi",
         "set_radio_channel",
         "rename_device",
+        "set_device_led",
+        "set_etherlighting",
+        "set_etherlighting_colors",
+        "set_device_screen",
+        "set_screen_defaults",
         # ipv6
         "set_wan_ipv6",
         "set_lan_ipv6",

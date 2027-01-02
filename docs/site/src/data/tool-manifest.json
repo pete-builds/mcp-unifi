@@ -1,5 +1,5 @@
 {
-  "tool_count": 147,
+  "tool_count": 153,
   "tools": [
     {
       "description": "Return credentials expiring within ``days_ahead`` days.\n\nSide effects: None (read-only).\n\nEach match carries ``days_until_expiry``. Credentials with no expiry are\nonly counted (``no_expiry_count``); ``already_expired`` (with\n``days_since_expiry``) and ``unparseable_expiry`` (not epoch ms) are\nlisted so nothing is skipped.\n\nExample: audit_expiring_credentials(days_ahead=14)",
@@ -1804,6 +1804,22 @@
       "risk": "low"
     },
     {
+      "description": "Show the site's Etherlighting colors per link speed and per network.\n\nSide effects: None (read-only).\n\nReturns ``speed`` and ``network`` lists of ``{\"key\", \"color\", \"default\",\n\"overridden\"}``; network entries also carry the network's ``name``.\n\nExample: get_etherlighting_colors(controller=\"default\")",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_etherlighting_colors",
+      "risk": "low"
+    },
+    {
       "description": "Fetch the JPEG thumbnail for a Protect event, base64-encoded.\n\nSide effects: None (read-only).\n\nSame shape and limits as ``get_snapshot``, keyed on the event.\n\nExample: get_event_thumbnail(event_id=\"evt123\", controller=\"default\")",
       "input_schema": {
         "additionalProperties": false,
@@ -3385,6 +3401,271 @@
       "risk": "high"
     },
     {
+      "description": "Set a device's status LED: on or off, color, brightness.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): the light only, no traffic impact. Settings you leave out keep\ntheir value. A ``note`` warns when the device never reported the setting:\nthe model may lack that light. For switch port lights use\n``set_etherlighting``.\n\nExample: set_device_led(device_mac=\"aa:bb:cc:00:00:02\", state=\"on\", color=\"#0000ff\")",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 0-100."
+          },
+          "color": {
+            "default": "",
+            "description": "``\"#rrggbb\"``.",
+            "type": "string"
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "device_mac": {
+            "description": "Device MAC address (from ``list_devices``).",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "state": {
+            "default": "",
+            "description": "``\"on\"``, ``\"off\"``, or ``\"default\"`` to follow the site setting.",
+            "enum": [
+              "",
+              "default",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_mac"
+        ],
+        "type": "object"
+      },
+      "name": "set_device_led",
+      "risk": "medium"
+    },
+    {
+      "description": "Set the touchscreen of one switch: brightness, timeout, night mode, rotation.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): the screen only, no traffic impact. Settings you leave out keep\ntheir value. Refused on a device that reports no screen. For every\nscreen of the site use ``set_screen_defaults``.\n\nExample: set_device_screen(device_mac=\"aa:bb:cc:00:00:03\", brightness=40, rotation=180)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 1-100. Overrides the site default."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "device_mac": {
+            "description": "Switch MAC address (from ``list_devices``).",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "follow_site": {
+            "default": false,
+            "description": "True returns brightness and idle_timeout to the site default.",
+            "type": "boolean"
+          },
+          "idle_timeout": {
+            "anyOf": [
+              {
+                "maximum": 3600,
+                "minimum": 10,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Seconds, 10-3600. Overrides the site default."
+          },
+          "night_mode": {
+            "default": "",
+            "description": "Hours as ``\"22:00-08:00\"``, or ``\"off\"``.",
+            "type": "string"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "enum": [
+                  0,
+                  90,
+                  180,
+                  270
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Degrees: 0, 90, 180 or 270."
+          }
+        },
+        "required": [
+          "device_mac"
+        ],
+        "type": "object"
+      },
+      "name": "set_device_screen",
+      "risk": "medium"
+    },
+    {
+      "description": "Set the Etherlighting port lights of one switch.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): the lights only, no traffic impact. Settings you leave out keep\ntheir value. Refused on a device without Etherlighting. The colors are\nsite-wide: ``set_etherlighting_colors``.\n\nExample: set_etherlighting(device_mac=\"aa:bb:cc:00:00:03\", mode=\"network\", brightness=60)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "behavior": {
+            "default": "",
+            "description": "``\"steady\"`` or ``\"breath\"`` (pulsing).",
+            "enum": [
+              "",
+              "steady",
+              "breath"
+            ],
+            "type": "string"
+          },
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 1-100."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "device_mac": {
+            "description": "Switch MAC address (from ``list_devices``).",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "led_mode": {
+            "default": "",
+            "description": "``\"etherlighting\"``, or ``\"standard\"`` for plain port LEDs.\nNot every version supports it.",
+            "enum": [
+              "",
+              "etherlighting",
+              "standard"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "default": "",
+            "description": "Color ports by link ``\"speed\"`` or by ``\"network\"``.",
+            "enum": [
+              "",
+              "speed",
+              "network"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_mac"
+        ],
+        "type": "object"
+      },
+      "name": "set_etherlighting",
+      "risk": "medium"
+    },
+    {
+      "description": "Set the site's Etherlighting colors per link speed or per network.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): port light colors on every Etherlighting switch of the site, no\ntraffic impact. Keys you leave out keep their color. Read\n``get_etherlighting_colors`` first for the valid keys.\n\nPort LEDs do not match hex codes on a screen. Saturated colors look best;\nblue mixed into green reads as mint; red and orange look alike, and so do\npink and violet. Give the most distinct colors to the link speeds in use.\n\nExample: set_etherlighting_colors(speed={\"10GbE\": \"#ff0000\", \"GbE\": \"default\"})",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Network ``_id`` (or ``\"none\"``) to a color, same values."
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Link speed key to ``\"#rrggbb\"``, or to ``\"default\"`` to drop the\nsite's own color."
+          }
+        },
+        "type": "object"
+      },
+      "name": "set_etherlighting_colors",
+      "risk": "medium"
+    },
+    {
       "description": "Change the guest captive-portal configuration.\n\n``portal_enabled=False`` removes the click-through Connect page.\n\nSide effects:\n- Read-modify-writes the site's ``guest_access`` setting; only the fields\n  you pass change. Returns a before/after diff.\n- The portal is not a security boundary: isolation comes from firewall\n  rules or a guest VLAN. Already-authorised guests keep their session.\n- ``dry_run=True`` previews. Otherwise, by default\n  (``MCP_UNIFI_APPROVAL=token``) it returns a token for\n  ``confirm_destructive_action``; with ``MCP_UNIFI_APPROVAL=elicit`` the\n  person is asked and it is written in this call once they approve.\n\nExample: set_guest_portal(portal_enabled=False)",
       "input_schema": {
         "additionalProperties": false,
@@ -3895,6 +4176,79 @@
       },
       "name": "set_radio_tx_power",
       "risk": "high"
+    },
+    {
+      "description": "Set the site's touchscreen defaults: on or off, brightness, timeout, touch.\n\nMutates controller state (``dry_run=True`` previews, with the current\nvalue): every switch screen of the site without its own setting, no\ntraffic impact. Settings you leave out keep their value. For one switch\nuse ``set_device_screen``.\n\nExample: set_screen_defaults(brightness=50, idle_timeout=120)",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "brightness": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Percent, 1-100."
+          },
+          "controller": {
+            "default": "default",
+            "description": "Name of the UniFi controller to target.",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the change without applying it.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Turn the screens on or off."
+          },
+          "idle_timeout": {
+            "anyOf": [
+              {
+                "maximum": 3600,
+                "minimum": 10,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Seconds, 10-3600."
+          },
+          "touch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether the screens react to touch."
+          }
+        },
+        "type": "object"
+      },
+      "name": "set_screen_defaults",
+      "risk": "medium"
     },
     {
       "description": "Toggle the Teleport VPN listener.\n\nMutates controller state (``dry_run=True`` previews): ``False`` stops the\nlistener and drops active sessions; registered clients reconnect when it\nis re-enabled.\n\nExample: set_teleport_enabled(enabled=True)",

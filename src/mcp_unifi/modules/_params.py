@@ -123,6 +123,19 @@ ChannelWidth = Annotated[Literal[0, 20, 40, 80, 160, 240, 320], IntIfNumeric]
 # Minimum-RSSI threshold in dBm; 0 means "not supplied".
 MinRssiDbm = Annotated[int, Field(ge=-100, le=0)]
 
+# Status LED and Etherlighting settings; "" and None leave the field unchanged.
+LedState = Annotated[Literal["", "default", "on", "off"], FoldLower]
+LedBrightness = Annotated[int, Field(ge=0, le=100)]
+EtherlightingMode = Annotated[Literal["", "speed", "network"], FoldLower]
+EtherlightingBehavior = Annotated[Literal["", "steady", "breath"], FoldLower]
+EtherlightingLedMode = Annotated[Literal["", "etherlighting", "standard"], FoldLower]
+EtherlightingBrightness = Annotated[int, Field(ge=1, le=100)]
+
+# Switch touchscreen settings; None leaves the field unchanged.
+ScreenBrightness = Annotated[int, Field(ge=1, le=100)]
+ScreenIdleTimeout = Annotated[int, Field(ge=10, le=3600)]
+ScreenRotation = Literal[0, 90, 180, 270]
+
 # Legacy firewall group types.
 FirewallGroupType = Annotated[
     Literal["address-group", "ipv6-address-group", "port-group"], FoldLower
@@ -180,6 +193,10 @@ __all__ = [
     "BoundedYaml",
     "ChannelWidth",
     "CredentialTypeFilter",
+    "EtherlightingBehavior",
+    "EtherlightingBrightness",
+    "EtherlightingLedMode",
+    "EtherlightingMode",
     "FirewallGroupType",
     "FoldLower",
     "FoldUpper",
@@ -187,6 +204,8 @@ __all__ = [
     "IntIfNumeric",
     "LanV6AddressAssignment",
     "LanV6InterfaceType",
+    "LedBrightness",
+    "LedState",
     "LookbackHours",
     "MinRssiDbm",
     "MotionSensitivity",
@@ -202,6 +221,9 @@ __all__ = [
     "RecordingMode",
     "ResultLimit",
     "RouteDistance",
+    "ScreenBrightness",
+    "ScreenIdleTimeout",
+    "ScreenRotation",
     "SmartDetectType",
     "ThreatMode",
     "TxPowerMode",

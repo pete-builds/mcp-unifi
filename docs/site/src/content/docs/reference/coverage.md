@@ -191,7 +191,11 @@ Help pages: [Updates](https://help.ui.com/hc/en-us/articles/7605005245975-UniFi-
 | Firmware of access points and switches | `list_devices`, `get_firmware_update_status` | `start_firmware_update` |
 | Firmware of the gateway or console | `get_console_firmware` | Not covered |
 | Automatic updates and release channel | Not covered | Not covered |
-| Status light, Etherlighting and switch screen | Not verified | Not covered. Planned in [#356](https://github.com/pete-builds/mcp-unifi/issues/356) |
+| Status light: on or off, color, brightness | `list_devices` | `set_device_led` (`state`, `color`, `brightness`) |
+| Etherlighting of one switch | `list_devices` | `set_etherlighting` (`mode`, `behavior`, `brightness`, `led_mode`) |
+| Etherlighting colors of the site | `get_etherlighting_colors` | `set_etherlighting_colors` (`speed`, `network`) |
+| Screen of one switch | `list_devices` | `set_device_screen` (`brightness`, `idle_timeout`, `night_mode`, `rotation`, `follow_site`) |
+| Screen defaults of the site | Not covered. A preview of `set_screen_defaults` (`dry_run`) shows the current value | `set_screen_defaults` (`enabled`, `brightness`, `idle_timeout`, `touch`) |
 | Static IP (network override) | Not verified | Not covered |
 | SNMP location and contact | Not verified | Not covered |
 | Device SSH login and keys | Not covered | Not covered |
