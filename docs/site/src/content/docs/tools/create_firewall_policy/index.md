@@ -26,7 +26,7 @@ body returns the console's own message naming the field.
 ## Example
 
 ```python
-create_firewall_policy(name="Allow IoT to Plex", action="allow", source_zone="Internal", destination_zone="Internal", protocol="tcp", source_network_ids=["6a1240..."], destination_addresses=["192.168.86.20"], destination_ports="32400")
+create_firewall_policy(name="Allow IoT to Plex", action="allow", source_zone="Internal", destination_zone="Internal", protocol="tcp", source_network_ids=["6a1240..."], destination_addresses=["192.168.50.20"], destination_ports="32400")
 ```
 
 ## Parameters

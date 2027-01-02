@@ -22,7 +22,7 @@ not declared in the spec are simply not audited.
       - name: "Block IoT to LAN"
         action: "drop"
         src: "10.50.0.0/24"   # matches src_address
-        dst: "192.168.86.0/24" # matches dst_address
+        dst: "192.168.50.0/24" # matches dst_address
     firewall_policies:        # Zone-Based Firewall (Network 9.x+), v2 API
       - name: "Allow LAN to IoT"
         action: "allow"

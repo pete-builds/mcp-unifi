@@ -17,7 +17,7 @@ Cursor reads `.cursor/mcp.json` in a project, or `~/.cursor/mcp.json` for every 
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/pete-builds/mcp-unifi@v0.37.0",
+        "git+https://github.com/pete-builds/mcp-unifi@v0.37.1",
         "mcp-unifi"
       ],
       "env": {

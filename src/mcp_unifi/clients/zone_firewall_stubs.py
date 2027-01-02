@@ -319,7 +319,7 @@ def seed_live_zone_site(state: Any, *, user_policies: bool = True) -> None:
             "Allow Port Forward Plex",
             "ALLOW",
             _v2_endpoint(z["External"], side="source"),
-            _v2_endpoint(z["Internal"], side="destination", ips=["192.168.86.20"], port="32400"),
+            _v2_endpoint(z["Internal"], side="destination", ips=["192.168.50.20"], port="32400"),
             index=30000,
             predefined=True,
             protocol="tcp",
@@ -361,7 +361,7 @@ def seed_live_zone_site(state: Any, *, user_policies: bool = True) -> None:
                 ECOWITT,
                 "ALLOW",
                 _v2_endpoint(z["Internal"], side="source", ips=["10.0.50.117/32"]),
-                _v2_endpoint(z[dest], side="destination", ips=["192.168.86.20/32"], port="3700"),
+                _v2_endpoint(z[dest], side="destination", ips=["192.168.50.20/32"], port="3700"),
                 index=10000,
                 protocol="tcp",
             )
@@ -411,7 +411,7 @@ def seed_live_zone_site(state: Any, *, user_policies: bool = True) -> None:
                 "ALLOW",
                 _v2_endpoint(z["External"], side="source", ips=["203.0.113.0/24"]),
                 _v2_endpoint(
-                    z["Internal"], side="destination", ips=["192.168.86.20/32"], port="80,443"
+                    z["Internal"], side="destination", ips=["192.168.50.20/32"], port="80,443"
                 ),
                 index=10000,
                 protocol="tcp",

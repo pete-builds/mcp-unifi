@@ -990,7 +990,7 @@ def _add_zone_wide_policies(state: StubState) -> None:
                 ZONE_WIDE[1],
                 "ALLOW",
                 _v2_endpoint(zone["External"], side="source", port="443"),
-                _v2_endpoint(zone["Internal"], side="destination", ips=["192.168.86.20"]),
+                _v2_endpoint(zone["Internal"], side="destination", ips=["192.168.50.20"]),
                 index=10011,
                 protocol="tcp",
             ),

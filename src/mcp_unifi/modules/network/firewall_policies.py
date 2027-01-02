@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import CREATE, DESTRUCTIVE, WRITE_IDEMPOTENT
+from mcp_unifi.approval_targets import bound_record_id
 from mcp_unifi.clients import zone_policy as zp
 from mcp_unifi.clients.unifi import UniFiError
 from mcp_unifi.dispatcher import resolve_backend
@@ -92,7 +93,11 @@ async def v1_networks(backend: Backend, private_ids: list[str] | None, label: st
 
 
 async def pick_policy(backend: Backend, ref: str) -> dict[str, Any]:
-    """Resolve a policy v1 id or exact name to its record."""
+    """Resolve a policy v1 id or exact name to its record.
+
+    In a run a person approved, only the policy they were shown will do: a
+    name can move to another policy while the question is open (ADR 0014).
+    """
     matches = zp.find_by_id_or_name(
         await backend.list_v1_firewall_policies(), ref, refuse_lookalikes=True
     )
@@ -101,6 +106,12 @@ async def pick_policy(backend: Backend, ref: str) -> dict[str, Any]:
     if len(matches) > 1:
         ids = ", ".join(str(m.get("id")) for m in matches)
         raise PolicyLookupError(f"{len(matches)} policies are named {ref!r}; pass one id: {ids}")
+    approved = bound_record_id()
+    if approved is not None and matches[0].get("id") != approved:
+        raise PolicyLookupError(
+            f"{ref!r} no longer names the policy the person approved (id {approved}), so "
+            "nothing was changed. List the policies and ask again"
+        )
     return matches[0]
 
 
@@ -144,7 +155,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``update_firewall_policy`` and ``delete_firewall_policy`` take. A refused
         body returns the console's own message naming the field.
 
-        Example: create_firewall_policy(name="Allow IoT to Plex", action="allow", source_zone="Internal", destination_zone="Internal", protocol="tcp", source_network_ids=["6a1240..."], destination_addresses=["192.168.86.20"], destination_ports="32400")
+        Example: create_firewall_policy(name="Allow IoT to Plex", action="allow", source_zone="Internal", destination_zone="Internal", protocol="tcp", source_network_ids=["6a1240..."], destination_addresses=["192.168.50.20"], destination_ports="32400")
 
         Args:
             name: Display name for the policy.

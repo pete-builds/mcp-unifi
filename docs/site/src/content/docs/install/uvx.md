@@ -13,12 +13,12 @@ You need [uv](https://docs.astral.sh/uv/) and git. You do not need Python: `uvx`
 The server's default transport is Streamable HTTP, which refuses to start without a bearer token. For a stdio run, set `MCP_TRANSPORT=stdio`:
 
 ```bash
-MCP_TRANSPORT=stdio uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
+MCP_TRANSPORT=stdio uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi
 ```
 
 That command resolves the repo, builds a venv, installs the package, and starts the server on stdio. A stdio server waits for an MCP client on stdin, so in a terminal it sits silent until you press `Ctrl+C`. `STUB_MODE` defaults to `true`, so with no other settings it serves mock data.
 
-`@v0.37.0` pins the release. For another one, use its tag from the [releases page](https://github.com/pete-builds/mcp-unifi/releases).
+`@v0.37.1` pins the release. For another one, use its tag from the [releases page](https://github.com/pete-builds/mcp-unifi/releases).
 
 ## Wire into Claude Code
 
@@ -27,7 +27,7 @@ Add it as a stdio MCP server in Claude Code (user scope):
 ```bash
 claude mcp add --transport stdio --scope user unifi \
   --env MCP_TRANSPORT=stdio \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi
 ```
 
 `STUB_MODE` defaults to `true`, so that registration serves made-up sample data with no hardware. For your own network, pass the gateway env vars as well. This form is read-only and pinned to a release; drop `MCP_UNIFI_READONLY=true` when you want Claude to make changes. The audit path keeps the log in one place; without it, Claude Code starts the server in your project folder and `audit.jsonl` lands there:
@@ -40,7 +40,7 @@ claude mcp add --transport stdio --scope user unifi \
   --env UNIFI_HOST=192.168.1.1 \
   --env UNIFI_API_KEY=<your-local-api-key> \
   --env MCP_UNIFI_AUDIT_PATH="$HOME/.mcp-unifi/audit.jsonl" \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi
 ```
 
 Leaving `STUB_MODE` out while setting a host and key still serves the simulator's data. From 0.29.0 the server then logs a warning at startup and every answer says the data is simulated; v0.28.0 says nothing.
@@ -56,7 +56,7 @@ Verify with `claude mcp list`. The `unifi` entry should report `Connected`. That
 ```bash
 read -rs UNIFI_API_KEY && export UNIFI_API_KEY
 STUB_MODE=false MCP_UNIFI_READONLY=true UNIFI_HOST=192.168.1.1 \
-  uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi-check
+  uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi-check
 ```
 
 It exits `0` when every check passed and `1` when one failed.
@@ -66,7 +66,7 @@ It exits `0` when every check passed and `1` when one failed.
 `pipx` works too if you don't have `uv` installed:
 
 ```bash
-pipx install git+https://github.com/pete-builds/mcp-unifi@v0.37.0
+pipx install git+https://github.com/pete-builds/mcp-unifi@v0.37.1
 MCP_TRANSPORT=stdio mcp-unifi
 ```
 

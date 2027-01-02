@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-unifi"
-version = "0.37.0"
+version = "0.37.1"
 description = "MCP server for self-hosted UniFi gateway management."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -21,10 +21,10 @@ classifiers = [
     "Topic :: System :: Networking",
 ]
 dependencies = [
-    "fastmcp==4.2.10",
+    "fastmcp==4.2.12",
     "httpx==0.29.0",
     "uvicorn==0.58.0",
-    "python-dotenv==1.2.4",
+    "python-dotenv==1.2.5",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "pyyaml==6.0.5",
@@ -52,7 +52,7 @@ dev = [
     "ruff==0.17.8",
     "mypy==2.5.0",
     "types-PyYAML==6.0.12.20261226",
-    "hypothesis==6.177.1",
+    "hypothesis==6.179.0",
 ]
 
 [project.scripts]
@@ -132,6 +132,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S105", "S106"]  # hardcoded test passphrases are fine
+# Runs the documented commands, found on PATH as a reader has them, and asks localhost.
+"scripts/smoke_docker_install.py" = ["S310", "S603", "S607"]
 # Phase 2 Part C: tool descriptions include single-line ``Example:`` calls in
 # their docstrings. Realistic kwargs (subnets, MACs, payloads) push some
 # examples over 100 chars. Splitting them across lines would break the

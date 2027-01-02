@@ -25,7 +25,7 @@ Mutates controller state (``dry_run=True`` previews each MAC's
 ## Example
 
 ```python
-update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Pete's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}])
+update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Alex's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}])
 ```
 
 ## Parameters

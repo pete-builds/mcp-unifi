@@ -58,7 +58,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from mcp_unifi import audit
+from mcp_unifi import audit, strict_json
 from mcp_unifi.audit import CUT_MARKER, AuditEvent, AuditLog, FileSink, parse_jsonl
 from mcp_unifi.config import Settings, describe_validation_error
 from mcp_unifi.logging_setup import configure_logging
@@ -152,7 +152,7 @@ def _redacted_arguments(value: Any) -> bool:
 
 def _incomplete_arguments(args: dict[str, Any]) -> bool:
     """True when the audit log cut or left out part of ``args``."""
-    return "_arguments" in args or CUT_MARKER in json.dumps(args, default=str)
+    return "_arguments" in args or CUT_MARKER in strict_json.dumps(args)
 
 
 async def _call_tool(server: Any, name: str, args: dict[str, Any]) -> Any:
@@ -437,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.emit_json:
         for r in results:
-            print(json.dumps(asdict(r), default=str))
+            print(strict_json.dumps(asdict(r)))
     else:
         print(
             f"replay complete: {len(results)} events "

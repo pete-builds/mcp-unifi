@@ -50,7 +50,7 @@ def _plex_body() -> dict[str, Any]:
         name="Allow IoT to Plex",
         action="allow",
         source=zp.endpoint(ZONE_A, network_ids=["net-v1-iot"]),
-        destination=zp.endpoint(ZONE_B, addresses=["192.168.86.20"], ports="32400"),
+        destination=zp.endpoint(ZONE_B, addresses=["192.168.50.20"], ports="32400"),
         protocol="tcp",
     )
 
@@ -82,7 +82,7 @@ def test_create_body_shape_for_a_single_host_allow() -> None:
             "ipAddressFilter": {
                 "type": "IP_ADDRESSES",
                 "matchOpposite": False,
-                "items": [{"type": "IP_ADDRESS", "value": "192.168.86.20"}],
+                "items": [{"type": "IP_ADDRESS", "value": "192.168.50.20"}],
             },
             "portFilter": {
                 "type": "PORTS",

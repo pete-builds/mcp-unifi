@@ -18,6 +18,7 @@ where stale-at-time-of-writing counts are intentional.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import re
 import shlex
@@ -26,7 +27,9 @@ from pathlib import Path
 
 import pytest
 
+from mcp_unifi.clients import integration_translate, zone_policy
 from mcp_unifi.config import Settings
+from mcp_unifi.modules.network import guest_portal, threat_management
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_JSON_PATH = REPO_ROOT / "docs" / "site" / "src" / "data" / "tool-manifest.json"
@@ -210,14 +213,40 @@ def test_no_stale_test_counts() -> None:
 # Test 3: every documented `docker run mcp-unifi` command carries a token
 # ---------------------------------------------------------------------------
 
-# Match ``docker run ... ghcr.io/pete-builds/mcp-unifi[:tag]`` blocks across
-# multiple lines. The HTTP transport refuses to start without auth; a
-# docker-run example that omits the token teaches users a command that
-# cannot work.
-_DOCKER_RUN_RE = re.compile(
-    r"docker\s+run(?:[^\n]*\\\s*\n[^\n]*)*[^\n]*"
-    r"ghcr\.io/pete-builds/mcp-unifi(?::[^\s]+)?",
+# The pattern matches ``docker run ... ghcr.io/pete-builds/mcp-unifi[:tag]``
+# blocks across multiple lines. CI runs the same blocks against the built image
+# (``scripts/smoke_docker_install.py``), so the pattern lives there. The HTTP
+# transport refuses to start without auth; a docker-run example that omits the
+# token teaches users a command that cannot work.
+_spec = importlib.util.spec_from_file_location(
+    "_smoke_docker_install", REPO_ROOT / "scripts" / "smoke_docker_install.py"
 )
+assert _spec is not None and _spec.loader is not None
+smoke_docker_install = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(smoke_docker_install)
+_DOCKER_RUN_RE = smoke_docker_install.DOCKER_RUN_RE
+
+
+def _assert_runnable(command: str) -> None:
+    assert smoke_docker_install.LABEL in smoke_docker_install.as_run(command)
+    assert command.endswith("mcp-unifi:latest")
+    assert "STUB_MODE=false" not in command
+    assert '"$MCP_UNIFI_TOKEN"' in command, "the check passes its token in this variable"
+
+
+@pytest.mark.parametrize("start", ["docker run", "docker container run", "docker run \\\n "])
+def test_a_documented_example_may_use_either_spelling_of_docker_run(start: str) -> None:
+    _assert_runnable(f'{start} -e T="$MCP_UNIFI_TOKEN" {smoke_docker_install.IMAGE}')
+
+
+def test_ci_runs_the_documented_docker_examples_that_need_no_gateway() -> None:
+    """The smoke check must keep finding the examples, or it passes by running nothing."""
+    examples = smoke_docker_install.runnable_examples(_user_facing_files())
+    assert "README.md" in examples.values()
+    assert any(" -d " in command for command in examples)
+    assert any(" -d " not in command for command in examples), "the foreground form"
+    for command in examples:
+        _assert_runnable(command)
 
 
 def test_docker_run_examples_carry_auth_token() -> None:
@@ -1148,6 +1177,196 @@ def test_documented_refusal_reasons_match_the_code() -> None:
     row = next(line for line in operations.splitlines() if "`mcp.tool.denied_by`" in line)
     assert [r for r in sorted(reasons) if f'`"{r}"`' not in guide] == []
     assert [r for r in sorted(reasons) if f"`{r}`" not in row] == []
+
+
+# ---------------------------------------------------------------------------
+# Test 17: the settings coverage map matches the tools
+# ---------------------------------------------------------------------------
+#
+# The map's settings are a hand-kept list, its tools are not free text: each
+# one is checked against the generated manifest (names, arguments, the fields
+# an ``updates`` object documents), ``@audited(mutates=)`` (read or change),
+# the network, WLAN and zone policy fields the code writes, and the fields the
+# two reading tools with a fixed answer return.
+
+COVERAGE_PAGE = SITE_DOCS / "reference" / "coverage.md"
+_MAP_ENTRY_RE = re.compile(r"`([a-z0-9_]+)`(?: \(((?:`[\w-]+`(?:, )?)+)\))?(?:, |$)")
+_MAP_MENTION_RE = re.compile(r"`([a-z0-9_]+)`(?: \(((?:`[\w-]+`(?:, )?)+)\))?")
+_MAP_GAP_RE = re.compile(r"Not (?:covered|verified)(?:\. (.+))?")
+_MAP_RULE_RE = re.compile(r"\|(?:\s*:?-+:?\s*\|)+")
+#: The two kinds of table, by header, and what the cells after the first hold.
+_MAP_TABLES = {("Setting", "Read", "Change"): ("read", "change"), ("Job", "Tools"): ("job",)}
+_DOC_FIELD_RE = re.compile(r"``([a-z][\w-]*)``")
+#: Arguments that are never a setting, and the ones that can pick a record.
+_CALL_ARGUMENTS = frozenset({"controller", "dry_run", "token", "wan_name"})
+_SELECTOR_RE = re.compile(r"(?:\w+_)?(?:id|mac)|band|port_idx|policy")
+#: Fields of an open ``updates`` object that its own description does not list.
+#: ``security`` is in the text of ``update_wlan``; ``logging`` is the argument
+#: for ``loggingEnabled``.
+_UPDATE_FIELDS = {
+    "update_vlan": integration_translate._NETWORK_PATCHABLE,
+    "update_wlan": integration_translate._WLAN_PATCHABLE | {"security"},
+    "update_firewall_policy": zone_policy.WRITABLE_KEYS - {"loggingEnabled"},
+}
+
+
+#: The reading tools that pick the fields they return, so a field can be checked.
+_FIXED_ANSWERS = {
+    "get_guest_portal": guest_portal._PROJECTED,
+    "get_threat_management": threat_management._project_get({}),
+}
+
+
+def _tool_fields() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Return, per tool, the fields the page must name and the fields it may name."""
+    required: dict[str, set[str]] = {}
+    allowed: dict[str, set[str]] = {}
+    for tool in json.loads(MANIFEST_JSON_PATH.read_text(encoding="utf-8"))["tools"]:
+        name, schema = tool["name"], tool["input_schema"]
+        fields = set(_UPDATE_FIELDS.get(name, ()))
+        mandatory = set(schema.get("required", []))
+        for argument, prop in schema.get("properties", {}).items():
+            items = prop.get("items", {})
+            if any(v.get("additionalProperties") is True for v in [prop, *prop.get("anyOf", [])]):
+                fields |= set(_DOC_FIELD_RE.findall(prop.get("description", "")))
+            elif "properties" in items:
+                fields |= set(items["properties"])
+                mandatory |= set(items.get("required", []))
+            else:
+                fields.add(argument)
+        if name in _FIXED_ANSWERS:
+            fields = set(_FIXED_ANSWERS[name]) - {"_id"}
+        allowed[name] = fields
+        required[name] = fields - _CALL_ARGUMENTS
+        # A tool that makes a record stores its IDs; any other picks a record by them.
+        if not name.startswith(("create_", "provision_homelab_")):
+            required[name] -= {f for f in mandatory if _SELECTOR_RE.fullmatch(f)}
+    return required, allowed
+
+
+def _changing_tools() -> set[str]:
+    modules = REPO_ROOT / "src" / "mcp_unifi" / "modules"
+    source = "".join(p.read_text(encoding="utf-8") for p in sorted(modules.rglob("*.py")))
+    declared = dict(re.findall(r'@audited\(\s*"([a-z0-9_]+)",\s*mutates=(True|False)', source))
+    assert declared.keys() == _tool_parameters().keys(), "the @audited scan is broken"
+    return {name for name, mutates in declared.items() if mutates == "True"}
+
+
+def _coverage_offences(text: str) -> tuple[int, list[str]]:
+    """Return (settings seen, offences) for the tables of the coverage page."""
+    required, allowed = _tool_fields()
+    changing = _changing_tools()
+    seen = 0
+    offences: list[str] = []
+    placed: set[str] = set()
+    named: dict[str, set[str]] = {tool: set() for tool in allowed}
+    columns: tuple[str, ...] = ()
+    for line in map(str.strip, text.splitlines()):
+        if not line.startswith("|"):
+            columns = ()
+            continue
+        if _MAP_RULE_RE.fullmatch(line):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if tuple(cells) in _MAP_TABLES:
+            columns = _MAP_TABLES[tuple(cells)]
+            continue
+        if len(cells) != len(columns) + 1:
+            offences.append(f"{cells[0]}: the row does not fit its table; use no | inside a cell")
+            continue
+        seen += columns != ("job",)
+        for column, cell in zip(columns, cells[1:], strict=True):
+            gap = _MAP_GAP_RE.fullmatch(cell) if column != "job" else None
+            entries = _MAP_ENTRY_RE.findall(cell)
+            if gap:
+                entries = _MAP_MENTION_RE.findall(gap[1] or "")
+            elif not entries or _MAP_ENTRY_RE.sub("", cell):
+                offences.append(f"{cells[0]}: cannot read the {column} cell {cell!r}")
+            for tool, listed in entries:
+                if tool not in allowed:
+                    offences.append(f"{cells[0]}: no tool is called {tool}")
+                    continue
+                fields = set(re.findall(r"[\w-]+", listed))
+                named[tool] |= fields
+                offences += [
+                    f"{cells[0]}: {tool} has no field {field}"
+                    for field in sorted(fields - allowed[tool])
+                ]
+                if gap:  # The reason for a gap may name a tool; that does not place it.
+                    continue
+                placed.add(tool)
+                if column != "job" and (tool in changing) != (column == "change"):
+                    offences.append(f"{cells[0]}: {tool} is in the wrong column")
+    offences += [f"{tool} is not on the page" for tool in sorted(allowed.keys() - placed)]
+    offences += [
+        f"{tool} has {field}, and the page does not say so"
+        for tool in sorted((changing | _FIXED_ANSWERS.keys()) & placed)
+        for field in sorted(required[tool] - named[tool])
+    ]
+    return seen, offences
+
+
+def test_coverage_map_matches_the_tools() -> None:
+    seen, offences = _coverage_offences(COVERAGE_PAGE.read_text(encoding="utf-8"))
+    assert seen > 100, f"only {seen} settings found; the scan is broken"
+    assert not offences, "reference/coverage.md:\n" + "\n".join(offences)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "offence"),
+    [
+        ("`list_wlans`", "`list_ssids`", "Name: no tool is called list_ssids"),
+        ("`set_teleport_enabled` (`enabled`)", "Not covered", "set_teleport_enabled is not on"),
+        ("`update_clients` (`note`)", "Not covered", "update_clients has note, and"),
+        ("| `list_routes` |", "| see list_routes |", "cannot read the read cell"),
+        ("`enabled`, `rssi_dbm`", "`enabled`, `rssi`", "set_radio_min_rssi has no field rssi"),
+        ("(`backup_json`)", "(`backup`)", "restore_config has no field backup"),
+        ("`isolate`, ", "", "create_iot_network has isolate, and"),
+        ("`redirect_url`", "`redirect_to`", "get_guest_portal has no field redirect_to"),
+        ("(`dns_filtering`)", "(`mode`)", "get_threat_management has dns_filtering, and"),
+        ("(`ipsecFilter`) passes", "(`ipsec`) passes", "update_firewall_policy has no field ipsec"),
+        ("| BGP | Not covered |", "| BGP \\| FRR | Not covered |", "does not fit its table"),
+        ("| IPv6 connection | `get_wan_ipv6` |", "| IPv6 connection |", "does not fit its table"),
+        ("(`source`)", "(`name`)", "update_firewall_policy has source, and"),
+        ("(`schedule`) passes", "(`name`) passes", "update_firewall_policy has schedule, and"),
+        ("`create_wlan` (`network_id`)", "`create_wlan`", "create_wlan has network_id, and"),
+        ("`mac`, `ip`, `network_id`, `ports`", "`ip`, `ports`", "homelab_service has network_id"),
+        ("(`name`, `members`)", "(`group_type`)", "update_firewall_group has no field group_type"),
+        ("_recording_mode` (`mode`)", "_recording_mode` (`never`)", "has no field never"),
+        ("| `get_wan_ipv6` |", "| `set_wan_ipv6` |", "set_wan_ipv6 is in the wrong column"),
+    ],
+)
+def test_coverage_map_check_can_fail(old: str, new: str, offence: str) -> None:
+    text = COVERAGE_PAGE.read_text(encoding="utf-8")
+    assert old in text
+    assert any(offence in o for o in _coverage_offences(text.replace(old, new))[1])
+
+
+@pytest.mark.parametrize("name", sorted(_FIXED_ANSWERS))
+def test_coverage_map_notices_a_field_that_leaves_an_answer(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = [f for f in _FIXED_ANSWERS[name] if f not in {"redirect_url", "dns_filtering"}]
+    monkeypatch.setitem(_FIXED_ANSWERS, name, kept)
+    offences = _coverage_offences(COVERAGE_PAGE.read_text(encoding="utf-8"))[1]
+    assert len(offences) == 1, offences
+    assert f"{name} has no field" in offences[0]
+
+
+def test_coverage_map_follows_the_writable_policy_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    fields = (_UPDATE_FIELDS["update_firewall_policy"] - {"source"}) | {"new_field"}
+    monkeypatch.setitem(_UPDATE_FIELDS, "update_firewall_policy", fields)
+    assert _coverage_offences(COVERAGE_PAGE.read_text(encoding="utf-8"))[1] == [
+        "Zone policy: source: update_firewall_policy has no field source",
+        "update_firewall_policy has new_field, and the page does not say so",
+    ]
+
+
+def test_coverage_map_accepts_a_spaced_table_rule() -> None:
+    text = COVERAGE_PAGE.read_text(encoding="utf-8")
+    assert _coverage_offences(text.replace("|---|---|---|", "| --- | :---: | ---: |")) == (
+        _coverage_offences(text)
+    )
 
 
 # ---------------------------------------------------------------------------
