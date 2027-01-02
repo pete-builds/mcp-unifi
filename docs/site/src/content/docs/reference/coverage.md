@@ -16,9 +16,9 @@ On a phone, swipe a table sideways to see all its columns.
 
 A tool name is not proof that the tool ran on a real console. [Compatibility](/mcp-unifi/reference/compatibility/) lists what did.
 
-Some update tools take an open `updates` object and pass on fields that their description does not name. This page counts such a field as not covered, even where the code knows its name.
+Some update tools take an open `updates` object and pass on fields that their description does not name. This page counts such a field as not covered. The exception is a field of `update_vlan` or `update_wlan` that the code translates by name for UniFi's official API: `dhcpd_enabled`, `dhcpd_leasetime`, `internet_access_enabled` and `network_isolation_enabled` on a network, and `networkconf_id` on an SSID. Those count as covered.
 
-`list_devices` and `list_clients` give a short record by default. For settings such as the ports of a switch, pass `compact=False`. `list_clients` and `get_client_stats` show connected clients only.
+`list_devices` and `list_clients` give a short record by default. For settings such as the ports of a switch, pass `compact=False`. `list_clients` and `get_client_stats` show connected clients only. `list_dhcp_leases` shows every client with a fixed IP address, connected or not.
 
 ## Where the list comes from
 
@@ -202,11 +202,11 @@ Help page: [DNS records and local hostnames](https://help.ui.com/hc/en-us/articl
 
 | Setting | Read | Change |
 |---|---|---|
-| Name (read for connected clients only) | `list_clients`, `get_client_stats` | `update_clients` (`name`), `create_static_dhcp_lease` (`name`), `update_static_dhcp_lease` (`name`) |
-| Note (read for connected clients only) | `list_clients` | `update_clients` (`note`) |
-| Fixed IP address | `list_dhcp_leases` | `create_static_dhcp_lease` (`ip`, `network_id`, `hostname`), `update_static_dhcp_lease` (`fixed_ip`, `network_id`), `delete_static_dhcp_lease` |
+| Name (read for clients that are connected or have a fixed IP) | `list_clients`, `get_client_stats`, `list_dhcp_leases` | `update_clients` (`name`), `create_static_dhcp_lease` (`name`), `update_static_dhcp_lease` (`name`) |
+| Note (read for clients that are connected or have a fixed IP) | `list_clients`, `list_dhcp_leases` | `update_clients` (`note`) |
+| Fixed IP address | `list_dhcp_leases` | `create_static_dhcp_lease` (`mac`, `ip`, `network_id`, `hostname`), `update_static_dhcp_lease` (`fixed_ip`, `network_id`), `delete_static_dhcp_lease` |
 | Local DNS record | `list_dhcp_leases` | `update_static_dhcp_lease` (`local_dns_record`) |
-| Block or unblock | Not verified | `block_client`, `unblock_client`, `quarantine_client` (`reason`) |
+| Block or unblock (read is a flag on connected clients, not a list of blocked ones) | `list_clients` | `block_client`, `unblock_client`, `quarantine_client` (`reason`) |
 | Icon (`dev_id_override`) | Not verified | Not covered |
 | Network override (`virtual_network_override_id`) | Not verified | Not covered |
 | Lock to one access point (`fixed_ap_mac`) | Not verified | Not covered |
@@ -394,7 +394,7 @@ These tools do a whole job, run an action, or report on the site. They are here 
 
 | Job | Tools |
 |---|---|
-| Set up several things in one call | `create_iot_network` (`name`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `isolate`, `main_lan_subnet`), `create_guest_network` (`name`, `ssid`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `schedule`, `main_lan_subnet`), `provision_homelab_service` (`name`, `ip`, `ports`, `wan_expose`) |
+| Set up several things in one call | `create_iot_network` (`name`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `isolate`, `main_lan_subnet`), `create_guest_network` (`name`, `ssid`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `schedule`, `main_lan_subnet`), `provision_homelab_service` (`name`, `mac`, `ip`, `network_id`, `ports`, `wan_expose`) |
 | Back up, restore and compare | `backup_config`, `restore_config` (`backup_json`), `audit_network_drift` |
 | Confirm a change that waits for approval | `confirm_destructive_action` |
 | Act on a device, a client or the WAN | `restart_device`, `locate_device` (`on`), `reconnect_client`, `trigger_speedtest` |
