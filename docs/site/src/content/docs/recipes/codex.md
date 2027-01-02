@@ -13,7 +13,7 @@ Codex reads MCP servers from `~/.codex/config.toml`, or from `.codex/config.toml
 ```toml
 [mcp_servers.unifi]
 command = "uvx"
-args = ["--from", "git+https://github.com/pete-builds/mcp-unifi@v0.37.0", "mcp-unifi"]
+args = ["--from", "git+https://github.com/pete-builds/mcp-unifi@v0.37.1", "mcp-unifi"]
 startup_timeout_sec = 60
 
 [mcp_servers.unifi.env]
@@ -35,7 +35,7 @@ codex mcp add unifi \
   --env MCP_UNIFI_READONLY=true \
   --env UNIFI_HOST=192.168.1.1 \
   --env UNIFI_API_KEY=<your-local-api-key> \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi
 ```
 
 The gateway address and API key are yours to fill in: create the key on the gateway under **Settings → Control Plane → Integrations → Create API Key**. The config file is plain text on disk, so keep it private.
