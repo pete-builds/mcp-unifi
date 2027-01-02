@@ -144,9 +144,13 @@ def test_every_container_is_removed_when_its_log_cannot_be_read(
     assert list(docker.read()["containers"]) == ["live"]
 
 
-def test_a_container_that_stays_is_reported_after_the_others_are_removed(docker: Docker) -> None:
+@pytest.mark.parametrize("fault", [{"stuck": ["one"]}, {"hangs": ["rm -f one"]}])
+def test_a_container_that_stays_is_reported_after_the_others_are_removed(
+    docker: Docker, fault: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     own = {"publish": 3714, "label": smoke_docker_install.LABEL}
-    docker.write(containers={"one": own, "two": own}, stuck=["one"])
+    docker.write(containers={"one": own, "two": own}, **fault)
+    monkeypatch.setattr(smoke_docker_install, "DOCKER_SECONDS", 2.0)
     with pytest.raises(SystemExit, match="could not remove one"):
         smoke_docker_install.stop()
     assert list(docker.read()["containers"]) == ["one"]
@@ -161,6 +165,25 @@ def test_the_env_file_is_removed_when_compose_does_not_stop(
         smoke_docker_install.check_compose("t")
     assert ["compose", "down"] in docker.calls()
     assert not (smoke_docker_install.REPO_ROOT / ".env").exists()
+
+
+def test_an_env_file_that_is_there_stays_as_it_is(docker: Docker) -> None:
+    env_file = smoke_docker_install.REPO_ROOT / ".env"
+    env_file.write_text("MINE=1\n")
+    with pytest.raises(SystemExit, match="env exists"):
+        smoke_docker_install.check_compose("t")
+    assert env_file.read_text() == "MINE=1\n"
+    assert docker.calls() == []
+
+
+def test_an_env_link_without_a_target_stays_as_it_is(docker: Docker) -> None:
+    env_file = smoke_docker_install.REPO_ROOT / ".env"
+    target = docker.home / "elsewhere"
+    env_file.symlink_to(target)
+    with pytest.raises(SystemExit, match="env exists"):
+        smoke_docker_install.check_compose("t")
+    assert env_file.is_symlink() and not target.exists()
+    assert docker.calls() == []
 
 
 @pytest.mark.parametrize("seen_by", ["docker", "the host"])

@@ -248,8 +248,6 @@ def control(command: str) -> None:
 def check_compose(token: str) -> None:
     """``docker compose up -d`` as documented, in a project of this run's own."""
     env_file = REPO_ROOT / ".env"
-    if env_file.exists():
-        raise SystemExit("::error::.env exists; this check writes its own, so move it away")
     template = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     blank = "\nMCP_UNIFI_AUTH_TOKENS=\n"
     if blank not in template:
@@ -269,7 +267,14 @@ def check_compose(token: str) -> None:
         }
         filled = template.replace(blank, f"{blank.rstrip()}{token}\n")
         try:
-            env_file.write_text(filled, encoding="utf-8")
+            created = env_file.open("x", encoding="utf-8")  # never a file that is there already
+        except FileExistsError:
+            raise SystemExit(
+                "::error::.env exists; this check writes its own, so move it away"
+            ) from None
+        try:
+            with created:
+                created.write(filled)
             try:
                 check("docker compose (docs: install/docker)", "docker compose up -d", env, token)
             finally:
