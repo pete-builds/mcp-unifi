@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **An approval question names the record an update changes (#368).** With `MCP_UNIFI_APPROVAL=elicit`, `update_vlan`, `update_wlan`, `update_firewall_rule` and 16 other high and critical tools showed only an id. The server now reads the record first and shows its name and a few more fields. If it cannot be found, or the controller does not answer within 10 seconds, the question says so. This costs one read before the question.
-- **A yes to `update_firewall_policy` covers only the policy that was shown (#368).** The tool also takes a name. If that name belongs to another policy by the time the person answers, nothing changes and the call is refused. With `MCP_UNIFI_APPROVAL=elicit`, a name that does not match exactly one policy is refused before anyone is asked.
+- **A yes to `update_firewall_policy` covers only the policy that was shown (#368).** The tool also takes a name. If that name belongs to another policy by the time the person answers, nothing changes and the call is refused. With `MCP_UNIFI_APPROVAL=elicit`, a name that does not match exactly one policy is refused before anyone is asked. On a site without zone policies, or with `write_api=private`, the refusal says so and what to use instead.
 
 ### Fixed
 
 - **A restore too big to approve now says what to do (#368).** The refusal said to use smaller steps, which a restore cannot do. It now says to make some of the changes with their own tools first, or to run that restore in token mode.
-- **Setting the clock back no longer gives a question or a preview token more time (#368).** Both end after 5 minutes, also when the computer was asleep in between. If the clock is set forward past that time, ask or preview again.
+- **Setting the clock back no longer gives a question or a preview token more time (#368).** Both end after 5 minutes, also when the computer was asleep in between. If the clock is set forward past that time, ask or preview again. A question that ended this way stays ended after the clock is corrected.
 - **A cancelled recorder of unanswered approval questions starts again by itself (#292).** With `MCP_UNIFI_APPROVAL=elicit`, a background task writes an audit record for each question nobody answers. If that task was cancelled while the server kept running, the records waited until the next tool call. It now tries again after 30 seconds.
 
 ## [0.37.0] - 2026-12-29

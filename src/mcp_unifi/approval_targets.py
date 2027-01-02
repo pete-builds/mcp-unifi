@@ -133,23 +133,35 @@ class TargetLookupError(Exception):
     """The controller could not be asked for its records."""
 
 
+class TargetUnavailableError(TargetLookupError):
+    """The tool cannot run on this site at all; the text says what to do instead."""
+
+
 async def read_target(
     registry: ControllerRegistry, tool_name: str, arguments: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
     """The id of the record ``tool_name`` is about to change, and what to show of it.
 
-    ``None`` when the record does not exist or the name is ambiguous.
+    ``None`` when the record does not exist, the name is ambiguous, or the
+    record found by name has no id to approve it by.
 
     Raises:
+        TargetUnavailableError: the site's setup rules the tool out.
         TargetLookupError: the lookup failed, or took longer than
             :data:`LOOKUP_TIMEOUT_SECONDS`.
     """
+    # Imported here: that module reads the approved id from this one.
+    from mcp_unifi.modules.network.firewall_policies import PolicyLookupError, require_zone_based
+
     spec = RECORD_TARGETS[tool_name]
     ref = str(arguments.get(spec.argument, ""))
     controller = str(arguments.get("controller", "default"))
     try:
         backend = resolve_backend(registry, controller, spec.module)
         with anyio.fail_after(LOOKUP_TIMEOUT_SECONDS):
+            if spec.lister == "list_v1_firewall_policies":
+                # The tool's own first check, and its own words for the reason.
+                await require_zone_based(backend)
             records = await getattr(backend, spec.lister)()
         if spec.by_name:
             # Matched exactly as the tool matches it.
@@ -158,13 +170,17 @@ async def read_target(
             matches = [
                 r for r in records if isinstance(r, dict) and ref in [r.get(k) for k in spec.keys]
             ]
+    except PolicyLookupError as exc:
+        raise TargetUnavailableError(str(exc)) from exc
     except Exception as exc:
         logger.exception("the record to approve could not be read", extra={"tool": tool_name})
         raise TargetLookupError(tool_name) from exc
     if len(matches) != 1:
         return None
     record = matches[0]
-    record_id = str(record.get(spec.keys[0])) if spec.by_name else ref
+    record_id = record.get(spec.keys[0]) if spec.by_name else ref
+    if not isinstance(record_id, str) or not record_id:
+        return None
     shown = {n: _shorten(record[n]) for n in spec.fields if record.get(n) not in (None, "")}
     return record_id, {"id": record_id, **shown}
 
@@ -173,6 +189,7 @@ __all__ = [
     "RECORD_TARGETS",
     "RecordTarget",
     "TargetLookupError",
+    "TargetUnavailableError",
     "bound_record_id",
     "bound_to",
     "read_target",

@@ -1753,6 +1753,46 @@ async def test_a_policy_lookup_that_fails_says_so(
     assert "could not be asked" not in _text(unknown)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [("legacy", "use create_firewall_rule"), ("disabled", "write_api=private")],
+)
+async def test_a_site_without_zone_policies_gets_the_reason_before_anyone_is_asked(
+    era: str, state: Any, reason: str, stub_state: StubState
+) -> None:
+    """Trying again cannot help, so the refusal says what the tool itself would say."""
+    stub_state.zone_firewall.state = state
+    person = Person(APPROVE)
+    async with Client(_server(stub_state), mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool(
+            "update_firewall_policy", {"policy": "Any", "enabled": False}, raise_on_error=False
+        )
+    assert result.is_error
+    assert reason in _text(result)
+    assert "Try again" not in _text(result)
+    assert person.prompts == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", [None, "", 7], ids=["none", "empty", "number"])
+async def test_a_policy_without_a_usable_id_is_never_asked_about(
+    held: Any, stub_state: StubState
+) -> None:
+    policy, _ = await _two_policies(stub_state)
+    policy["id"] = held
+    person = Person(APPROVE)
+    async with Client(_server(stub_state), elicitation_handler=person) as client:
+        result = await client.call_tool(
+            "update_firewall_policy",
+            {"policy": "Allow Plex", "enabled": False},
+            raise_on_error=False,
+        )
+    assert "could not look up the record" in _text(result)
+    assert person.prompts == []
+
+
 async def _two_policies(stub: StubState) -> tuple[dict[str, Any], dict[str, Any]]:
     """Two editable zone policies, ``Allow Plex`` and ``Other``."""
     stub.zone_firewall.migrate()
@@ -2762,6 +2802,53 @@ def test_a_question_about_a_preview_ends_with_the_preview(
     assert not ticket.expired()
     _clocks(monkeypatch, system=301)
     assert ticket.expired()
+    # The same, when only the monotonic clock has moved.
+    _clocks(monkeypatch, system=-299, elapsed=299)
+    assert not ticket.expired()
+    _clocks(monkeypatch, system=-301, elapsed=301)
+    assert ticket.expired()
+
+
+@pytest.mark.asyncio
+async def test_a_question_that_ended_stays_ended_when_the_clock_is_corrected(
+    stub_state: StubState, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its record could not be written, so the question is still in the store."""
+    sink = _GatedSink(tmp_path / "ended.jsonl", block=False)
+    set_audit_log(AuditLog(sink=sink))
+    real_write = sink.write
+
+    async def failing(event: Any) -> None:
+        raise OSError("disk full")
+
+    server = _server(stub_state)
+    gate = _gate(server)
+    async with Client(server, mode=MODERN, elicitation_handler=Person()) as client:
+        first = await _first_leg(client, "create_vlan", CREATE_VLAN)
+        _clocks(monkeypatch, system=3600)
+        sink.write = failing  # type: ignore[method-assign]
+        assert await gate.record_abandoned() is False
+        sink.write = real_write  # type: ignore[method-assign]
+        assert len(gate.tickets) == 1
+        _clocks(monkeypatch)
+        late = await _retry(client, "create_vlan", CREATE_VLAN, first.request_state, ACCEPT_WIRE)
+    assert late.is_error and "expired" in _text(late)
+    assert _vlan_count(stub_state) == SEEDED
+
+
+@pytest.mark.asyncio
+async def test_a_person_who_never_answers_does_not_hold_the_call(stub_state: StubState) -> None:
+    async def never(*_args: Any) -> Any:
+        await asyncio.Event().wait()
+
+    server = _server(stub_state)
+    _gate(server)._timeout = 0.2
+    async with Client(server, mode=LEGACY, elicitation_handler=never) as client:
+        result = await asyncio.wait_for(
+            client.call_tool("create_vlan", CREATE_VLAN, raise_on_error=False), 10
+        )
+    assert "no answer to the approval prompt within" in _text(result)
+    assert _vlan_count(stub_state) == SEEDED
 
 
 @pytest.mark.asyncio

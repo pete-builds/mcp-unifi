@@ -111,13 +111,14 @@ import hmac
 import inspect
 import json
 import logging
+import math
 import re
 import secrets
 import time
 import unicodedata
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, get_type_hints
 
 import anyio
@@ -140,6 +141,7 @@ from mcp_unifi._fastmcp_compat import strict_input_validation, validate_input
 from mcp_unifi.approval_targets import (
     RECORD_TARGETS,
     TargetLookupError,
+    TargetUnavailableError,
     bound_to,
     read_target,
 )
@@ -772,10 +774,15 @@ class ApprovalTickets:
         return self._tickets.pop(nonce, None)
 
     def claim_due(self) -> tuple[str, ApprovalTicket] | None:
-        """One expired, unclaimed ticket for the recorder, marked as being written."""
+        """One expired, unclaimed ticket for the recorder, marked as being written.
+
+        It is ended for good here: if its record cannot be written the ticket
+        stays, and a clock that is corrected must not open the question again.
+        """
         for nonce, ticket in self._tickets.items():
             if nonce not in self._recording and ticket.expired():
                 self._recording.add(nonce)
+                self._tickets[nonce] = replace(ticket, deadline=-math.inf)
                 return nonce, ticket
         return None
 
@@ -1135,6 +1142,8 @@ class ApprovalMiddleware(Middleware):
                 by_name = RECORD_TARGETS[tool_name].by_name
                 try:
                     found = await read_target(self._registry, tool_name, arguments)
+                except TargetUnavailableError as exc:
+                    raise _Refused(str(exc)) from exc
                 except TargetLookupError as exc:
                     found = None
                     if by_name:
@@ -1147,7 +1156,7 @@ class ApprovalMiddleware(Middleware):
                 elif by_name:
                     raise _Refused(
                         "the server could not look up the record this call names: it does "
-                        "not exist, or its name is not unique. List the records and pass "
+                        "not exist, its name is not unique, or it has no id. List the records and pass "
                         "the id"
                     )
             prompt = _prompt_or_refuse(

@@ -344,6 +344,8 @@ not to change behaviour for existing clients in 0.34.0.
   2026-07-28 too, and the tool refuses when the name no longer resolves to that
   id. A name that does not resolve to one policy is refused before anyone is
   asked, because there is no id to hold the run to.
+  A site whose setup rules the tool out (legacy firewall rules, or
+  `write_api=private`) is refused there too, with the tool's own reason.
 - **The executed record of a delete is filed under
   `confirm_destructive_action`**, not the tool the agent called; the shared
   `operation_id` ties it to the `delete_*` preview record.
