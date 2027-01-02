@@ -7,6 +7,7 @@ looks at a real container.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,15 +19,23 @@ from tests.test_docs_drift import CI_WORKFLOW, smoke_docker_install
 
 #: A ``docker`` that keeps its containers in a JSON file and logs each call.
 FAKE_DOCKER = """#!{python}
-import json, pathlib, sys, time
+import contextlib, fcntl, json, os, pathlib, sys, time
 home = pathlib.Path({home!r})
 state = json.loads((home / "state.json").read_text())
 args = sys.argv[1:]
 with (home / "calls.jsonl").open("a") as log:
     log.write(json.dumps(args) + "\\n")
 
-def save():
-    (home / "state.json").write_text(json.dumps(state))
+@contextlib.contextmanager
+def changing():
+    '''The containers as they are now. Calls run in parallel, so one at a time
+    changes them, and the file is replaced whole: a reader never finds it empty.'''
+    with (home / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = json.loads((home / "state.json").read_text())
+        yield now["containers"]
+        (home / "state.new").write_text(json.dumps(now))
+        os.replace(home / "state.new", home / "state.json")
 
 if any(" ".join(args).startswith(one) for one in state["hangs"]):
     time.sleep(20)
@@ -43,8 +52,8 @@ if args[0] == "ps":
         if all(one in facts for one in wanted):
             print(name)
 elif args[0] == "rm":
-    del state["containers"][args[-1]]
-    save()
+    with changing() as containers:
+        del containers[args[-1]]
 elif args[0] == "run" and "--entrypoint" in args:
     time.sleep(state["client_seconds"])
     print("tools/list answered")
@@ -55,15 +64,14 @@ elif args[0] == "run":
         time.sleep(state["refusal_seconds"])
         sys.exit(state["refusal_code"])
     label = (options("--label") or [""])[0]
-    state["containers"][f"made{{len(state['containers'])}}"] = {{"publish": 3714, "label": label}}
-    save()
+    with changing() as containers:
+        containers[f"made{{os.getpid()}}"] = {{"publish": 3714, "label": label}}
 elif args[:2] == ["compose", "up"]:
-    import os
     override = json.loads(pathlib.Path(os.environ["COMPOSE_FILE"].split(os.pathsep)[1]).read_text())
     own = override["services"]["mcp-unifi"]
     (key, value), = own["labels"].items()
-    state["containers"]["composed"] = {{"publish": 3714, "label": f"{{key}}={{value}}"}}
-    save()
+    with changing() as containers:
+        containers["composed"] = {{"publish": 3714, "label": f"{{key}}={{value}}"}}
 """
 
 LIVE = {"publish": 3714, "label": "somebody=else"}
@@ -125,6 +133,19 @@ def docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Docker]:
     )
     monkeypatch.setattr(smoke_docker_install.runnable_examples, "__defaults__", ({},))
     yield Docker(home)
+
+
+def test_the_fake_keeps_every_change_of_parallel_calls(docker: Docker) -> None:
+    """The check lists containers while its command starts one, so the fake has to cope."""
+    docker.write(containers={f"old{n}": LIVE for n in range(15)})
+    calls = [
+        subprocess.Popen([docker.home / "docker", *args], stdout=subprocess.DEVNULL)  # noqa: S603
+        for n in range(15)
+        for args in (["run", "--label", f"new={n}"], ["ps", "-q"], ["rm", "-f", f"old{n}"])
+    ]
+    assert [call.wait(timeout=60) for call in calls] == [0] * len(calls)
+    labels = sorted(box["label"] for box in docker.read()["containers"].values())
+    assert labels == sorted(f"new={n}" for n in range(15))
 
 
 def test_only_containers_of_this_run_are_removed(docker: Docker) -> None:
