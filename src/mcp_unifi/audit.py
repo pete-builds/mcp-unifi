@@ -412,7 +412,8 @@ MAX_RECORD_LABEL = 256
 #: Starts the note left where a string was cut. Replay skips a record with one.
 CUT_MARKER = "[cut by the audit log:"
 #: Where strings are cut when ``args`` is still too long: shorter each time.
-_STRING_LIMITS = (MAX_RECORD_STRING, 1024, 128)
+#: The last one keeps an id, a UUID or a MAC address whole.
+_STRING_LIMITS = (MAX_RECORD_STRING, 1024, 128, 40)
 #: Longest list of argument names in the note on what was left out.
 _MAX_NAMES = 512
 _UNWRITABLE = (
@@ -506,8 +507,13 @@ def fit_arguments(arguments: Mapping[str, Any], limit: int = MAX_RECORD_CHARS) -
 
     Long strings are cut first, shorter each time. If that is not enough the
     longest arguments are left out and named in ``_arguments``, so a short
-    one, such as the id of what the call changes, is always kept.
+    one, such as the id of what the call changes, is kept. The shortest of
+    those, when it is an object, keeps its own short fields the same way.
     """
+    return _fit(arguments, limit, inner=True)
+
+
+def _fit(arguments: Mapping[str, Any], limit: int, *, inner: bool) -> dict[str, Any]:
     kept: dict[str, Any] = {}
     text = ""
     for longest in _STRING_LIMITS:
@@ -518,15 +524,21 @@ def fit_arguments(arguments: Mapping[str, Any], limit: int = MAX_RECORD_CHARS) -
     sizes = {name: len(_as_json({name: value})) for name, value in kept.items()}
     room = limit - 2 * _MAX_NAMES
     fitted: dict[str, Any] = {}
+    whole: set[str] = set()
     for name in sorted(kept, key=lambda name: sizes[name]):
-        room -= sizes[name]
-        if room < 0:
+        if sizes[name] > room:
+            # One level down only, so the work stays a few passes over the call.
+            value = arguments.get(name)
+            if inner and isinstance(value, dict) and room > 4 * _MAX_NAMES:
+                fitted[name] = _fit(value, room - len(_as_json({name: {}})), inner=False)
             break
+        room -= sizes[name]
         fitted[name] = kept[name]
-    left_out = ", ".join(name for name in kept if name not in fitted)
+        whole.add(name)
+    left_out = ", ".join(name for name in kept if name not in whole)
     if len(_as_json(left_out)) > _MAX_NAMES:
-        left_out = f"{len(kept) - len(fitted)} arguments"
-    return {**fitted, "_arguments": f"not recorded: {left_out} ({_too_long(text, limit)})"}
+        left_out = f"{len(kept) - len(whole)} arguments"
+    return {**fitted, "_arguments": f"not recorded in full: {left_out} ({_too_long(text, limit)})"}
 
 
 def _bounded_result(result: Any) -> Any:

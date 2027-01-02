@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Arguments that cannot be recorded are refused.** A call is refused before the tool runs when a value is nested more than 256 levels deep, is a number too long to write, or is `NaN` or `Infinity`. The audit log records the refusal with `denied_by: "schema"` and keeps the other arguments.
+- **Arguments that cannot be recorded are refused.** A call is refused before the tool runs when a value is nested more than 256 levels deep, is a number too long to write, or is `NaN` or `Infinity`. The audit log records the refusal with `denied_by: "schema"` and keeps the other arguments. `restore_config` refuses a backup that holds such a value as it reads it, before any preview.
 
 ### Fixed
 
-- **An audit record always names what a call was about.** When one argument was too long or too deeply nested for the log, the record left out all of them, the id of the changed object included. Now only that argument is cut or left out.
+- **An audit record always names what a call was about.** When one argument was too long or too deeply nested for the log, the record left out all of them, the id of the changed object included. Now only that argument is cut or left out, and an object that is too long keeps its short fields.
 - **Every line of the audit log, every log line and every tool answer is strict JSON.** A number that is not finite was written as `NaN` or `Infinity`, which many JSON parsers reject. A tool answer now holds `null` there. Audit files written by older versions still verify.
 - With `MCP_UNIFI_APPROVAL=elicit`, the approval gate itself refuses a tool name it does not know instead of passing it on. The error is the same.
 - **A cancelled recorder of unanswered approval questions starts again by itself (#292).** With `MCP_UNIFI_APPROVAL=elicit`, a background task writes an audit record for each question nobody answers. If that task was cancelled while the server kept running, the records waited until the next tool call. It now tries again after 30 seconds.

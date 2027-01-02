@@ -134,8 +134,10 @@ the size limit, every argument was left out, the id of the changed object includ
   `src/mcp_unifi/scoping.py`), with `denied_by: "schema"`.
 - A record leaves out only what it cannot hold. A note takes the place of an argument
   that cannot be written. When the arguments are too long, long strings are cut
-  first, then the longest arguments go. `args._arguments` marks such a record, and
-  replay skips it.
+  first, then the longest arguments go. An object among those keeps its own short
+  fields. `args._arguments` marks such a record, and replay skips it.
+- `backup_json` is a text with JSON inside it, so the check before the gates sees only
+  the text. `restore_config` applies the same rule to what it decodes, before the plan.
 - `to_json` refuses a non-finite number (`allow_nan=False`).
 
 The canonical form above does not change, so files written before this still verify

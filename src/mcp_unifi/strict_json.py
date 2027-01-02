@@ -14,11 +14,14 @@ from typing import Any
 
 
 def _finite(value: Any) -> Any:
-    """``value`` with every non-finite number replaced by ``None``."""
+    """``value`` with every non-finite number replaced by ``None``, or by its name as a key."""
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, Mapping):
-        return {k: _finite(v) for k, v in value.items()}
+        return {
+            str(k) if isinstance(k, float) and not math.isfinite(k) else k: _finite(v)
+            for k, v in value.items()
+        }
     if isinstance(value, list | tuple):
         return [_finite(item) for item in value]
     return value

@@ -82,7 +82,7 @@ from mcp import types as mt
 from mcp_unifi import audit, telemetry
 from mcp_unifi.audit import controller_label, is_recordable, recordable
 from mcp_unifi.modules._audit import tool_mutates
-from mcp_unifi.redaction import redact
+from mcp_unifi.redaction import redact, scrub
 from mcp_unifi.responses import dumps_minified
 from mcp_unifi.untrusted import neutralize_text, neutralize_untrusted_text
 
@@ -490,7 +490,7 @@ class UnrecordableArgumentsMiddleware(Middleware):
             tool_name=context.message.name,
             denied_by=DENIED_BY_SCHEMA,
             error=message,
-            args=neutralize_untrusted_text(recordable(attempted)),
+            args=neutralize_untrusted_text(scrub(recordable(attempted))),
         )
         return refusal_result(message, stub_mode=self._stub_mode)
 
@@ -539,14 +539,14 @@ async def record_schema_refusal(
     try:
         # Bounded and cleaned like any controller text: a refusal is often a
         # value that was too long to accept, and the record must not become
-        # the place it is stored whole. Secret-named arguments are still
-        # scrubbed by emit().
-        args = neutralize_untrusted_text(attempted)
+        # the place it is stored whole. Scrubbed first: a key inside a text
+        # is found by the line it starts, and cleaning joins the lines.
+        args = neutralize_untrusted_text(scrub(attempted))
     except RecursionError:
         # Nesting deep enough to exhaust the cleaner: record the refusal
         # with a note in that argument's place rather than lose it to the error.
         args = {
-            **neutralize_untrusted_text(recordable(attempted)),
+            **neutralize_untrusted_text(scrub(recordable(attempted))),
             "_arguments": "not recorded: nested too deeply",
         }
     await _record_refusal(
