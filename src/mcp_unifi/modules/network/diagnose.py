@@ -46,7 +46,6 @@ no wall-clock timestamp reaches the response.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections import Counter
@@ -54,6 +53,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from mcp_unifi import strict_json
 from mcp_unifi.annotations import READ_ONLY
 from mcp_unifi.clients.mac import is_mac, normalize_mac
 from mcp_unifi.clients.unifi import UniFiError, UniFiUnsupportedError
@@ -539,7 +539,7 @@ _STATUS_RANK: dict[str, int] = {"error": 0, "warning": 1, "ok": 3}
 def _health_order(rec: dict[str, Any]) -> tuple[int, str]:
     status = _status(rec)
     rank = 4 if status is None else _STATUS_RANK.get(status, 2)
-    return rank, json.dumps(rec, sort_keys=True, default=str)
+    return rank, strict_json.dumps(rec, sort_keys=True)
 
 
 def _health_by_subsystem(snap: Snapshot) -> dict[str, dict[str, Any]]:

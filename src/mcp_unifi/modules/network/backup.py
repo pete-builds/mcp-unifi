@@ -136,6 +136,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp_unifi.annotations import DESTRUCTIVE, READ_ONLY
+from mcp_unifi.audit import MAX_RECORD_DEPTH, is_recordable
 from mcp_unifi.backends import Backend
 from mcp_unifi.clients import zone_policy as zp
 from mcp_unifi.clients.errors import outcome_unknown
@@ -930,6 +931,14 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
             envelope = json.loads(backup_json)
         except (json.JSONDecodeError, ValueError) as exc:
             return err(f"malformed backup_json: {exc}")
+        # A preview and the audit log show such a number as null, so what a
+        # person approves would not be what is written.
+        if not is_recordable(envelope):
+            return err(
+                "malformed backup_json: a value is nested more than "
+                f"{MAX_RECORD_DEPTH} levels deep, or is a number that is not finite "
+                "(NaN, Infinity, 1e999)"
+            )
 
         if not isinstance(envelope, dict):
             return err(f"backup_json must be a JSON object, got {type(envelope).__name__}")

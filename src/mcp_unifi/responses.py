@@ -102,6 +102,8 @@ from fastmcp.server.middleware.middleware import (
 from fastmcp.tools import InputRequiredToolResult, Tool, ToolResult
 from mcp import types as mt
 
+from mcp_unifi import strict_json
+
 logger = logging.getLogger("mcp_unifi.responses")
 
 #: MCP revision that introduced ``structuredContent`` on tool results.
@@ -132,10 +134,10 @@ def dumps_minified(data: object) -> str:
     so ``structuredContent`` (parsed from this text) and the
     ``backup_config`` to ``restore_config`` round trip are unchanged.
     ``ensure_ascii`` stays on, so no raw bidi or invisible character can
-    appear in the text block (ADR 0013 relies on that for the backup).
+    appear in the text block (ADR 0013 relies on that for the backup). A
+    number that is not finite is written as ``null``.
     """
-    result: str = json.dumps(data, separators=MINIFIED_SEPARATORS, default=str)
-    return result
+    return strict_json.dumps(data, separators=MINIFIED_SEPARATORS)
 
 
 def is_error_envelope(payload: Any) -> bool:

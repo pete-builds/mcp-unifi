@@ -12,12 +12,12 @@ accidentally drops one into ``extra``.
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from mcp_unifi import strict_json
 from mcp_unifi.redaction import redact
 
 # The canonical list lives in redaction.py, which SECURITY.md describes as
@@ -100,7 +100,7 @@ class JsonFormatter(logging.Formatter):
         )
         if extras:
             payload["extra"] = extras
-        return json.dumps(payload, default=str)
+        return strict_json.dumps(payload)
 
 
 def configure_logging(level: str = "INFO", fmt: str = "json") -> None:

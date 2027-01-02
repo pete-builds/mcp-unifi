@@ -77,6 +77,7 @@ from mcp_unifi.scoping import (
     AuditStallMiddleware,
     SchemaRefusalAuditMiddleware,
     ScopeMiddleware,
+    UnrecordableArgumentsMiddleware,
     WriteGateMiddleware,
 )
 from mcp_unifi.untrusted import UntrustedTextLogMiddleware
@@ -257,6 +258,8 @@ def build_server(
     # out through it and gets isError: true. Before this order, the scope gate
     # sat outside it and could only raise a bare ToolError.
     _install_adaptive_response_middleware(mcp, settings)
+    # Outside every gate: each of them records the arguments of what it refuses.
+    mcp.add_middleware(UnrecordableArgumentsMiddleware(stub_mode=settings.stub_mode))
     _install_scope_middleware(mcp, settings)
     # Between scope and the write gate (ADR 0015): a call scope refused never
     # reaches it, and a call it refuses never reaches the write gate, so each
