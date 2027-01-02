@@ -74,9 +74,9 @@ def test_a_planted_secret_never_comes_out(body: Any) -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("mac", "78:45:58:AB:CD:EF"),
-        ("mac", "784558abcdef"),
-        ("serial", "784558ABCDEF"),
+        ("mac", "00:00:5E:00:53:EF"),
+        ("mac", "00005e0053ef"),
+        ("serial", "00005E0053EF"),
         ("wan_ip", "81.2.69.142"),
         ("version", "81.2.69.142"),
         ("ip", "2a00:23c7:abcd::17"),
@@ -141,7 +141,7 @@ def test_a_port_field_keeps_only_ports(text: str, kept: bool) -> None:
 
 def test_the_same_value_keeps_the_same_replacement() -> None:
     """Without this a client no longer points at its access point."""
-    ap, net = "f4:e2:c6:00:00:02", "88a83e2a-5611-4d56-9a4e-4dc5d6cd2f43"
+    ap, net = "00:00:5e:00:53:02", "11111111-1111-4111-8111-111111111111"
     device, client, first, second = _clean(
         [
             {"mac": ap},
@@ -229,7 +229,7 @@ def test_a_value_that_could_be_private_is_reported_by_field_only(
     [
         {"name": "petes-laptop.lan"},
         {"petes-laptop.lan": 1},
-        {"mac": "78:45:58:ab:cd:ef"},
+        {"mac": "00:00:5e:00:53:ef"},
         {"wan_ip": "81.2.69.142"},
         [["someone@example.org"]],
         {"version": "81.2.69.142/24"},
@@ -256,7 +256,7 @@ def _console(seen: list[httpx.Request], *, wrong_key_status: int = 401) -> httpx
         "_id": "65f1a2b3c4d5e6f708192a3b",
         "name": "Pete's network",
         "x_passphrase": "hunter2-hunter2",
-        "mac": "78:45:58:ab:cd:ef",
+        "mac": "00:00:5e:00:53:ef",
         "wan_ip": "81.2.69.142",
         "type": "udm",
         "echoed_header": KEY,
@@ -308,7 +308,7 @@ def test_the_command_prints_a_recording_the_loader_reads(
     assert probe_mod.main(CAPTURE) == probe_mod.EXIT_OK
     out = capsys.readouterr().out
 
-    for private in ("pete", "hunter2", "78:45:58", "81.2.69", "65f1a2b3", KEY, "console.test"):
+    for private in ("pete", "hunter2", "00:00:5e", "81.2.69", "65f1a2b3", KEY, "console.test"):
         assert private not in out.lower()
     assert {r.method for r in seen} == {"GET"}
 

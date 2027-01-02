@@ -13,7 +13,7 @@ Every tool except `confirm_destructive_action` accepts an optional `controller: 
 `update_clients` takes a list of `{mac, name, note}` items. A field left out (or sent as `null`) is kept, `""` clears it, and only fields that differ are sent, as a partial `PUT /rest/user/{_id}`. The controller's `noted` flag is updated alongside when it has to change. Each MAC gets its own `status` (`updated`, `unchanged`, `not_found` or `failed`), and one failure does not stop the rest. Renaming and clearing were confirmed by a user on a UDM SE with Network 11.1.47 ([#219](https://github.com/pete-builds/mcp-unifi/issues/219)).
 
 ```python
-update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Pete's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}], dry_run=True)
+update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Alex's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}], dry_run=True)
 ```
 
 ## Diagnose
@@ -60,13 +60,13 @@ update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Pete's iPhone"}, {
     {
       "id": "device.offline",
       "severity": "critical",
-      "subject": { "type": "device", "mac": "f4:e2:c6:00:00:02", "name": "U7 Pro - Living Room", "device_type": "uap" },
+      "subject": { "type": "device", "mac": "00:00:5e:00:53:02", "name": "U7 Pro - Living Room", "device_type": "uap" },
       "observed": [{ "fact": "state=0", "source": "list_devices" }],
       "inferred": "The controller reports this adopted device as disconnected.",
       "confidence": "high",
       "limitations": [],
       "next": [
-        { "tool": "get_device_stats", "args": { "controller": "default", "mac": "f4:e2:c6:00:00:02" } },
+        { "tool": "get_device_stats", "args": { "controller": "default", "mac": "00:00:5e:00:53:02" } },
         { "tool": "list_events", "args": { "controller": "default", "hours": 24 } }
       ]
     }

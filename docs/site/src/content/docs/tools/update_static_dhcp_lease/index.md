@@ -33,14 +33,14 @@ it was sent.
 ## Example
 
 ```python
-update_static_dhcp_lease(mac="d0:11:e5:03:f6:3a", fixed_ip="192.168.1.50", network_id="6a0...", name="cypher")
+update_static_dhcp_lease(mac="00:00:5e:00:53:10", fixed_ip="192.168.1.50", network_id="6a0...", name="nas")
 ```
 
 ## Parameters
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `mac` | `string` | yes | — | Client MAC address (e.g. ``"d0:11:e5:03:f6:3a"``). |
+| `mac` | `string` | yes | — | Client MAC address (e.g. ``"00:00:5e:00:53:10"``). |
 | `fixed_ip` | `string` | yes | — | IPv4 address to pin, inside the network's subnet. |
 | `network_id` | `string` | no | "" | ``_id`` or ``legacy_id`` of the IP's network (optional; left out keeps the current network). |
 | `name` | `string` | no | "" | Friendly display name (optional). |

@@ -332,7 +332,7 @@ async def test_tool_creates_a_policy_with_translated_network_ids(auto_server: An
             "destination_zone": "Internal",
             "protocol": "tcp",
             "source_network_ids": [NET_PRIV_ID],
-            "destination_addresses": ["192.168.86.20"],
+            "destination_addresses": ["192.168.50.20"],
             "destination_ports": "32400",
         },
     )

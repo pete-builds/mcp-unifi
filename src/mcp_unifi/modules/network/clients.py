@@ -392,7 +392,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
           updated or already matched, the response is an error carrying every
           result.
 
-        Example: update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Pete's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}])
+        Example: update_clients(updates=[{"mac": "aa:bb:cc:00:00:02", "name": "Alex's iPhone"}, {"mac": "aa:bb:cc:00:00:04", "note": ""}])
 
         Args:
             updates: 1 to 100 items ``{"mac", "name", "note"}``. ``mac`` is

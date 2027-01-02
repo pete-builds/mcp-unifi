@@ -68,8 +68,8 @@ from mcp_unifi.scoping import (
 )
 from mcp_unifi.server import SERVER_INSTRUCTIONS, build_server
 
-AP_MAC = "f4:e2:c6:00:00:02"
-SWITCH_MAC = "f4:e2:c6:00:00:03"
+AP_MAC = "00:00:5e:00:53:02"
+SWITCH_MAC = "00:00:5e:00:53:03"
 CLIENT_MAC = "aa:bb:cc:00:00:01"
 
 

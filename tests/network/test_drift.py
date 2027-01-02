@@ -178,7 +178,7 @@ async def test_drift_multi_resource(stub_server: FastMCP, stub_state: StubState)
           - name: "Block IoT to LAN"
             action: "drop"
             src: "10.50.0.0/24"
-            dst: "192.168.86.0/24"
+            dst: "192.168.50.0/24"
         """
     )
     result = await _call(stub_server, "audit_network_drift", {"spec_yaml": spec})

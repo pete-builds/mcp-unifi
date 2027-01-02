@@ -1,9 +1,9 @@
 """MAC address normalisation for lookups.
 
 The controller stores MACs in lower case, colon separated
-(``f4:e2:c6:00:00:02``). Operators and agents paste them in whatever form the
+(``00:00:5e:00:53:02``). Operators and agents paste them in whatever form the
 label, the UI or another tool showed: upper case, dash separated
-(``F4-E2-C6-00-00-02``), Cisco dotted (``f4e2.c600.0002``) or bare hex. A
+(``00-00-5E-00-53-02``), Cisco dotted (``0000.5e00.5302``) or bare hex. A
 plain ``==`` against the stored value finds nothing for any of those, so
 every comparison of a caller-supplied MAC goes through :func:`normalize_mac`
 on both sides.

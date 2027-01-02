@@ -56,7 +56,7 @@ Add the `Authorization` header in your MCP server config:
   "mcpServers": {
     "unifi": {
       "type": "http",
-      "url": "http://nix1:3714/mcp",
+      "url": "http://mcp-host:3714/mcp",
       "headers": {
         "Authorization": "Bearer 7f3a..."
       }

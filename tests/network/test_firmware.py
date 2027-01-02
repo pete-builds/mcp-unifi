@@ -21,10 +21,10 @@ from tests.network.conftest import BASE, _call
 from tests.test_approval import APPROVE, DECLINE, ERAS, Person, _server
 from tests.test_approval import _text as _result_text
 
-GW = "f4:e2:c6:00:00:01"
-AP = "f4:e2:c6:00:00:02"
-SW = "f4:e2:c6:00:00:03"
-AP2 = "f4:e2:c6:00:00:09"
+GW = "00:00:5e:00:53:01"
+AP = "00:00:5e:00:53:02"
+SW = "00:00:5e:00:53:03"
+AP2 = "00:00:5e:00:53:09"
 
 
 @pytest.fixture(autouse=True)

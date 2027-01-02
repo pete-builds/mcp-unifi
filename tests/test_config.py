@@ -319,14 +319,14 @@ def test_backward_compat_unifi_api_key_env_works(monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("STUB_MODE", "false")
-    monkeypatch.setenv("UNIFI_HOST", "192.168.86.1")
+    monkeypatch.setenv("UNIFI_HOST", "192.168.50.1")
     monkeypatch.setenv("UNIFI_API_KEY", "env-key-42")
 
     s = Settings()
     assert s.unifi_api_key == "env-key-42"  # legacy field still populated
     assert len(s.controllers) == 1
     assert s.controllers[0].api_key.get_secret_value() == "env-key-42"
-    assert s.controllers[0].host == "192.168.86.1"
+    assert s.controllers[0].host == "192.168.50.1"
     assert s.controllers[0].name == "default"
 
 

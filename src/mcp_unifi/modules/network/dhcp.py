@@ -236,10 +236,10 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``network_id``, ``network_binding`` says what it resolved to and whether
         it was sent.
 
-        Example: update_static_dhcp_lease(mac="d0:11:e5:03:f6:3a", fixed_ip="192.168.1.50", network_id="6a0...", name="cypher")
+        Example: update_static_dhcp_lease(mac="00:00:5e:00:53:10", fixed_ip="192.168.1.50", network_id="6a0...", name="nas")
 
         Args:
-            mac: Client MAC address (e.g. ``"d0:11:e5:03:f6:3a"``).
+            mac: Client MAC address (e.g. ``"00:00:5e:00:53:10"``).
             fixed_ip: IPv4 address to pin, inside the network's subnet.
             network_id: ``_id`` or ``legacy_id`` of the IP's network (optional;
                 left out keeps the current network).

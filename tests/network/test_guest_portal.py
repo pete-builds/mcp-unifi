@@ -147,18 +147,18 @@ async def test_set_guest_portal_sets_restricted_subnets(
     preview = await _call(
         stub_server,
         "set_guest_portal",
-        {"restricted_subnet_1": "10.0.0.0/8", "restricted_subnet_3": "192.168.86.0/24"},
+        {"restricted_subnet_1": "10.0.0.0/8", "restricted_subnet_3": "192.168.50.0/24"},
     )
     assert preview["preview"] is True
     result = await _call(stub_server, "confirm_destructive_action", {"token": preview["token"]})
     assert result["applied"] == {
         "restricted_subnet_1": "10.0.0.0/8",
-        "restricted_subnet_3": "192.168.86.0/24",
+        "restricted_subnet_3": "192.168.50.0/24",
     }
     stored = stub_state.get_setting(SETTING_KEY)
     assert stored["restricted_subnet_1"] == "10.0.0.0/8"
-    assert stored["restricted_subnet_3"] == "192.168.86.0/24"
-    assert result["current"]["restricted_subnet_3"] == "192.168.86.0/24"
+    assert stored["restricted_subnet_3"] == "192.168.50.0/24"
+    assert result["current"]["restricted_subnet_3"] == "192.168.50.0/24"
 
 
 async def test_set_guest_portal_dry_run_previews_a_restricted_subnet(stub_server: FastMCP) -> None:

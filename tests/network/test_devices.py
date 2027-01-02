@@ -87,7 +87,7 @@ async def test_list_devices_description_explains_compact(stub_server: FastMCP) -
 
 
 async def test_restart_device_stub(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "restart_device", {"mac": "f4:e2:c6:00:00:01"})
+    result = await _call(stub_server, "restart_device", {"mac": "00:00:5e:00:53:01"})
     assert result["restarted"] is True
 
 
@@ -97,9 +97,9 @@ async def test_restart_device_missing(stub_server: FastMCP) -> None:
 
 
 async def test_locate_device_on_then_off(stub_server: FastMCP) -> None:
-    on = await _call(stub_server, "locate_device", {"mac": "f4:e2:c6:00:00:02", "on": True})
+    on = await _call(stub_server, "locate_device", {"mac": "00:00:5e:00:53:02", "on": True})
     assert on["locating"] is True
-    off = await _call(stub_server, "locate_device", {"mac": "f4:e2:c6:00:00:02", "on": False})
+    off = await _call(stub_server, "locate_device", {"mac": "00:00:5e:00:53:02", "on": False})
     assert off["locating"] is False
 
 
@@ -112,7 +112,7 @@ async def test_set_port_state_stub(stub_server: FastMCP) -> None:
     result = await _call(
         stub_server,
         "set_port_state",
-        {"device_mac": "f4:e2:c6:00:00:03", "port_idx": 5, "enable": False, "poe_mode": "off"},
+        {"device_mac": "00:00:5e:00:53:03", "port_idx": 5, "enable": False, "poe_mode": "off"},
     )
     assert result["enable"] is False
     assert result["poe_mode"] == "off"
@@ -122,7 +122,7 @@ async def test_set_port_state_no_args(stub_server: FastMCP) -> None:
     result = await _call(
         stub_server,
         "set_port_state",
-        {"device_mac": "f4:e2:c6:00:00:03", "port_idx": 5},
+        {"device_mac": "00:00:5e:00:53:03", "port_idx": 5},
     )
     assert "at least one of" in result["error"]
 
@@ -148,8 +148,8 @@ SWITCH_PORT_TABLE = [{"port_idx": i} for i in range(1, 9)]
 #: MAC before sending the devmgr command.
 GW_AP_STAT = {
     "data": [
-        {"_id": "gw-1", "mac": "f4:e2:c6:00:00:01", "type": "ugw"},
-        {"_id": "ap-1", "mac": "f4:e2:c6:00:00:02", "type": "uap"},
+        {"_id": "gw-1", "mac": "00:00:5e:00:53:01", "type": "ugw"},
+        {"_id": "ap-1", "mac": "00:00:5e:00:53:02", "type": "uap"},
     ]
 }
 
@@ -178,7 +178,7 @@ async def test_real_list_devices_error_returns_structured_error(
 async def test_real_restart_device(real_server: FastMCP) -> None:
     respx.get(f"{BASE}/stat/device").mock(return_value=httpx.Response(200, json=GW_AP_STAT))
     respx.post(f"{BASE}/cmd/devmgr").mock(return_value=httpx.Response(200, json={"data": []}))
-    result = await _call(real_server, "restart_device", {"mac": "f4:e2:c6:00:00:01"})
+    result = await _call(real_server, "restart_device", {"mac": "00:00:5e:00:53:01"})
     assert result["restarted"] is True
 
 
@@ -192,7 +192,7 @@ async def test_real_locate_device(real_server: FastMCP) -> None:
 
     respx.get(f"{BASE}/stat/device").mock(return_value=httpx.Response(200, json=GW_AP_STAT))
     respx.post(f"{BASE}/cmd/devmgr").mock(side_effect=capture)
-    result = await _call(real_server, "locate_device", {"mac": "f4:e2:c6:00:00:02", "on": True})
+    result = await _call(real_server, "locate_device", {"mac": "00:00:5e:00:53:02", "on": True})
     assert result["locating"] is True
     assert captured["body"]["cmd"] == "set-locate"
 
@@ -206,7 +206,7 @@ async def test_real_set_port_state(real_server: FastMCP) -> None:
                 "data": [
                     {
                         "_id": "switch-1",
-                        "mac": "f4:e2:c6:00:00:03",
+                        "mac": "00:00:5e:00:53:03",
                         "port_overrides": [{"port_idx": 1, "enable": True}],
                         "port_table": SWITCH_PORT_TABLE,
                     }
@@ -234,7 +234,7 @@ async def test_real_set_port_state(real_server: FastMCP) -> None:
     result = await _call(
         real_server,
         "set_port_state",
-        {"device_mac": "f4:e2:c6:00:00:03", "port_idx": 5, "poe_mode": "off"},
+        {"device_mac": "00:00:5e:00:53:03", "port_idx": 5, "poe_mode": "off"},
     )
     assert result["_id"] == "switch-1"
     overrides = {o["port_idx"]: o for o in captured["body"]["port_overrides"]}
@@ -258,8 +258,8 @@ async def test_real_set_port_state_unknown_device(real_server: FastMCP) -> None:
 # set_radio_min_rssi, set_radio_channel, rename_device
 # ---------------------------------------------------------------------------
 
-AP_MAC = "f4:e2:c6:00:00:02"
-GW_MAC = "f4:e2:c6:00:00:01"
+AP_MAC = "00:00:5e:00:53:02"
+GW_MAC = "00:00:5e:00:53:01"
 
 
 async def test_get_device_radios_stub(stub_server: FastMCP) -> None:
@@ -671,7 +671,7 @@ async def test_list_devices_redacts_device_credentials(
     stub_state.devices[0].update(DEVICE_SECRETS)
 
     full = await _call(stub_server, "list_devices", {"compact": False})
-    gateway = next(d for d in full if d["mac"] == "f4:e2:c6:00:00:01")
+    gateway = next(d for d in full if d["mac"] == "00:00:5e:00:53:01")
 
     for key in DEVICE_SECRETS:
         assert gateway[key] == "[REDACTED]", f"{key} leaked from list_devices"
@@ -725,7 +725,7 @@ async def test_real_set_port_state_redacts_device_credentials(real_server: FastM
                 "data": [
                     {
                         "_id": "switch-1",
-                        "mac": "f4:e2:c6:00:00:03",
+                        "mac": "00:00:5e:00:53:03",
                         "port_overrides": [{"port_idx": 1, "enable": True}],
                         "port_table": SWITCH_PORT_TABLE,
                         **DEVICE_SECRETS,
@@ -743,7 +743,7 @@ async def test_real_set_port_state_redacts_device_credentials(real_server: FastM
                 "data": [
                     {
                         "_id": "switch-1",
-                        "mac": "f4:e2:c6:00:00:03",
+                        "mac": "00:00:5e:00:53:03",
                         "port_overrides": body["port_overrides"],
                         **DEVICE_SECRETS,
                     }
@@ -756,7 +756,7 @@ async def test_real_set_port_state_redacts_device_credentials(real_server: FastM
     result = await _call(
         real_server,
         "set_port_state",
-        {"device_mac": "f4:e2:c6:00:00:03", "port_idx": 5, "poe_mode": "off"},
+        {"device_mac": "00:00:5e:00:53:03", "port_idx": 5, "poe_mode": "off"},
     )
 
     for key in DEVICE_SECRETS:
@@ -815,7 +815,7 @@ async def test_real_set_port_state_keeps_other_fields_on_same_port(real_server: 
                 "data": [
                     {
                         "_id": "switch-1",
-                        "mac": "f4:e2:c6:00:00:03",
+                        "mac": "00:00:5e:00:53:03",
                         "port_overrides": [
                             {"port_idx": 6, "portconf_id": "prof-ap"},
                             {
@@ -846,7 +846,7 @@ async def test_real_set_port_state_keeps_other_fields_on_same_port(real_server: 
     await _call(
         real_server,
         "set_port_state",
-        {"device_mac": "f4:e2:c6:00:00:03", "port_idx": 5, "enable": False},
+        {"device_mac": "00:00:5e:00:53:03", "port_idx": 5, "enable": False},
     )
     overrides = {o["port_idx"]: o for o in captured["body"]["port_overrides"]}
     assert overrides[5] == {
@@ -864,12 +864,12 @@ async def test_real_set_port_state_keeps_other_fields_on_same_port(real_server: 
 # MAC lookups accept any case and separator (review finding D2)
 # ---------------------------------------------------------------------------
 
-SWITCH_MAC = "f4:e2:c6:00:00:03"
+SWITCH_MAC = "00:00:5e:00:53:03"
 
 
 @pytest.mark.parametrize(
     "typed",
-    ["F4:E2:C6:00:00:02", "f4-e2-c6-00-00-02", "F4E2.C600.0002", "f4e2c6000002"],
+    ["00:00:5E:00:53:02", "00-00-5e-00-53-02", "0000.5E00.5302", "00005e005302"],
 )
 async def test_device_tools_find_the_device_whatever_the_mac_form(
     stub_server: FastMCP, typed: str
@@ -918,9 +918,9 @@ async def test_real_restart_sends_the_controllers_own_mac(real_server: FastMCP) 
         return httpx.Response(200, json={"data": []})
 
     respx.post(f"{BASE}/cmd/devmgr").mock(side_effect=capture)
-    result = await _call(real_server, "restart_device", {"mac": "F4-E2-C6-00-00-01"})
-    assert result == {"restarted": True, "mac": "f4:e2:c6:00:00:01"}
-    assert captured["body"] == {"cmd": "restart", "mac": "f4:e2:c6:00:00:01"}
+    result = await _call(real_server, "restart_device", {"mac": "00-00-5E-00-53-01"})
+    assert result == {"restarted": True, "mac": "00:00:5e:00:53:01"}
+    assert captured["body"] == {"cmd": "restart", "mac": "00:00:5e:00:53:01"}
 
 
 # ---------------------------------------------------------------------------
