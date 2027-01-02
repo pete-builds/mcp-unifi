@@ -10,22 +10,35 @@ This page lists settings in the UniFi apps, area by area. For each one it names 
 
 - **A tool name** means that the tool has an argument or a documented field for the setting. The names in brackets are those arguments or fields. Each tool has its own page in the [Tool Manifest](/mcp-unifi/tools/).
 - **Not covered** means that no tool is built for it. Use the UniFi app.
-- **Not verified** means that nobody has shown that a tool returns it. The list tools return most of the controller's record, so the value may be there. This project has no evidence of its field name.
+- **Not verified** means: we do not know if you can read it here. The value may be in the full record, but nobody has checked. Look in the UniFi app.
+
+On a phone, swipe a table sideways to see all its columns.
 
 A tool name is not proof that the tool ran on a real console. [Compatibility](/mcp-unifi/reference/compatibility/) lists what did.
 
-Some update tools take an open `updates` object and pass fields on that this page does not name. This project has no evidence for those fields, so this page counts them as not covered.
+Some update tools take an open `updates` object and pass on fields that their description does not name. This page counts such a field as not covered, even where the code knows its name.
 
-`list_devices` and `list_clients` give a short record by default. For settings such as the ports of a switch, pass `compact=False`.
+`list_devices` and `list_clients` give a short record by default. For settings such as the ports of a switch, pass `compact=False`. `list_clients` and `get_client_stats` show connected clients only.
 
 ## Where the list comes from
 
 The settings come from two places, both read on 2027-01-01:
 
-- **Ubiquiti's help pages.** Each area links the ones used. The help site refuses automated readers, so the names come from search engine extracts of those pages, not from the full text. A name or a menu can differ in your version.
+- **Ubiquiti's help pages.** Each area links the ones used. The help site refuses automated readers, so nobody opened the pages for this list. The names come from search engine extracts, and each link is an address and a title that the search showed. A name or a menu can differ in your version.
 - **Field names in this repository**: tool arguments, and the records the simulator returns. Where only a field name is known, the row shows that field name.
 
-The list is not complete. A setting that is missing here is not known to be covered. A test compares the tables with the tools in the code, so a tool or an argument cannot be added, renamed or removed without a change to this page. Nothing checks the list of settings itself: if one is missing or wrong, please [open an issue](https://github.com/pete-builds/mcp-unifi/issues/new/choose).
+The list is not complete. A setting that is missing here is not known to be covered.
+
+## What is checked
+
+A test compares this page with the code. It fails when a tool is added, renamed or removed, when a tool that changes something gains or loses an argument or a documented field, and when `get_guest_portal` or `get_threat_management` returns other fields than the ones named here.
+
+These things are not checked:
+
+- what any other reading tool returns, and what arguments a reading tool takes
+- an argument that only picks a record, such as an ID or a MAC address
+- a change in what an argument does while its name stays the same
+- the list of settings itself. If one is missing or wrong, please [open an issue](https://github.com/pete-builds/mcp-unifi/issues/new/choose).
 
 ## Networks
 
@@ -46,7 +59,7 @@ Help pages: [Virtual networks](https://help.ui.com/hc/en-us/articles/97610802756
 | IPv6 router advertisements | `list_networks` | `set_lan_ipv6` (`ra_enabled`) |
 | IPv6 address assignment | `list_networks` | `set_lan_ipv6` (`address_assignment`) |
 | Device isolation (ACL) | Not verified | Not covered |
-| IGMP snooping and querier | Not verified | Not covered |
+| IGMP snooping and querier | Not covered | Not covered |
 
 ## DHCP and DNS
 
@@ -94,7 +107,7 @@ Help pages: [Failover and load balancing](https://help.ui.com/hc/en-us/articles/
 
 ## Wi-Fi networks
 
-Help pages: [SSID and AP settings](https://help.ui.com/hc/en-us/articles/32065480092951-UniFi-WiFi-SSID-and-AP-Settings-Overview), [Creating SSIDs](https://help.ui.com/hc/en-us/articles/26136823938583-Creating-UniFi-WiFi-SSIDs), [QoS and traffic shaping](https://help.ui.com/hc/en-us/articles/204911354-UniFi-QoS-and-Traffic-Shaping).
+Help pages: [SSID and AP settings](https://help.ui.com/hc/en-us/articles/32065480092951-UniFi-WiFi-SSID-and-AP-Settings-Overview), [Creating SSIDs](https://help.ui.com/hc/en-us/articles/26136823938583-Creating-UniFi-WiFi-SSIDs), [QoS and traffic shaping](https://help.ui.com/hc/en-us/articles/204911354-UniFi-QoS-and-Traffic-Shaping), [MAC address filter](https://help.ui.com/hc/en-us/articles/18565355579799-MAC-Address-Restricting), [Passpoint](https://help.ui.com/hc/en-us/articles/25473982758551-Setting-Up-Passpoint-on-UniFi-Network).
 
 | Setting | Read | Change |
 |---|---|---|
@@ -113,12 +126,12 @@ Help pages: [SSID and AP settings](https://help.ui.com/hc/en-us/articles/3206548
 | Create or edit an AP group | `list_ap_groups` | Not covered |
 | Schedule (`schedule`), for a new guest SSID | Not verified | `create_guest_network` (`schedule`) |
 | Schedule (`schedule`), for any other SSID | Not verified | Not covered |
-| Private pre-shared keys | Not verified | Not covered |
-| Band steering | Not verified | Not covered |
+| Private pre-shared keys (read shows on or off, the keys are hidden) | `list_wlans` | Not covered |
+| Band steering (per SSID, replaces the older access point setting) | Not verified | Not covered |
 | BSS transition | Not verified | Not covered |
 | Fast roaming (802.11r) | Not verified | Not covered |
 | Protected management frames (PMF) | Not verified | Not covered |
-| Client device isolation | Not verified | Not covered |
+| Client device isolation | Not verified | Not covered. `create_wlan` (`is_guest`) makes a guest SSID, which isolates its clients |
 | Multicast enhancement | Not verified | Not covered |
 | Proxy ARP | Not verified | Not covered |
 | Minimum data rate | Not verified | Not covered |
@@ -127,6 +140,9 @@ Help pages: [SSID and AP settings](https://help.ui.com/hc/en-us/articles/3206548
 | Group rekey interval | Not verified | Not covered |
 | Multi-Link Operation (MLO) | Not verified | Not covered |
 | Wi-Fi speed limit | Not verified | Not covered |
+| MAC address filter | Not verified | Not covered |
+| RADIUS MAC authentication | Not verified | Not covered |
+| Passpoint (Hotspot 2.0) | Not verified | Not covered |
 
 ## Radios and access points
 
@@ -186,11 +202,11 @@ Help page: [DNS records and local hostnames](https://help.ui.com/hc/en-us/articl
 
 | Setting | Read | Change |
 |---|---|---|
-| Name | `list_clients`, `get_client_stats` | `update_clients` (`name`), `create_static_dhcp_lease` (`name`), `update_static_dhcp_lease` (`name`) |
-| Note | `list_clients` | `update_clients` (`note`) |
+| Name (read for connected clients only) | `list_clients`, `get_client_stats` | `update_clients` (`name`), `create_static_dhcp_lease` (`name`), `update_static_dhcp_lease` (`name`) |
+| Note (read for connected clients only) | `list_clients` | `update_clients` (`note`) |
 | Fixed IP address | `list_dhcp_leases` | `create_static_dhcp_lease` (`ip`, `network_id`, `hostname`), `update_static_dhcp_lease` (`fixed_ip`, `network_id`), `delete_static_dhcp_lease` |
 | Local DNS record | `list_dhcp_leases` | `update_static_dhcp_lease` (`local_dns_record`) |
-| Block or unblock | `list_clients` | `block_client`, `unblock_client`, `quarantine_client` (`reason`) |
+| Block or unblock | Not verified | `block_client`, `unblock_client`, `quarantine_client` (`reason`) |
 | Icon (`dev_id_override`) | Not verified | Not covered |
 | Network override (`virtual_network_override_id`) | Not verified | Not covered |
 | Lock to one access point (`fixed_ap_mac`) | Not verified | Not covered |
@@ -213,7 +229,8 @@ Help pages: [Zone-based firewall](https://help.ui.com/hc/en-us/articles/11500317
 | Zone policy: connection state | `list_firewall_policies` | `create_firewall_policy` (`connection_states`), `update_firewall_policy` (`connectionStateFilter`) |
 | Zone policy: allow return traffic, for a new policy | `list_firewall_policies` | `create_firewall_policy` (`allow_return_traffic`) |
 | Zone policy: logging | `list_firewall_policies` | `create_firewall_policy` (`logging`), `update_firewall_policy` (`logging`) |
-| Zone policy: schedule, for an existing policy | `list_firewall_policies` | `update_firewall_policy` (`schedule`) |
+| Zone policy: schedule | `list_firewall_policies` | Not covered. `update_firewall_policy` (`schedule`) passes the field on, but its format is not known |
+| Zone policy: IPsec match | `list_firewall_policies` | Not covered. `update_firewall_policy` (`ipsecFilter`) passes the field on, but its format is not documented |
 | Zone policy: order | `list_firewall_policies` | Not covered |
 | Old firewall rule: add or remove | `list_firewall_rules` | `create_firewall_rule`, `delete_firewall_rule` |
 | Old firewall rule: name, on or off | `list_firewall_rules` | `create_firewall_rule` (`name`, `enabled`), `update_firewall_rule` (`name`, `enabled`) |
@@ -277,18 +294,19 @@ Help page: [Hotspots and captive portals](https://help.ui.com/hc/en-us/articles/
 
 | Setting | Read | Change |
 |---|---|---|
-| Portal on or off | `get_guest_portal` | `set_guest_portal` (`portal_enabled`) |
-| Sign-in type (click-through, hotspot, custom) | `get_guest_portal` | `set_guest_portal` (`auth`) |
-| Session length | `get_guest_portal` | `set_guest_portal` (`expire_minutes`) |
-| Networks that guests cannot reach | `get_guest_portal` | `set_guest_portal` (`restricted_subnet_1`, `restricted_subnet_2`, `restricted_subnet_3`) |
-| Redirect after sign-in (`redirect_url`) | `get_guest_portal` | Not covered |
-| Vouchers on or off | `get_guest_portal` | Not covered |
-| Payment on or off | `get_guest_portal` | Not covered |
-| Facebook Wi-Fi (`facebook_wifi_enabled`) | `get_guest_portal` | Not covered |
+| Portal on or off | `get_guest_portal` (`portal_enabled`) | `set_guest_portal` (`portal_enabled`) |
+| Sign-in type (click-through, hotspot, custom) | `get_guest_portal` (`auth`) | `set_guest_portal` (`auth`) |
+| Session length | `get_guest_portal` (`expire`, `expire_number`, `expire_unit`) | `set_guest_portal` (`expire_minutes`) |
+| Networks that guests cannot reach | `get_guest_portal` (`restricted_subnet_1`, `restricted_subnet_2`, `restricted_subnet_3`) | `set_guest_portal` (`restricted_subnet_1`, `restricted_subnet_2`, `restricted_subnet_3`) |
+| Redirect after sign-in | `get_guest_portal` (`redirect_enabled`, `redirect_url`) | Not covered |
+| Vouchers on or off | `get_guest_portal` (`voucher_enabled`) | Not covered |
+| Payment on or off | `get_guest_portal` (`payment_enabled`) | Not covered |
+| Facebook Wi-Fi | `get_guest_portal` (`facebook_wifi_enabled`) | Not covered |
 | Shared portal password | Not covered | Not covered |
 | Voucher codes | Not covered | Not covered |
 | External portal server | Not covered | Not covered |
-| Look of the landing page | Not covered | Not covered |
+| Landing page: customised, yes or no | `get_guest_portal` (`portal_customized`) | Not covered |
+| Landing page: text, colours and pictures | Not covered | Not covered |
 
 ## Threat management and content filtering
 
@@ -296,12 +314,13 @@ Help pages: [IDS/IPS](https://help.ui.com/hc/en-us/articles/360006893234-UniFi-G
 
 | Setting | Read | Change |
 |---|---|---|
-| Threat management: off, detect or block | `get_threat_management` | `set_threat_management` (`enabled`, `mode`) |
-| Signature categories | `get_threat_management` | `set_threat_management` (`signature_categories`) |
-| Networks that are inspected | `get_threat_management` | Not covered |
-| Honeypots | `list_honeypots` | `create_honeypot` (`network_id`, `ip`), `delete_honeypot` |
-| Ad blocking | `get_threat_management` | Not covered |
-| Endpoint scanning (`endpoint_scanning`) | `get_threat_management` | Not covered |
+| Threat management: off, detect or block | `get_threat_management` (`enabled`, `mode`) | `set_threat_management` (`enabled`, `mode`) |
+| Signature categories | `get_threat_management` (`enabled_signature_categories`) | `set_threat_management` (`signature_categories`) |
+| Networks that are inspected | `get_threat_management` (`enabled_networks`) | Not covered |
+| Honeypots | `list_honeypots`, `get_threat_management` (`honeypot_enabled`) | `create_honeypot` (`network_id`, `ip`), `delete_honeypot` |
+| Ad blocking | `get_threat_management` (`ad_blocking_enabled`) | Not covered |
+| Endpoint scanning | `get_threat_management` (`endpoint_scanning`) | Not covered |
+| DNS filtering on or off | `get_threat_management` (`dns_filtering`) | Not covered |
 | DNS Shield (encrypted DNS) | Not covered | Not covered |
 | Content filter: add | `list_content_filters` | Not covered |
 | Content filter: remove | `list_content_filters` | `delete_content_filter` |
@@ -375,10 +394,10 @@ These tools do a whole job, run an action, or report on the site. They are here 
 
 | Job | Tools |
 |---|---|
-| Set up several things in one call | `create_iot_network`, `create_guest_network`, `provision_homelab_service` |
-| Back up, restore and compare | `backup_config`, `restore_config`, `audit_network_drift` |
+| Set up several things in one call | `create_iot_network` (`name`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `isolate`, `main_lan_subnet`), `create_guest_network` (`name`, `ssid`, `vlan_id`, `subnet`, `passphrase`, `hide_ssid`, `schedule`, `main_lan_subnet`), `provision_homelab_service` (`name`, `ip`, `ports`, `wan_expose`) |
+| Back up, restore and compare | `backup_config`, `restore_config` (`backup_json`), `audit_network_drift` |
 | Confirm a change that waits for approval | `confirm_destructive_action` |
-| Act on a device, a client or the WAN | `restart_device`, `locate_device`, `reconnect_client`, `trigger_speedtest` |
+| Act on a device, a client or the WAN | `restart_device`, `locate_device` (`on`), `reconnect_client`, `trigger_speedtest` |
 | Check the site's health | `diagnose_site`, `get_site_health`, `get_wan_status`, `get_gateway_stats`, `get_console_health`, `get_anomalies`, `get_speedtest_results` |
 | Look at clients and traffic | `get_client_sessions`, `list_top_talkers` |
 | Look at events and threats | `list_events`, `list_alarms`, `list_threat_detections`, `audit_open_ports` |

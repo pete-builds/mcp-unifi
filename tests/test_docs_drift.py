@@ -27,8 +27,9 @@ from pathlib import Path
 
 import pytest
 
-from mcp_unifi.clients import integration_translate
+from mcp_unifi.clients import integration_translate, zone_policy
 from mcp_unifi.config import Settings
+from mcp_unifi.modules.network import guest_portal, threat_management
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_JSON_PATH = REPO_ROOT / "docs" / "site" / "src" / "data" / "tool-manifest.json"
@@ -1184,18 +1185,28 @@ def test_documented_refusal_reasons_match_the_code() -> None:
 #
 # The map's settings are a hand-kept list, its tools are not free text: each
 # one is checked against the generated manifest (names, arguments, the fields
-# an ``updates`` object documents), ``@audited(mutates=)`` (read or change)
-# and the network and WLAN fields the code translates.
+# an ``updates`` object documents), ``@audited(mutates=)`` (read or change),
+# the network, WLAN and zone policy fields the code writes, and the fields the
+# two reading tools with a fixed answer return.
 
 COVERAGE_PAGE = SITE_DOCS / "reference" / "coverage.md"
 _MAP_ENTRY_RE = re.compile(r"`([a-z0-9_]+)`(?: \(((?:`[\w-]+`(?:, )?)+)\))?(?:, |$)")
-_MAP_GAP_RE = re.compile(r"Not (?:covered|verified)(?:\. .+)?")
+_MAP_MENTION_RE = re.compile(r"`([a-z0-9_]+)`(?: \(((?:`[\w-]+`(?:, )?)+)\))?")
+_MAP_GAP_RE = re.compile(r"Not (?:covered|verified)(?:\. (.+))?")
+_MAP_RULE_RE = re.compile(r"\|(?:\s*:?-+:?\s*\|)+")
 _DOC_FIELD_RE = re.compile(r"``([a-z][\w-]*)``")
 #: Arguments that pick the record or run the call; they are not settings.
 _NOT_SETTINGS_RE = re.compile(
     r"controller|dry_run|token|mac|device_mac|band|port_idx|wan_name|policy|id"
     r"|(?:network|camera|wlan|profile|rule|group|forward|route|filter|ddns|lease)_id"
 )
+
+
+#: The reading tools that pick the fields they return, so a field can be checked.
+_FIXED_ANSWERS = {
+    "get_guest_portal": guest_portal._PROJECTED,
+    "get_threat_management": threat_management._project_get({}),
+}
 
 
 def _tool_fields() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
@@ -1218,6 +1229,9 @@ def _tool_fields() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
     settings["update_wlan"] |= integration_translate._WLAN_PATCHABLE
     for name in ("update_vlan", "update_wlan"):
         documented[name] |= settings[name]
+    documented["update_firewall_policy"] |= zone_policy.WRITABLE_KEYS
+    for name, answer in _FIXED_ANSWERS.items():
+        settings[name] = documented[name] = set(answer) - {"_id"}
     return settings, documented
 
 
@@ -1236,37 +1250,43 @@ def _coverage_offences(text: str) -> tuple[int, list[str]]:
     seen = 0
     offences: list[str] = []
     named: dict[str, set[str]] = {}
-    jobs: set[str] = set()
-    for line in text.splitlines():
+    for line in map(str.strip, text.splitlines()):
+        if not line.startswith("|") or _MAP_RULE_RE.fullmatch(line):
+            continue
         cells = [c.strip() for c in line.strip("|").split("|")]
-        if not line.startswith("| ") or cells[0] in {"Setting", "Job"}:
+        if cells[0] in {"Setting", "Job"}:
+            continue
+        if "\\|" in line or len(cells) not in {2, 3}:
+            offences.append(f"{cells[0]}: cannot read the row; use no | inside a cell")
             continue
         seen += len(cells) == 3
         columns = ("read", "change") if len(cells) == 3 else ("job",)
         for column, cell in zip(columns, cells[1:], strict=True):
-            if column != "job" and _MAP_GAP_RE.fullmatch(cell):
-                continue
+            gap = _MAP_GAP_RE.fullmatch(cell) if column != "job" else None
             entries = _MAP_ENTRY_RE.findall(cell)
-            if not entries or _MAP_ENTRY_RE.sub("", cell):
+            if gap:
+                # A reason may name a tool; that does not count as covering it.
+                entries = _MAP_MENTION_RE.findall(gap[1] or "")
+            elif not entries or _MAP_ENTRY_RE.sub("", cell):
                 offences.append(f"{cells[0]}: cannot read the {column} cell {cell!r}")
             for tool, listed in entries:
                 fields = set(re.findall(r"[\w-]+", listed))
-                named.setdefault(tool, set()).update(fields)
                 if tool not in settings:
                     offences.append(f"{cells[0]}: no tool is called {tool}")
                     continue
-                if column == "job":
-                    jobs.add(tool)
-                elif (tool in changing) != (column == "change"):
-                    offences.append(f"{cells[0]}: {tool} is in the wrong column")
                 offences += [
                     f"{cells[0]}: {tool} has no field {field}"
                     for field in sorted(fields - documented[tool])
                 ]
+                if gap:
+                    continue
+                named.setdefault(tool, set()).update(fields)
+                if column != "job" and (tool in changing) != (column == "change"):
+                    offences.append(f"{cells[0]}: {tool} is in the wrong column")
     offences += [f"{tool} is not on the page" for tool in sorted(settings.keys() - named.keys())]
     offences += [
-        f"{tool} can set {field}, and the page does not say so"
-        for tool in sorted((changing & named.keys()) - jobs)
+        f"{tool} has {field}, and the page does not say so"
+        for tool in sorted((changing | _FIXED_ANSWERS.keys()) & named.keys())
         for field in sorted(settings[tool] - named[tool])
         if not _NOT_SETTINGS_RE.fullmatch(field)
     ]
@@ -1284,9 +1304,15 @@ def test_coverage_map_matches_the_tools() -> None:
     [
         ("`list_wlans`", "`list_ssids`", "Name: no tool is called list_ssids"),
         ("`set_teleport_enabled` (`enabled`)", "Not covered", "set_teleport_enabled is not on"),
-        ("`update_clients` (`note`)", "Not covered", "update_clients can set note, and"),
+        ("`update_clients` (`note`)", "Not covered", "update_clients has note, and"),
         ("| `list_routes` |", "| see list_routes |", "cannot read the read cell"),
         ("`enabled`, `rssi_dbm`", "`enabled`, `rssi`", "set_radio_min_rssi has no field rssi"),
+        ("(`backup_json`)", "(`backup`)", "restore_config has no field backup"),
+        ("`isolate`, ", "", "create_iot_network has isolate, and"),
+        ("`redirect_url`", "`redirect_to`", "get_guest_portal has no field redirect_to"),
+        ("(`dns_filtering`)", "(`mode`)", "get_threat_management has dns_filtering, and"),
+        ("(`ipsecFilter`) passes", "(`ipsec`) passes", "update_firewall_policy has no field ipsec"),
+        ("| BGP | Not covered |", "| BGP \\| FRR | Not covered |", "cannot read the row"),
         ("| `get_wan_ipv6` |", "| `set_wan_ipv6` |", "set_wan_ipv6 is in the wrong column"),
     ],
 )
@@ -1294,6 +1320,24 @@ def test_coverage_map_check_can_fail(old: str, new: str, offence: str) -> None:
     text = COVERAGE_PAGE.read_text(encoding="utf-8")
     assert old in text
     assert any(offence in o for o in _coverage_offences(text.replace(old, new))[1])
+
+
+@pytest.mark.parametrize("name", sorted(_FIXED_ANSWERS))
+def test_coverage_map_notices_a_field_that_leaves_an_answer(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = [f for f in _FIXED_ANSWERS[name] if f not in {"redirect_url", "dns_filtering"}]
+    monkeypatch.setitem(_FIXED_ANSWERS, name, kept)
+    offences = _coverage_offences(COVERAGE_PAGE.read_text(encoding="utf-8"))[1]
+    assert len(offences) == 1, offences
+    assert f"{name} has no field" in offences[0]
+
+
+def test_coverage_map_accepts_a_spaced_table_rule() -> None:
+    text = COVERAGE_PAGE.read_text(encoding="utf-8")
+    assert _coverage_offences(text.replace("|---|---|---|", "| --- | :---: | ---: |")) == (
+        _coverage_offences(text)
+    )
 
 
 # ---------------------------------------------------------------------------

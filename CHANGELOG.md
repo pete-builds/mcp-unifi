@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A page that shows which UniFi settings the server can read and change, and which it cannot (#240).** Settings Coverage in the docs lists them area by area with the tool for each. A test fails when a tool or an argument is added, renamed or removed and the page does not say so.
+- **A page that shows which UniFi settings the server can read and change, and which it cannot (#240).** Settings Coverage in the docs lists them area by area with the tool for each. A test compares the page with the tools and with the arguments of every tool that changes something; the page says what it does not check.
 
 ### Fixed
 
