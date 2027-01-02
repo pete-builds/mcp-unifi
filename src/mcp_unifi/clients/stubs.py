@@ -36,14 +36,14 @@ SITE_ID = "5b0c1d2e-3f40-4a51-8b62-7c83d94ea5f6"
 # Fixed ids for the records other seeds point at, so tests stay deterministic.
 # On Network 11 every ``_id`` is a UUID, and networks and WLANs keep their old
 # 24-hex ObjectId as ``legacy_id`` (LIVE-ID-SHAPES, probed 2026-11-27).
-_NET_DEFAULT_ID = "11111111-1111-4111-8111-111111111111"
-_NET_DEFAULT_LEGACY_ID = "65f0000000000000000008cc"
+_NET_DEFAULT_ID = "88a83e2a-5611-4d56-9a4e-4dc5d6cd2f43"
+_NET_DEFAULT_LEGACY_ID = "6a0525dd18ec98252c8a08cc"
 _NET_WAN_ID = "c1a2b3d4-0e1f-4a2b-9c3d-4e5f6a7b8c9d"
-_NET_WAN_LEGACY_ID = "65f0000000000000000008cd"
+_NET_WAN_LEGACY_ID = "6a0525dd18ec98252c8a08cd"
 _WLAN_HOME_ID = "4f1e2d3c-5b6a-4978-8a9b-0c1d2e3f4a5b"
-_WLAN_HOME_LEGACY_ID = "65f0000000000000000008ce"
-_AP_GROUP_DEFAULT_ID = "22222222-2222-4222-8222-222222222222"
-_ZONE_LAN_ID = "33333333-3333-4333-8333-333333333333"
+_WLAN_HOME_LEGACY_ID = "6a0525dd18ec98252c8a08ce"
+_AP_GROUP_DEFAULT_ID = "e214de6d-20bc-4237-866b-5a65d5901460"
+_ZONE_LAN_ID = "9add6b63-aca0-4331-be66-83f6c01e126e"
 _ZONE_WAN_ID = "d7e8f9a0-1b2c-4d3e-8f4a-5b6c7d8e9f0a"
 _SETTING_GUEST_ACCESS_ID = "e2f3a4b5-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
 
@@ -71,7 +71,7 @@ def _seed_devices() -> list[UniFiRecord]:
     return [
         {
             "_id": _uid(),
-            "mac": "00:00:5e:00:53:01",
+            "mac": "f4:e2:c6:00:00:01",
             "type": "ugw",
             "model": "UCGFiber",
             "name": "Gateway",
@@ -98,7 +98,7 @@ def _seed_devices() -> list[UniFiRecord]:
         },
         {
             "_id": _uid(),
-            "mac": "00:00:5e:00:53:02",
+            "mac": "f4:e2:c6:00:00:02",
             "type": "uap",
             "model": "U7Pro",
             "name": "U7 Pro - Living Room",
@@ -129,7 +129,7 @@ def _seed_devices() -> list[UniFiRecord]:
         },
         {
             "_id": _uid(),
-            "mac": "00:00:5e:00:53:03",
+            "mac": "f4:e2:c6:00:00:03",
             "type": "usw",
             "model": "USW24PoE",
             "name": "Switch - Office",
@@ -445,7 +445,7 @@ def _seed_ap_groups() -> list[UniFiRecord]:
             "_id": _AP_GROUP_DEFAULT_ID,
             "name": "Default",
             "attr_hidden_id": "default",
-            "device_macs": ["00:00:5e:00:53:02"],
+            "device_macs": ["f4:e2:c6:00:00:02"],
             "site_id": SITE_ID,
         },
     ]
@@ -496,7 +496,7 @@ def _seed_clients() -> list[UniFiRecord]:
             "blocked": False,
             "network": "Default",
             "essid": "Home",
-            "ap_mac": "00:00:5e:00:53:02",
+            "ap_mac": "f4:e2:c6:00:00:02",
             "channel": 36,
             "radio": "na",
             "signal": -52,
@@ -521,7 +521,7 @@ def _seed_clients() -> list[UniFiRecord]:
             "blocked": False,
             "network": "Default",
             "essid": "Home",
-            "ap_mac": "00:00:5e:00:53:02",
+            "ap_mac": "f4:e2:c6:00:00:02",
             "channel": 36,
             "radio": "na",
             "signal": -64,
@@ -545,7 +545,7 @@ def _seed_clients() -> list[UniFiRecord]:
             "is_wired": True,
             "blocked": False,
             "network": "Default",
-            "sw_mac": "00:00:5e:00:53:03",
+            "sw_mac": "f4:e2:c6:00:00:03",
             "sw_port": 5,
             "tx_bytes": 18_000_000_000,
             "rx_bytes": 4_500_000_000,
@@ -564,7 +564,7 @@ def _seed_clients() -> list[UniFiRecord]:
             "blocked": False,
             "network": "Default",
             "essid": "Home",
-            "ap_mac": "00:00:5e:00:53:02",
+            "ap_mac": "f4:e2:c6:00:00:02",
             "channel": 6,
             "radio": "ng",
             "signal": -71,
@@ -757,7 +757,7 @@ def _seed_health() -> list[UniFiRecord]:
             "subsystem": "wan",
             "status": "ok",
             "gw_name": "Gateway",
-            "gw_mac": "00:00:5e:00:53:01",
+            "gw_mac": "f4:e2:c6:00:00:01",
             "wan_ip": "203.0.113.42",
             "isp_name": "Empire Internet Access",
             "speedtest_status": "Idle",
@@ -951,7 +951,7 @@ def _seed_sessions() -> list[UniFiRecord]:
             "tx_bytes": 1_200_000_000,
             "is_wired": False,
             "is_guest": False,
-            "ap_mac": "00:00:5e:00:53:02",
+            "ap_mac": "f4:e2:c6:00:00:02",
             "satisfaction": 96,
         },
         {
@@ -966,7 +966,7 @@ def _seed_sessions() -> list[UniFiRecord]:
             "tx_bytes": 240_000_000,
             "is_wired": False,
             "is_guest": False,
-            "ap_mac": "00:00:5e:00:53:02",
+            "ap_mac": "f4:e2:c6:00:00:02",
             "satisfaction": 88,
         },
     ]

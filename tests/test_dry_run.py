@@ -184,7 +184,7 @@ def _seed_lookup_targets(state: StubState) -> None:
             {
                 "mac": "aa:bb:cc:11:22:33",
                 "ip": "10.0.1.50",
-                "network_id": "11111111-1111-4111-8111-111111111111",  # seeded Default network _id
+                "network_id": "88a83e2a-5611-4d56-9a4e-4dc5d6cd2f43",  # seeded Default network _id
             },
             "would_create",
         ),

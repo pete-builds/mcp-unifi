@@ -89,8 +89,8 @@ def _mock_networks() -> None:
             200,
             json={
                 "data": [
-                    {"_id": "n0", "legacy_id": "65f000000000000000000000", "name": "LAN"},
-                    {"_id": "n1", "legacy_id": "65f000000000000000000001", "name": "IoT"},
+                    {"_id": "n0", "legacy_id": "6a0525dd18ec98252c8a0000", "name": "LAN"},
+                    {"_id": "n1", "legacy_id": "6a0525dd18ec98252c8a0001", "name": "IoT"},
                 ]
             },
         )

@@ -54,7 +54,7 @@ def _mock_lease_network() -> None:
     respx.get(f"{BASE}/rest/networkconf").mock(
         return_value=httpx.Response(
             200,
-            json={"data": [{"_id": "n1", "legacy_id": "65f000000000000000000001", "name": "LAN"}]},
+            json={"data": [{"_id": "n1", "legacy_id": "6a0525dd18ec98252c8a0001", "name": "LAN"}]},
         )
     )
 
@@ -1161,9 +1161,9 @@ async def test_policy_body_error_rolls_back_provision(
 async def test_isolation_toward_a_subnet_no_network_uses_is_refused(
     stub_server: FastMCP, stub_state: StubState, tool: str, dry_run: bool
 ) -> None:
-    """The site's LAN is 192.168.50.0/24, so the default 192.168.1.0/24
+    """The site's LAN is 192.168.86.0/24, so the default 192.168.1.0/24
     isolates nothing. Refuse, and name the subnets that do exist."""
-    stub_state.networks[0]["ip_subnet"] = "192.168.50.1/24"
+    stub_state.networks[0]["ip_subnet"] = "192.168.86.1/24"
     counts = (len(stub_state.networks), len(stub_state.wlans), len(stub_state.firewall_rules))
     args: dict[str, Any] = {
         "name": "iot",
@@ -1177,7 +1177,7 @@ async def test_isolation_toward_a_subnet_no_network_uses_is_refused(
     result = await _call(stub_server, tool, args)
 
     assert "overlaps no network" in result["error"]
-    assert "192.168.50.0/24" in result["error"]
+    assert "192.168.86.0/24" in result["error"]
     assert (
         len(stub_state.networks),
         len(stub_state.wlans),
@@ -1188,7 +1188,7 @@ async def test_isolation_toward_a_subnet_no_network_uses_is_refused(
 async def test_iot_without_isolation_skips_the_main_lan_check(
     stub_server: FastMCP, stub_state: StubState
 ) -> None:
-    stub_state.networks[0]["ip_subnet"] = "192.168.50.1/24"
+    stub_state.networks[0]["ip_subnet"] = "192.168.86.1/24"
     result = await _call(
         stub_server,
         "create_iot_network",

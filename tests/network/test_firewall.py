@@ -71,7 +71,7 @@ async def test_create_firewall_rule_stub_omits_unset_port_fields(stub_server: Fa
             "ruleset": "LAN_IN",
             "action": "drop",
             "src_address": "10.0.50.0/24",
-            "dst_address": "192.168.50.0/24",
+            "dst_address": "192.168.86.0/24",
         },
     )
     assert "dst_port" not in result
@@ -320,7 +320,7 @@ async def test_create_firewall_rule_omits_type_without_networkconf_id(
             "ruleset": "LAN_IN",
             "action": "drop",
             "src_address": "10.0.50.0/24",
-            "dst_address": "192.168.50.0/24",
+            "dst_address": "192.168.86.0/24",
         },
     )
     assert "src_networkconf_type" not in captured["body"]

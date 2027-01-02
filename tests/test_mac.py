@@ -10,17 +10,17 @@ from mcp_unifi.clients.mac import is_mac, normalize_mac, same_mac
 @pytest.mark.parametrize(
     "typed",
     [
-        "00:00:5e:00:53:02",
-        "00:00:5E:00:53:02",
-        "00-00-5e-00-53-02",
-        "00-00-5E-00-53-02",
-        "0000.5e00.5302",
-        "00005E005302",
-        "  00:00:5e:00:53:02\n",
+        "f4:e2:c6:00:00:02",
+        "F4:E2:C6:00:00:02",
+        "f4-e2-c6-00-00-02",
+        "F4-E2-C6-00-00-02",
+        "f4e2.c600.0002",
+        "F4E2C6000002",
+        "  f4:e2:c6:00:00:02\n",
     ],
 )
 def test_every_common_form_normalises_to_the_controller_form(typed: str) -> None:
-    assert normalize_mac(typed) == "00:00:5e:00:53:02"
+    assert normalize_mac(typed) == "f4:e2:c6:00:00:02"
     assert is_mac(typed)
 
 
@@ -29,10 +29,10 @@ def test_every_common_form_normalises_to_the_controller_form(typed: str) -> None
     [
         "",
         "not-a-mac",
-        "00:00:5e:00:53",  # five octets
-        "00:00-5e:00:53:02",  # mixed separators
-        "00:00:5e:00:53:0g",  # not hex
-        "00005e00530",  # eleven digits
+        "f4:e2:c6:00:00",  # five octets
+        "f4:e2-c6:00:00:02",  # mixed separators
+        "f4:e2:c6:00:00:0g",  # not hex
+        "f4e2c600000",  # eleven digits
     ],
 )
 def test_anything_else_is_only_trimmed_and_lowered(value: str) -> None:
@@ -43,8 +43,8 @@ def test_anything_else_is_only_trimmed_and_lowered(value: str) -> None:
 
 
 def test_same_mac() -> None:
-    assert same_mac("00:00:5e:00:53:02", "00-00-5E-00-53-02")
-    assert not same_mac("00:00:5e:00:53:02", "00:00:5e:00:53:03")
+    assert same_mac("f4:e2:c6:00:00:02", "F4-E2-C6-00-00-02")
+    assert not same_mac("f4:e2:c6:00:00:02", "f4:e2:c6:00:00:03")
     # Two empty values are not "the same device".
     assert not same_mac("", "")
     assert not same_mac(None, "")

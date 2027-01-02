@@ -55,7 +55,7 @@ async def test_get_gateway_stats_stub(stub_server: FastMCP) -> None:
 
 
 async def test_get_device_stats_stub(stub_server: FastMCP, stub_state: StubState) -> None:
-    mac = "00:00:5e:00:53:02"  # the seeded AP
+    mac = "f4:e2:c6:00:00:02"  # the seeded AP
     result = await _call(stub_server, "get_device_stats", {"mac": mac})
     assert result["mac"] == mac
     assert result["type"] == "uap"
@@ -64,7 +64,7 @@ async def test_get_device_stats_stub(stub_server: FastMCP, stub_state: StubState
 
 
 async def test_get_device_stats_case_insensitive(stub_server: FastMCP) -> None:
-    result = await _call(stub_server, "get_device_stats", {"mac": "00:00:5E:00:53:02"})
+    result = await _call(stub_server, "get_device_stats", {"mac": "F4:E2:C6:00:00:02"})
     assert result["type"] == "uap"
 
 
@@ -390,7 +390,7 @@ async def test_get_device_stats_redacts_when_the_shaping_widens(
     stub_state.devices[1].update(DEVICE_SECRETS)
     monkeypatch.setattr(backends, "shape_device_stats", lambda raw: dict(raw))
 
-    result = await _call(stub_server, "get_device_stats", {"mac": "00:00:5e:00:53:02"})
+    result = await _call(stub_server, "get_device_stats", {"mac": "f4:e2:c6:00:00:02"})
 
     for key in DEVICE_SECRETS:
         assert result[key] == "[REDACTED]", f"{key} leaked from get_device_stats"
@@ -418,7 +418,7 @@ async def test_get_gateway_stats_redacts_when_the_shaping_widens(
 
 
 async def test_stats_tools_accept_dash_separated_macs(stub_server: FastMCP) -> None:
-    device = await _call(stub_server, "get_device_stats", {"mac": "00-00-5E-00-53-02"})
+    device = await _call(stub_server, "get_device_stats", {"mac": "F4-E2-C6-00-00-02"})
     assert device["type"] == "uap"
     client = await _call(stub_server, "get_client_stats", {"mac": "AA-BB-CC-00-00-01"})
     assert client["hostname"] == "petes-laptop"

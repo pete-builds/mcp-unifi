@@ -53,9 +53,9 @@ from mcp_unifi.modules.network.diagnose import (
 )
 from tests.network.conftest import _call
 
-GW = "00:00:5e:00:53:01"
-AP = "00:00:5e:00:53:02"
-SW = "00:00:5e:00:53:03"
+GW = "f4:e2:c6:00:00:01"
+AP = "f4:e2:c6:00:00:02"
+SW = "f4:e2:c6:00:00:03"
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ def test_device_offline_fires_on_state_zero_only() -> None:
 
 def test_device_offline_ignores_unadopted_devices() -> None:
     data = _healthy_data()
-    data[SRC_DEVICES].append(_device("00:00:5e:00:53:09", "uap", "New AP", adopted=False, state=0))
+    data[SRC_DEVICES].append(_device("f4:e2:c6:00:00:09", "uap", "New AP", adopted=False, state=0))
     assert _of(_report(_snap(data)), "device.offline") == []
 
 
@@ -998,20 +998,20 @@ def test_record_order_does_not_change_the_output() -> None:
 def test_findings_per_rule_are_capped_with_a_truncated_count() -> None:
     data = _healthy_data()
     data[SRC_DEVICES] = [
-        _device(f"aa:bb:cc:00:01:{i:02x}", "uap", f"AP {i}", state=0) for i in range(25)
+        _device(f"f4:e2:c6:00:01:{i:02x}", "uap", f"AP {i}", state=0) for i in range(25)
     ]
     report = _report(_snap(data))
     found = _of(report, "device.offline")
     assert len(found) == diagnose.MAX_FINDINGS_PER_RULE
     assert report["truncated"] == {"device.offline": 15}
     # The kept ones are the first by MAC, not an arbitrary ten.
-    assert [f["subject"]["mac"] for f in found] == [f"aa:bb:cc:00:01:{i:02x}" for i in range(10)]
+    assert [f["subject"]["mac"] for f in found] == [f"f4:e2:c6:00:01:{i:02x}" for i in range(10)]
 
 
 def test_healthy_ten_device_site_is_under_four_kilobytes() -> None:
     data = _healthy_data()
     data[SRC_DEVICES] = [
-        _device(f"aa:bb:cc:00:02:{i:02x}", "uap", f"Access Point {i}") for i in range(10)
+        _device(f"f4:e2:c6:00:02:{i:02x}", "uap", f"Access Point {i}") for i in range(10)
     ]
     data[SRC_CLIENTS] = [_client(f"aa:bb:cc:00:02:{i:02x}", -55) for i in range(40)]
     text = format_json(_report(_snap(data)))
@@ -1038,7 +1038,7 @@ def _everything_fires() -> dict[str, Any]:
         _device(GW, "ugw", "Gateway", state=0),
         _device(AP, "uap", "AP", upgradable=True),
         _device(SW, "usw", "Switch", state=4),
-        _device("00:00:5e:00:53:04", "usw", "Busy", **{"system-stats": {"cpu": "99", "mem": "99"}}),
+        _device("f4:e2:c6:00:00:04", "usw", "Busy", **{"system-stats": {"cpu": "99", "mem": "99"}}),
     ]
     data[SRC_HEALTH] = [
         {"subsystem": "wan", "status": "error"},

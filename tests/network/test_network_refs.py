@@ -38,8 +38,8 @@ from tests.network.conftest import BASE, _call
 
 NETS: list[dict[str, Any]] = [
     {
-        "_id": "11111111-1111-4111-8111-111111111111",
-        "legacy_id": "65f0000000000000000008cc",
+        "_id": "88a83e2a-5611-4d56-9a4e-4dc5d6cd2f43",
+        "legacy_id": "6a0525dd18ec98252c8a08cc",
         "name": "Default",
     },
     {
@@ -178,7 +178,7 @@ async def test_a_write_naming_an_unknown_network_is_refused(
     rules_before = len(stub_state.firewall_rules)
 
     result = await _call(
-        stub_server, tool, {**args, "network_id": "65f00000000000000000ffff", "dry_run": dry_run}
+        stub_server, tool, {**args, "network_id": "6a0525dd18ec98252c8affff", "dry_run": dry_run}
     )
 
     assert "not found" in result["error"], result
@@ -503,7 +503,7 @@ def _mock_networks() -> None:
             200,
             json={
                 "data": [
-                    {"_id": "uuid-lan", "legacy_id": "65f000000000000000000000", "name": "LAN"},
+                    {"_id": "uuid-lan", "legacy_id": "6a0525dd18ec98252c8a0000", "name": "LAN"},
                 ]
             },
         )
@@ -523,7 +523,7 @@ async def test_real_update_answers_what_was_sent_and_the_record_read_back(
         "mac": "00:00:5e:00:53:10",
         "use_fixedip": True,
         "fixed_ip": "192.168.1.40",
-        "network_id": "65f000000000000000000000",
+        "network_id": "6a0525dd18ec98252c8a0000",
     }
     after = {**before, "fixed_ip": "192.168.1.50", "name": "nas"}
     respx.get(f"{BASE}/list/user").mock(
@@ -602,7 +602,7 @@ async def test_real_create_answers_what_was_sent_and_the_record_read_back(
         {
             "mac": "aa:bb:cc:dd:ee:ff",
             "ip": "192.168.1.42",
-            "network_id": "65f000000000000000000000",
+            "network_id": "6a0525dd18ec98252c8a0000",
         },
     )
 

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Examples use documentation values.** MAC addresses in the docs, the tool descriptions and the simulator are from `00:00:5e:00:53`, the range reserved for documentation, or a plain pattern such as `aa:bb:cc:00:00:01`.
+- Examples in the docs and the tool descriptions use documentation values.
 
 ## [0.37.1] - 2027-01-02
 

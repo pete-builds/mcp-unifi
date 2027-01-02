@@ -35,7 +35,7 @@ PASSPHRASE = "correct-horse-battery"
 UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
 UNKNOWN_MAC = "00:00:5e:00:53:99"
 NEW_MAC = "00:00:5e:00:53:10"
-AP, SWITCH = "00:00:5e:00:53:02", "00:00:5e:00:53:03"
+AP, SWITCH = "f4:e2:c6:00:00:02", "f4:e2:c6:00:00:03"
 NAS, ECHO = "aa:bb:cc:00:00:03", "aa:bb:cc:00:00:04"
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

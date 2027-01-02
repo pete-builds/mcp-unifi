@@ -255,7 +255,7 @@ def test_top_talkers_ranks_by_total_bytes(stub_state: StubState) -> None:
 
 
 def test_restart_and_locate_device(stub_state: StubState) -> None:
-    gateway_mac = "00:00:5e:00:53:01"
+    gateway_mac = "f4:e2:c6:00:00:01"
     assert stub_state.restart_device(gateway_mac) is True
     assert stub_state.restart_device("00:00:00:00:00:00") is False
     assert stub_state.locate_device(gateway_mac, True) is True
@@ -265,7 +265,7 @@ def test_restart_and_locate_device(stub_state: StubState) -> None:
 
 
 def test_set_port_state_updates_port(stub_state: StubState) -> None:
-    switch_mac = "00:00:5e:00:53:03"
+    switch_mac = "f4:e2:c6:00:00:03"
     port = stub_state.set_port_state(switch_mac, 5, enable=False, poe_mode="off")
     assert port is not None
     assert port["enable"] is False
@@ -277,7 +277,7 @@ def test_set_port_state_unknown_device(stub_state: StubState) -> None:
 
 
 def test_set_port_state_unknown_port(stub_state: StubState) -> None:
-    switch_mac = "00:00:5e:00:53:03"
+    switch_mac = "f4:e2:c6:00:00:03"
     assert stub_state.set_port_state(switch_mac, 999, enable=False) is None
 
 

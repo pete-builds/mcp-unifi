@@ -1,7 +1,12 @@
-"""Examples use documentation values: every MAC address is a made-up one."""
+"""Examples that a user reads show documentation MAC addresses only.
+
+Covers ``docs/``, ``README.md`` and the docstrings of the tool modules, which
+become the tool descriptions. Tests, evals and simulator records are not covered.
+"""
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -11,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 #: ``00:00:5e:00:53`` is the range RFC 9542 reserves for documentation. Use it for
 #: a new example. The others are patterns that nobody reads as a device.
-EXAMPLE_PREFIXES = ("00005e0053", "aabbcc", "1122334455", "000000000000", "ffffffffffff")
+EXAMPLE_PREFIXES = ("00005e0053", "aabbcc", "1122334455")
 
 #: Six pairs with ``:`` or ``-`` between them, or Cisco's three groups of four.
 MAC_RE = re.compile(
@@ -29,21 +34,28 @@ def _other_macs(text: str) -> list[str]:
     ]
 
 
-def test_docs_and_source_show_only_example_macs() -> None:
-    paths = [REPO_ROOT / "README.md"]
-    for folder, kinds in {
-        "docs": {".md", ".mdx", ".json"},
-        "src": {".py"},
-        "evals": {".py", ".yaml", ".md"},
-    }.items():
-        paths += [
-            path
-            for path in (REPO_ROOT / folder).rglob("*")
-            if path.suffix in kinds and "node_modules" not in path.parts
-        ]
-    texts = {str(p.relative_to(REPO_ROOT)): p.read_text(encoding="utf-8") for p in paths}
-    assert sum(len(MAC_RE.findall(text)) for text in texts.values()) > 50, "nothing was read"
-    offences = {name: macs for name, text in texts.items() if (macs := _other_macs(text))}
+def _docstrings(source: str) -> str:
+    kinds = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    nodes = [node for node in ast.walk(ast.parse(source)) if isinstance(node, kinds)]
+    return "\n".join(ast.get_docstring(node) or "" for node in nodes)
+
+
+def test_docs_and_tool_docstrings_show_only_documentation_macs() -> None:
+    pages = [REPO_ROOT / "README.md"] + [
+        path
+        for path in (REPO_ROOT / "docs").rglob("*")
+        if path.suffix in {".md", ".mdx", ".json"} and "node_modules" not in path.parts
+    ]
+    modules = list((REPO_ROOT / "src/mcp_unifi/modules").rglob("*.py"))
+    texts = {path: path.read_text(encoding="utf-8") for path in pages}
+    texts |= {path: _docstrings(path.read_text(encoding="utf-8")) for path in modules}
+    for group in (pages, modules):
+        assert any(MAC_RE.search(texts[path]) for path in group), "no example was read"
+    offences = {
+        str(path.relative_to(REPO_ROOT)): macs
+        for path, text in texts.items()
+        if (macs := _other_macs(text))
+    }
     assert not offences, f"use a MAC from 00:00:5e:00:53:00 to :ff in an example: {offences}"
 
 

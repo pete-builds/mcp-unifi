@@ -291,7 +291,7 @@ def test_redact_covers_a_full_device_record() -> None:
     """
     record = {
         "_id": "6501f0a1b2c3d4e5f6a7b8c9",
-        "mac": "00:00:5e:00:53:02",
+        "mac": "f4:e2:c6:00:00:02",
         "name": "Garage AP",
         "model": "U6PRO",
         "type": "uap",
@@ -308,7 +308,7 @@ def test_redact_covers_a_full_device_record() -> None:
         assert out[key] == REDACTED_OUTPUT, f"{key} was not redacted"
 
     # Identity and inventory fields survive; this is redaction, not a drop.
-    assert out["mac"] == "00:00:5e:00:53:02"
+    assert out["mac"] == "f4:e2:c6:00:00:02"
     assert out["name"] == "Garage AP"
     assert out["model"] == "U6PRO"
     assert out["state"] == 1
