@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A page that shows which UniFi settings the server can read and change, and which it cannot (#240).** Settings Coverage in the docs lists them area by area with the tool for each. A test compares the page with the tools and with the arguments of every tool that changes something; the page says what it does not check.
+
 ## [0.37.1] - 2027-01-02
 
 > **Clearer audit records and approval questions.** Tested against the simulator and mocked controllers, not on a real console.
