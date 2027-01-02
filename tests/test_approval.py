@@ -1984,6 +1984,40 @@ async def test_a_schema_invalid_call_is_refused_before_anyone_is_asked(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("era", ERAS)
+async def test_an_update_with_a_wrong_type_reads_nothing_from_the_controller(
+    era: str, stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The arguments are checked before the record is looked up, not after."""
+    server = _server(stub_state)
+    registry = _gate(server)._registry
+    assert registry is not None
+    backend = registry.get("default")
+    reads: list[str] = []
+
+    def _count(name: str, read: Any) -> Any:
+        def _counted(*args: Any, **kwargs: Any) -> Any:
+            reads.append(name)
+            return read(*args, **kwargs)
+
+        return _counted
+
+    for name in dir(backend):
+        if name.startswith(("list_", "get_")):
+            monkeypatch.setattr(backend, name, _count(name, getattr(backend, name)))
+    person = Person(DECLINE)
+    call = {"network_id": _lab_network(stub_state)["_id"], "updates": "not an object"}
+    async with Client(server, mode=era, elicitation_handler=person) as client:
+        result = await client.call_tool("update_vlan", call, raise_on_error=False)
+        assert result.is_error
+        assert reads == [] and person.prompts == []
+        # The same call with the right type is read and asked, so the count works.
+        call["updates"] = {"mdns_enabled": True}
+        await client.call_tool("update_vlan", call, raise_on_error=False)
+    assert "list_networks" in reads and len(person.prompts) == 1
+
+
+@pytest.mark.asyncio
 async def test_the_argument_check_mirrors_every_gated_tool_schema(
     stub_state: StubState, monkeypatch: pytest.MonkeyPatch
 ) -> None:

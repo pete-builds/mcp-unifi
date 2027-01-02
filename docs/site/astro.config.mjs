@@ -51,6 +51,7 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'Compatibility', link: '/reference/compatibility/' },
+            { label: 'Settings Coverage', link: '/reference/coverage/' },
             { label: 'Network Tools', link: '/reference/network/' },
             { label: 'Protect Tools', link: '/reference/protect/' },
             { label: 'Access Tools', link: '/reference/access/' },

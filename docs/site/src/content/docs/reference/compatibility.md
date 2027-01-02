@@ -57,7 +57,7 @@ No report either way: UDM, UDR, UDW, UCG-Ultra, UCG-Max, UXG models, Cloud Keys,
 - **Access is read-only.** Door unlocks and credential changes are not available.
 - **`get_console_firmware` needs a console login** (`UNIFI_OS_USERNAME` and `UNIFI_OS_PASSWORD`). The API key does not work for it.
 - **Backups are partial.** Routes, traffic rules, content filters, dynamic DNS, AP groups and site settings are not included.
-- **Not covered:** UniFi Drive, Talk and Connect.
+- **Not covered:** UniFi Drive, Talk and Connect. [Settings Coverage](/mcp-unifi/reference/coverage/) lists the gaps in the other apps.
 
 ## Which version do I have?
 
