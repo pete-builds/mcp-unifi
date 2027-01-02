@@ -423,17 +423,23 @@ _UNWRITABLE = (
 
 
 def _depth(value: Any) -> int:
-    """Nesting depth of ``value``, counted without recursion."""
-    deepest, stack = 0, [(value, 1)]
-    while stack:
-        item, level = stack.pop()
-        deepest = max(deepest, level)
-        if deepest > MAX_RECORD_DEPTH:
-            break
-        if isinstance(item, Mapping):
-            stack.extend((v, level + 1) for v in item.values())
-        elif isinstance(item, list | tuple):
-            stack.extend((v, level + 1) for v in item)
+    """Nesting depth of ``value``, counted without recursion.
+
+    Holds one iterator per open level, not one entry per item: a backup can
+    hold millions of items.
+    """
+    deepest, stack = 0, [iter((value,))]
+    while stack and deepest <= MAX_RECORD_DEPTH:
+        for item in stack[-1]:
+            deepest = max(deepest, len(stack))
+            if isinstance(item, Mapping):
+                stack.append(iter(item.values()))
+                break
+            if isinstance(item, list | tuple):
+                stack.append(iter(item))
+                break
+        else:
+            stack.pop()
     return deepest
 
 
@@ -480,7 +486,9 @@ def _cut(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
-    return f"{text[:limit]}{CUT_MARKER} {len(text)} characters, sha256 {digest}]"
+    cut = f"{text[:limit]}{CUT_MARKER} {len(text)} characters, sha256 {digest}]"
+    # The note is longer than a short name, and a cut must save room.
+    return cut if len(_as_json(cut)) < len(_as_json(text)) else text
 
 
 def _cut_strings(value: Any, limit: int = MAX_RECORD_STRING) -> Any:

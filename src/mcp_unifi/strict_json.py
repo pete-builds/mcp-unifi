@@ -18,10 +18,14 @@ def _finite(value: Any) -> Any:
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, Mapping):
-        return {
-            str(k) if isinstance(k, float) and not math.isfinite(k) else k: _finite(v)
-            for k, v in value.items()
-        }
+        kept: dict[Any, Any] = {}
+        for k, v in value.items():
+            if isinstance(k, float) and not math.isfinite(k):
+                k = str(k)
+                while k in kept or k in value:
+                    k += "_"
+            kept[k] = _finite(v)
+        return kept
     if isinstance(value, list | tuple):
         return [_finite(item) for item in value]
     return value

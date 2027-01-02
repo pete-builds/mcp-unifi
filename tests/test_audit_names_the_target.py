@@ -12,6 +12,7 @@ import ast
 import functools
 import json
 import logging
+import tracemalloc
 from pathlib import Path
 from typing import Any
 
@@ -471,3 +472,40 @@ async def test_replaying_an_old_record_with_a_non_finite_number_changes_nothing(
         [event], stub_mode=True, target_controller=None, i_mean_it=False
     )
     assert result.success is False
+
+
+def test_a_cut_never_makes_a_string_longer() -> None:
+    """The note a cut leaves is longer than a short name, so such a name stays whole."""
+    name = "n" * 64
+    members = [f"10.0.{i // 256}.{i % 256}" for i in range(20_000)]
+    kept = audit.fit_arguments({"name": name, "members": members})
+    assert kept["name"] == name
+    assert "not recorded in full: members" in kept["_arguments"]
+
+
+def test_checking_a_wide_value_takes_little_memory() -> None:
+    """A backup may hold millions of items; the check keeps its place, not a copy."""
+    wide = {"rows": [1] * 1_000_000}
+    tracemalloc.start()
+    try:
+        assert audit._depth(wide) == 3
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1_000_000
+
+
+@pytest.mark.parametrize("make", [lambda v: [v], lambda v: {"k": v}, lambda v: (0, v, 0)])
+def test_the_depth_limit_is_exact(make: Any) -> None:
+    value: Any = 1
+    for _ in range(audit.MAX_RECORD_DEPTH - 1):
+        value = make(value)
+    assert audit.is_recordable(value)
+    assert not audit.is_recordable(make(value))
+
+
+def test_a_key_that_is_not_finite_replaces_no_other_key() -> None:
+    value = {"nan": "original", NAN: 1, float("nan"): 2, INF: 3}
+    line = _strict(strict_json.dumps(value))
+    assert line["nan"] == "original"
+    assert sorted(v for v in line.values() if v != "original") == [1, 2, 3]
