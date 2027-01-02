@@ -1,0 +1,1477 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Settings Coverage | mcp-unifi</title><link rel="canonical" href="https://pete-builds.github.io/mcp-unifi/reference/coverage/"/><link rel="sitemap" href="/mcp-unifi/sitemap-index.xml"/><link rel="shortcut icon" href="/mcp-unifi/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Settings Coverage"/><meta property="og:type" content="article"/><meta property="og:url" content="https://pete-builds.github.io/mcp-unifi/reference/coverage/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Which UniFi settings this server can read and change, area by area, with the tool for each and the gaps marked."/><meta property="og:site_name" content="mcp-unifi"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Which UniFi settings this server can read and change, area by area, with the tool for each and the gaps marked."/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/mcp-unifi/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/mcp-unifi/_astro/common.D94KL_TM.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/mcp-unifi/_astro/page.BBhK4Yit.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/mcp-unifi/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>mcp-unifi</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/mcp-unifi/_astro/Search.astro_astro_type_script_index_0_lang.Rc70qrFm.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/pete-builds/mcp-unifi" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="1pwk4fr" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/getting-started/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Getting Started</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Install</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/install/docker/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docker</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/install/dxt/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Claude Desktop (.dxt)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/install/helm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Helm</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/install/uvx/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>uvx / pipx</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/multi-site/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Multi-Site Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/access-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Access Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/dry-run-audit/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dry-Run &amp; Audit Log</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/backup-restore/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Backup and Restore</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/auth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Authentication</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/security/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Model</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/network-11/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UniFi Network 11</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/migration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Upgrade and Roll Back</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/guides/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Recipes</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/claude-desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Claude Desktop</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/claude-code/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Claude Code</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/codex/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Codex</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/cursor/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cursor</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/cline/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cline</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/recipes/generic/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Any MCP Client</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/compatibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Compatibility</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/coverage/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Settings Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/network/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Network Tools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/protect/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Protect Tools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/access/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Access Tools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/reference/configuration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/tools/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Tool Manifest (auto)</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/mcp-unifi/changelog/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Changelog</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/pete-builds/mcp-unifi" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-to-read-the-tables" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How to read the tables</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#where-the-list-comes-from" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Where the list comes from</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-is-checked" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What is checked</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#networks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Networks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#dhcp-and-dns" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>DHCP and DNS</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#internet-wan" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Internet (WAN)</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#wi-fi-networks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Wi-Fi networks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#radios-and-access-points" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Radios and access points</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#ports-and-switches" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Ports and switches</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#devices" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Devices</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#clients" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Clients</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#firewall-and-zones" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Firewall and zones</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#traffic-rules-and-routing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Traffic rules and routing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#vpn" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>VPN</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#guest-portal" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Guest portal</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#threat-management-and-content-filtering" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Threat management and content filtering</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#system-and-backups" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>System and backups</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protect" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protect</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#access" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Access</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tools-that-are-not-one-setting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tools that are not one setting</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/mcp-unifi/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-to-read-the-tables" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How to read the tables</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#where-the-list-comes-from" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Where the list comes from</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-is-checked" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What is checked</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#networks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Networks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#dhcp-and-dns" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>DHCP and DNS</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#internet-wan" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Internet (WAN)</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#wi-fi-networks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Wi-Fi networks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#radios-and-access-points" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Radios and access points</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#ports-and-switches" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Ports and switches</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#devices" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Devices</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#clients" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Clients</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#firewall-and-zones" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Firewall and zones</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#traffic-rules-and-routing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Traffic rules and routing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#vpn" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>VPN</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#guest-portal" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Guest portal</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#threat-management-and-content-filtering" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Threat management and content filtering</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#system-and-backups" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>System and backups</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protect" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protect</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#access" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Access</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tools-that-are-not-one-setting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tools that are not one setting</span></a></li></ul></nav></starlight-toc><script type="module" src="/mcp-unifi/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Settings Coverage</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>This page lists settings in the UniFi apps, area by area. For each one it names the tool that reads it and the tool that changes it, or says that there is none. Use it to see a gap before you meet it in the middle of a job.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="how-to-read-the-tables">How to read the tables</h2><a class="sl-anchor-link" href="#how-to-read-the-tables"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “How to read the tables”</span></a></div>
+<ul>
+<li><strong>A tool name</strong> means that the tool has an argument or a documented field for the setting. The names in brackets are those arguments or fields. Each tool has its own page in the <a href="/mcp-unifi/tools/">Tool Manifest</a>.</li>
+<li><strong>Not covered</strong> means that no tool is built for it. Use the UniFi app.</li>
+<li><strong>Not verified</strong> means: we do not know if you can read it here. The value may be in the full record, but nobody has checked. Look in the UniFi app.</li>
+</ul>
+<p>On a phone, swipe a table sideways to see all its columns.</p>
+<p>A tool name is not proof that the tool ran on a real console. <a href="/mcp-unifi/reference/compatibility/">Compatibility</a> lists what did.</p>
+<p>Some update tools take an open <code dir="auto">updates</code> object and pass on fields that their description does not name. This page counts such a field as not covered. The exception is a field of <code dir="auto">update_vlan</code> or <code dir="auto">update_wlan</code> that the code translates by name for UniFi’s official API: <code dir="auto">dhcpd_enabled</code>, <code dir="auto">dhcpd_leasetime</code>, <code dir="auto">internet_access_enabled</code> and <code dir="auto">network_isolation_enabled</code> on a network, and <code dir="auto">networkconf_id</code> on an SSID. Those count as covered.</p>
+<p><code dir="auto">list_devices</code> and <code dir="auto">list_clients</code> give a short record by default. For settings such as the ports of a switch, pass <code dir="auto">compact=False</code>. <code dir="auto">list_clients</code> and <code dir="auto">get_client_stats</code> show connected clients only. <code dir="auto">list_dhcp_leases</code> shows every client with a fixed IP address, connected or not.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="where-the-list-comes-from">Where the list comes from</h2><a class="sl-anchor-link" href="#where-the-list-comes-from"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Where the list comes from”</span></a></div>
+<p>The settings come from two places, both read on 2027-01-01:</p>
+<ul>
+<li><strong>Ubiquiti’s help pages.</strong> Each area links the ones used. The help site refuses automated readers, so nobody opened the pages for this list. The names come from search engine extracts, and each link is an address and a title that the search showed. A name or a menu can differ in your version.</li>
+<li><strong>Field names in this repository</strong>: tool arguments, and the records the simulator returns. Where only a field name is known, the row shows that field name.</li>
+</ul>
+<p>The list is not complete. A setting that is missing here is not known to be covered.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-is-checked">What is checked</h2><a class="sl-anchor-link" href="#what-is-checked"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What is checked”</span></a></div>
+<p>A test compares this page with the code. It fails when a tool is added, renamed or removed, when a tool that changes something gains or loses an argument or a documented field, and when <code dir="auto">get_guest_portal</code> or <code dir="auto">get_threat_management</code> returns other fields than the ones named here.</p>
+<p>These things are not checked:</p>
+<ul>
+<li>what any other reading tool returns, and what arguments a reading tool takes</li>
+<li>an argument that only picks a record, such as an ID or a MAC address</li>
+<li>a change in what an argument does while its name stays the same</li>
+<li>the list of settings itself. If one is missing or wrong, please <a href="https://github.com/pete-builds/mcp-unifi/issues/new/choose">open an issue</a>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="networks">Networks</h2><a class="sl-anchor-link" href="#networks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Networks”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/9761080275607-Creating-Virtual-Networks-VLANs">Virtual networks</a>, <a href="https://help.ui.com/hc/en-us/articles/18965560820247-Implementing-Network-and-Client-Isolation-in-UniFi">Isolation</a>, <a href="https://help.ui.com/hc/en-us/articles/36378535649687-Configuring-IPv6-in-UniFi">IPv6</a>, <a href="https://help.ui.com/hc/en-us/articles/27384925962647-Managing-Broadcast-Traffic-with-UniFi">Broadcast traffic</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Add or remove a network</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">create_vlan</code>, <code dir="auto">delete_vlan</code></td>
+</tr>
+<tr>
+<td>Name</td>
+<td><code dir="auto">list_networks</code>, <code dir="auto">get_network_details</code></td>
+<td><code dir="auto">create_vlan</code> (<code dir="auto">name</code>), <code dir="auto">update_vlan</code> (<code dir="auto">name</code>)</td>
+</tr>
+<tr>
+<td>On or off</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>VLAN ID</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">create_vlan</code> (<code dir="auto">vlan_id</code>), <code dir="auto">update_vlan</code> (<code dir="auto">vlan</code>)</td>
+</tr>
+<tr>
+<td>Gateway address and subnet</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">create_vlan</code> (<code dir="auto">subnet</code>), <code dir="auto">update_vlan</code> (<code dir="auto">ip_subnet</code>)</td>
+</tr>
+<tr>
+<td>Normal or guest network</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">create_vlan</code> (<code dir="auto">purpose</code>), <code dir="auto">update_vlan</code> (<code dir="auto">purpose</code>)</td>
+</tr>
+<tr>
+<td>Network isolation</td>
+<td><code dir="auto">get_network_details</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">network_isolation_enabled</code>)</td>
+</tr>
+<tr>
+<td>Internet access</td>
+<td><code dir="auto">get_network_details</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">internet_access_enabled</code>)</td>
+</tr>
+<tr>
+<td>IPv6 type</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">set_lan_ipv6</code> (<code dir="auto">interface_type</code>)</td>
+</tr>
+<tr>
+<td>IPv6 prefix ID</td>
+<td><code dir="auto">get_network_details</code></td>
+<td><code dir="auto">set_lan_ipv6</code> (<code dir="auto">prefix_id</code>)</td>
+</tr>
+<tr>
+<td>IPv6 router advertisements</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">set_lan_ipv6</code> (<code dir="auto">ra_enabled</code>)</td>
+</tr>
+<tr>
+<td>IPv6 address assignment</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">set_lan_ipv6</code> (<code dir="auto">address_assignment</code>)</td>
+</tr>
+<tr>
+<td>Device isolation (ACL)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>IGMP snooping and querier</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="dhcp-and-dns">DHCP and DNS</h2><a class="sl-anchor-link" href="#dhcp-and-dns"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “DHCP and DNS”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/360012097513-UniFi-DHCP-Server">DHCP server</a>, <a href="https://help.ui.com/hc/en-us/articles/15179064940439-UniFi-DNS-Records-and-Local-Hostnames">DNS records</a>, <a href="https://help.ui.com/hc/en-us/articles/19154105498007-Duplicate-IP-Addresses-and-Rogue-DHCP-Servers">Rogue DHCP servers</a>, <a href="https://help.ui.com/hc/en-us/articles/12648701398807-UniFi-Gateway-Multicast-DNS-mDNS-Proxy">mDNS proxy</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DHCP server on or off</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">dhcpd_enabled</code>)</td>
+</tr>
+<tr>
+<td>DHCP range</td>
+<td><code dir="auto">list_networks</code></td>
+<td><code dir="auto">create_vlan</code> (<code dir="auto">dhcp_start</code>, <code dir="auto">dhcp_stop</code>), <code dir="auto">update_vlan</code> (<code dir="auto">dhcpd_start</code>, <code dir="auto">dhcpd_stop</code>)</td>
+</tr>
+<tr>
+<td>DHCP lease time</td>
+<td><code dir="auto">get_network_details</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">dhcpd_leasetime</code>)</td>
+</tr>
+<tr>
+<td>DNS servers given to clients (IPv4)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DNS servers given to clients (IPv6)</td>
+<td><code dir="auto">get_network_details</code></td>
+<td><code dir="auto">set_lan_ipv6</code> (<code dir="auto">dns_auto</code>, <code dir="auto">dns_servers</code>)</td>
+</tr>
+<tr>
+<td>Default gateway given to clients</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DHCP options (43, NTP, network boot, WPAD, WINS)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DHCP relay</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DHCP guarding</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Local DNS records (A, AAAA)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Dynamic DNS: add or remove</td>
+<td><code dir="auto">list_dynamic_dns</code></td>
+<td><code dir="auto">create_dynamic_dns</code>, <code dir="auto">delete_dynamic_dns</code></td>
+</tr>
+<tr>
+<td>Dynamic DNS: service and server</td>
+<td><code dir="auto">list_dynamic_dns</code>, <code dir="auto">get_dynamic_dns_details</code></td>
+<td><code dir="auto">create_dynamic_dns</code> (<code dir="auto">service</code>, <code dir="auto">server</code>), <code dir="auto">update_dynamic_dns</code> (<code dir="auto">service</code>, <code dir="auto">server</code>)</td>
+</tr>
+<tr>
+<td>Dynamic DNS: host name</td>
+<td><code dir="auto">list_dynamic_dns</code></td>
+<td><code dir="auto">create_dynamic_dns</code> (<code dir="auto">host_name</code>), <code dir="auto">update_dynamic_dns</code> (<code dir="auto">host_name</code>)</td>
+</tr>
+<tr>
+<td>Dynamic DNS: login and password (the password is never shown)</td>
+<td><code dir="auto">list_dynamic_dns</code></td>
+<td><code dir="auto">create_dynamic_dns</code> (<code dir="auto">login</code>, <code dir="auto">password</code>), <code dir="auto">update_dynamic_dns</code> (<code dir="auto">login</code>, <code dir="auto">x_password</code>)</td>
+</tr>
+<tr>
+<td>Dynamic DNS: WAN interface</td>
+<td><code dir="auto">list_dynamic_dns</code></td>
+<td><code dir="auto">create_dynamic_dns</code> (<code dir="auto">interface</code>), <code dir="auto">update_dynamic_dns</code> (<code dir="auto">interface</code>)</td>
+</tr>
+<tr>
+<td>Dynamic DNS: on or off</td>
+<td><code dir="auto">list_dynamic_dns</code></td>
+<td><code dir="auto">create_dynamic_dns</code> (<code dir="auto">enabled</code>), <code dir="auto">update_dynamic_dns</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>mDNS proxy mode: from Auto to Custom</td>
+<td><code dir="auto">get_mdns_settings</code></td>
+<td><code dir="auto">set_mdns_services</code> (<code dir="auto">switch_to_custom</code>)</td>
+</tr>
+<tr>
+<td>mDNS proxy mode: any other change</td>
+<td><code dir="auto">get_mdns_settings</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>mDNS custom services</td>
+<td><code dir="auto">get_mdns_settings</code></td>
+<td><code dir="auto">set_mdns_services</code> (<code dir="auto">add</code>, <code dir="auto">remove</code>)</td>
+</tr>
+<tr>
+<td>mDNS for one network</td>
+<td><code dir="auto">get_mdns_settings</code></td>
+<td><code dir="auto">update_vlan</code> (<code dir="auto">mdns_enabled</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="internet-wan">Internet (WAN)</h2><a class="sl-anchor-link" href="#internet-wan"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Internet (WAN)”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/360052548713-WAN-Failover-Load-Balancing-and-Port-Remapping-on-UniFi-Gateways">Failover and load balancing</a>, <a href="https://help.ui.com/hc/en-us/articles/36378535649687-Configuring-IPv6-in-UniFi">IPv6</a>, <a href="https://help.ui.com/hc/en-us/articles/12648661321367-UniFi-Gateway-Smart-Queues">Smart Queues</a>, <a href="https://help.ui.com/hc/en-us/articles/12648697125783-UniFi-Gateway-UPnP">UPnP</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPv4 connection (DHCP, static IP, PPPoE)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>WAN VLAN tag</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>IPv6 connection</td>
+<td><code dir="auto">get_wan_ipv6</code></td>
+<td><code dir="auto">set_wan_ipv6</code> (<code dir="auto">connection_type</code>)</td>
+</tr>
+<tr>
+<td>IPv6 prefix delegation and its size</td>
+<td><code dir="auto">get_wan_ipv6</code></td>
+<td><code dir="auto">set_wan_ipv6</code> (<code dir="auto">prefix_delegation</code>, <code dir="auto">pd_size</code>)</td>
+</tr>
+<tr>
+<td>IPv6 DNS: automatic or manual</td>
+<td><code dir="auto">get_wan_ipv6</code></td>
+<td><code dir="auto">set_wan_ipv6</code> (<code dir="auto">dns_preference</code>)</td>
+</tr>
+<tr>
+<td>Failover and load balancing</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>WAN health check (SLA)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Smart Queues</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>UPnP</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>MSS clamping</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="wi-fi-networks">Wi-Fi networks</h2><a class="sl-anchor-link" href="#wi-fi-networks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Wi-Fi networks”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/32065480092951-UniFi-WiFi-SSID-and-AP-Settings-Overview">SSID and AP settings</a>, <a href="https://help.ui.com/hc/en-us/articles/26136823938583-Creating-UniFi-WiFi-SSIDs">Creating SSIDs</a>, <a href="https://help.ui.com/hc/en-us/articles/204911354-UniFi-QoS-and-Traffic-Shaping">QoS and traffic shaping</a>, <a href="https://help.ui.com/hc/en-us/articles/18565355579799-MAC-Address-Restricting">MAC address filter</a>, <a href="https://help.ui.com/hc/en-us/articles/25473982758551-Setting-Up-Passpoint-on-UniFi-Network">Passpoint</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Add or remove an SSID</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code>, <code dir="auto">delete_wlan</code></td>
+</tr>
+<tr>
+<td>Name</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">name</code>), <code dir="auto">update_wlan</code> (<code dir="auto">name</code>)</td>
+</tr>
+<tr>
+<td>On or off</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">update_wlan</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Password (never shown)</td>
+<td>Not covered</td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">passphrase</code>), <code dir="auto">update_wlan</code> (<code dir="auto">x_passphrase</code>)</td>
+</tr>
+<tr>
+<td>Network (VLAN)</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">network_id</code>), <code dir="auto">update_wlan</code> (<code dir="auto">networkconf_id</code>)</td>
+</tr>
+<tr>
+<td>Security type</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">security</code>), <code dir="auto">update_wlan</code> (<code dir="auto">security</code>)</td>
+</tr>
+<tr>
+<td>WPA version</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">wpa_mode</code>), <code dir="auto">update_wlan</code> (<code dir="auto">wpa_mode</code>)</td>
+</tr>
+<tr>
+<td>Radio band</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">wlan_band</code>), <code dir="auto">update_wlan</code> (<code dir="auto">wlan_band</code>)</td>
+</tr>
+<tr>
+<td>Hidden name</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">hide_ssid</code>), <code dir="auto">update_wlan</code> (<code dir="auto">hide_ssid</code>)</td>
+</tr>
+<tr>
+<td>Guest Wi-Fi</td>
+<td><code dir="auto">list_wlans</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">is_guest</code>), <code dir="auto">update_wlan</code> (<code dir="auto">is_guest</code>)</td>
+</tr>
+<tr>
+<td>Access points that send it, for a new SSID</td>
+<td><code dir="auto">list_ap_groups</code></td>
+<td><code dir="auto">create_wlan</code> (<code dir="auto">ap_group_ids</code>, <code dir="auto">ap_group_mode</code>)</td>
+</tr>
+<tr>
+<td>Access points that send it, for an existing SSID</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Create or edit an AP group</td>
+<td><code dir="auto">list_ap_groups</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Schedule (<code dir="auto">schedule</code>), for a new guest SSID</td>
+<td>Not verified</td>
+<td><code dir="auto">create_guest_network</code> (<code dir="auto">schedule</code>)</td>
+</tr>
+<tr>
+<td>Schedule (<code dir="auto">schedule</code>), for any other SSID</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Private pre-shared keys (read shows on or off, the keys are hidden)</td>
+<td><code dir="auto">list_wlans</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Band steering (per SSID, replaces the older access point setting)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>BSS transition</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Fast roaming (802.11r)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Protected management frames (PMF)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Client device isolation</td>
+<td>Not verified</td>
+<td>Not covered. <code dir="auto">create_wlan</code> (<code dir="auto">is_guest</code>) makes a guest SSID, which isolates its clients</td>
+</tr>
+<tr>
+<td>Multicast enhancement</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Proxy ARP</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Minimum data rate</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DTIM period</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>UAPSD</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Group rekey interval</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Multi-Link Operation (MLO)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Wi-Fi speed limit</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>MAC address filter</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>RADIUS MAC authentication</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Passpoint (Hotspot 2.0)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="radios-and-access-points">Radios and access points</h2><a class="sl-anchor-link" href="#radios-and-access-points"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Radios and access points”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/32065480092951-UniFi-WiFi-SSID-and-AP-Settings-Overview">SSID and AP settings</a>, <a href="https://help.ui.com/hc/en-us/articles/221321728-Understanding-and-Implementing-Minimum-RSSI">Minimum RSSI</a>, <a href="https://help.ui.com/hc/en-us/articles/37367741854743-UniFi-Channel-AI-and-Automated-WiFi-Optimization">Channel AI</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Channel</td>
+<td><code dir="auto">get_device_radios</code></td>
+<td><code dir="auto">set_radio_channel</code> (<code dir="auto">channel</code>)</td>
+</tr>
+<tr>
+<td>Channel width</td>
+<td><code dir="auto">get_device_radios</code></td>
+<td><code dir="auto">set_radio_channel</code> (<code dir="auto">width_mhz</code>)</td>
+</tr>
+<tr>
+<td>Transmit power</td>
+<td><code dir="auto">get_device_radios</code></td>
+<td><code dir="auto">set_radio_tx_power</code> (<code dir="auto">mode</code>, <code dir="auto">power_dbm</code>)</td>
+</tr>
+<tr>
+<td>Minimum RSSI</td>
+<td><code dir="auto">get_device_radios</code></td>
+<td><code dir="auto">set_radio_min_rssi</code> (<code dir="auto">enabled</code>, <code dir="auto">rssi_dbm</code>)</td>
+</tr>
+<tr>
+<td>Channel AI</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Wireless meshing</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="ports-and-switches">Ports and switches</h2><a class="sl-anchor-link" href="#ports-and-switches"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Ports and switches”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/33402927617047-UniFi-Switch-Settings">Switch settings</a>, <a href="https://help.ui.com/hc/en-us/articles/24292724428311-Understand-and-Mitigate-Network-Loops-STP">Network loops (STP)</a>, <a href="https://help.ui.com/hc/en-us/articles/115004589707-MAC-Based-VLAN-Assignment-Using-802-1x-in-UniFi-Network">802.1X</a>, <a href="https://help.ui.com/hc/en-us/articles/19133507506711-Multi-Chassis-Link-Aggregation-MC-LAG-on-UniFi-Switches">MC-LAG</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Port on or off</td>
+<td><code dir="auto">list_devices</code></td>
+<td><code dir="auto">set_port_state</code> (<code dir="auto">enable</code>)</td>
+</tr>
+<tr>
+<td>PoE on one port</td>
+<td><code dir="auto">list_devices</code></td>
+<td><code dir="auto">set_port_state</code> (<code dir="auto">poe_mode</code>)</td>
+</tr>
+<tr>
+<td>Port profile on one port</td>
+<td><code dir="auto">list_devices</code></td>
+<td><code dir="auto">set_port_state</code> (<code dir="auto">portconf_id</code>)</td>
+</tr>
+<tr>
+<td>Add or remove a port profile</td>
+<td><code dir="auto">list_port_profiles</code></td>
+<td><code dir="auto">create_port_profile</code>, <code dir="auto">delete_port_profile</code></td>
+</tr>
+<tr>
+<td>Profile: name</td>
+<td><code dir="auto">list_port_profiles</code></td>
+<td><code dir="auto">create_port_profile</code> (<code dir="auto">name</code>), <code dir="auto">update_port_profile</code> (<code dir="auto">name</code>)</td>
+</tr>
+<tr>
+<td>Profile: native network</td>
+<td><code dir="auto">list_port_profiles</code></td>
+<td><code dir="auto">create_port_profile</code> (<code dir="auto">native_networkconf_id</code>), <code dir="auto">update_port_profile</code> (<code dir="auto">native_networkconf_id</code>)</td>
+</tr>
+<tr>
+<td>Profile: tagged networks</td>
+<td><code dir="auto">list_port_profiles</code></td>
+<td><code dir="auto">create_port_profile</code> (<code dir="auto">forward</code>, <code dir="auto">tagged_networkconf_ids</code>), <code dir="auto">update_port_profile</code> (<code dir="auto">forward</code>, <code dir="auto">tagged_networkconf_ids</code>)</td>
+</tr>
+<tr>
+<td>Profile: PoE</td>
+<td><code dir="auto">list_port_profiles</code></td>
+<td><code dir="auto">create_port_profile</code> (<code dir="auto">poe_mode</code>), <code dir="auto">update_port_profile</code> (<code dir="auto">poe_mode</code>)</td>
+</tr>
+<tr>
+<td>Link speed and duplex</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Port mirroring</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Port aggregation and MC-LAG</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Port isolation</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Storm control</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Spanning tree (RSTP), edge port and BPDU guard</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>802.1X control</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Jumbo frames</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Flow control</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="devices">Devices</h2><a class="sl-anchor-link" href="#devices"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Devices”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/7605005245975-UniFi-Updates">Updates</a>, <a href="https://help.ui.com/hc/en-us/articles/33502980942615-SNMP-Monitoring-in-UniFi-Network">SNMP</a>, <a href="https://help.ui.com/hc/en-us/articles/204909374-Connecting-to-UniFi-with-Debug-Tools-SSH">Device SSH</a>, <a href="https://help.ui.com/hc/en-us/articles/16602606163991-Changing-a-Virtual-Network-Subnet">Changing a subnet</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name</td>
+<td><code dir="auto">list_devices</code>, <code dir="auto">get_device_stats</code></td>
+<td><code dir="auto">rename_device</code> (<code dir="auto">name</code>)</td>
+</tr>
+<tr>
+<td>Firmware of access points and switches</td>
+<td><code dir="auto">list_devices</code>, <code dir="auto">get_firmware_update_status</code></td>
+<td><code dir="auto">start_firmware_update</code></td>
+</tr>
+<tr>
+<td>Firmware of the gateway or console</td>
+<td><code dir="auto">get_console_firmware</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Automatic updates and release channel</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Status light, Etherlighting and switch screen</td>
+<td>Not verified</td>
+<td>Not covered. Planned in <a href="https://github.com/pete-builds/mcp-unifi/issues/356">#356</a></td>
+</tr>
+<tr>
+<td>Static IP (network override)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>SNMP location and contact</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Device SSH login and keys</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="clients">Clients</h2><a class="sl-anchor-link" href="#clients"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Clients”</span></a></div>
+<p>Help page: <a href="https://help.ui.com/hc/en-us/articles/15179064940439-UniFi-DNS-Records-and-Local-Hostnames">DNS records and local hostnames</a>. The rows that show a field name come from client records listed in <a href="https://github.com/pete-builds/mcp-unifi/issues/219">#219</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name (read for clients that are connected or have a fixed IP)</td>
+<td><code dir="auto">list_clients</code>, <code dir="auto">get_client_stats</code>, <code dir="auto">list_dhcp_leases</code></td>
+<td><code dir="auto">update_clients</code> (<code dir="auto">name</code>), <code dir="auto">create_static_dhcp_lease</code> (<code dir="auto">name</code>), <code dir="auto">update_static_dhcp_lease</code> (<code dir="auto">name</code>)</td>
+</tr>
+<tr>
+<td>Note (read for clients that are connected or have a fixed IP)</td>
+<td><code dir="auto">list_clients</code>, <code dir="auto">list_dhcp_leases</code></td>
+<td><code dir="auto">update_clients</code> (<code dir="auto">note</code>)</td>
+</tr>
+<tr>
+<td>Fixed IP address</td>
+<td><code dir="auto">list_dhcp_leases</code></td>
+<td><code dir="auto">create_static_dhcp_lease</code> (<code dir="auto">mac</code>, <code dir="auto">ip</code>, <code dir="auto">network_id</code>, <code dir="auto">hostname</code>), <code dir="auto">update_static_dhcp_lease</code> (<code dir="auto">fixed_ip</code>, <code dir="auto">network_id</code>), <code dir="auto">delete_static_dhcp_lease</code></td>
+</tr>
+<tr>
+<td>Local DNS record</td>
+<td><code dir="auto">list_dhcp_leases</code></td>
+<td><code dir="auto">update_static_dhcp_lease</code> (<code dir="auto">local_dns_record</code>)</td>
+</tr>
+<tr>
+<td>Block or unblock (read is a flag on connected clients, not a list of blocked ones)</td>
+<td><code dir="auto">list_clients</code></td>
+<td><code dir="auto">block_client</code>, <code dir="auto">unblock_client</code>, <code dir="auto">quarantine_client</code> (<code dir="auto">reason</code>)</td>
+</tr>
+<tr>
+<td>Icon (<code dir="auto">dev_id_override</code>)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Network override (<code dir="auto">virtual_network_override_id</code>)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Lock to one access point (<code dir="auto">fixed_ap_mac</code>)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>User group with a speed limit (<code dir="auto">usergroup_id</code>)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="firewall-and-zones">Firewall and zones</h2><a class="sl-anchor-link" href="#firewall-and-zones"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Firewall and zones”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/115003173168-Zone-Based-Firewalls-in-UniFi">Zone-based firewall</a>, <a href="https://help.ui.com/hc/en-us/articles/235723207-UniFi-Gateway-Port-Forwarding">Port forwarding</a>, <a href="https://help.ui.com/hc/en-us/articles/16437942532759-DNAT-SNAT-and-Masquerading-in-UniFi">NAT</a>, <a href="https://help.ui.com/hc/en-us/articles/23352709241495-UniFi-Switches-and-Access-Control-Lists-ACLs">Switch ACLs</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Zones and the networks in them</td>
+<td><code dir="auto">list_firewall_zones</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Zone policy: add or remove</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code>, <code dir="auto">delete_firewall_policy</code></td>
+</tr>
+<tr>
+<td>Zone policy: name and description</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">name</code>, <code dir="auto">description</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">name</code>, <code dir="auto">description</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: on or off</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">enabled</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: allow, block or reject</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">action</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">action</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: source</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">source_zone</code>, <code dir="auto">source_network_ids</code>, <code dir="auto">source_addresses</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">source</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: destination and ports</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">destination_zone</code>, <code dir="auto">destination_network_ids</code>, <code dir="auto">destination_addresses</code>, <code dir="auto">destination_ports</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">destination</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: IP version and protocol</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">ip_version</code>, <code dir="auto">protocol</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">ipProtocolScope</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: connection state</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">connection_states</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">connectionStateFilter</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: allow return traffic, for a new policy</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">allow_return_traffic</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: logging</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td><code dir="auto">create_firewall_policy</code> (<code dir="auto">logging</code>), <code dir="auto">update_firewall_policy</code> (<code dir="auto">logging</code>)</td>
+</tr>
+<tr>
+<td>Zone policy: schedule</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td>Not covered. <code dir="auto">update_firewall_policy</code> (<code dir="auto">schedule</code>) passes the field on, but its format is not known</td>
+</tr>
+<tr>
+<td>Zone policy: IPsec match</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td>Not covered. <code dir="auto">update_firewall_policy</code> (<code dir="auto">ipsecFilter</code>) passes the field on, but its format is not documented</td>
+</tr>
+<tr>
+<td>Zone policy: order</td>
+<td><code dir="auto">list_firewall_policies</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Old firewall rule: add or remove</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code>, <code dir="auto">delete_firewall_rule</code></td>
+</tr>
+<tr>
+<td>Old firewall rule: name, on or off</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>), <code dir="auto">update_firewall_rule</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Old firewall rule: ruleset</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">ruleset</code>)</td>
+</tr>
+<tr>
+<td>Old firewall rule: action, protocol and order</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">action</code>, <code dir="auto">protocol</code>, <code dir="auto">rule_index</code>), <code dir="auto">update_firewall_rule</code> (<code dir="auto">action</code>, <code dir="auto">protocol</code>, <code dir="auto">rule_index</code>)</td>
+</tr>
+<tr>
+<td>Old firewall rule: source</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">src_address</code>, <code dir="auto">src_port</code>, <code dir="auto">src_networkconf_id</code>, <code dir="auto">src_networkconf_type</code>, <code dir="auto">src_firewallgroup_ids</code>), <code dir="auto">update_firewall_rule</code> (<code dir="auto">src_address</code>, <code dir="auto">src_port</code>, <code dir="auto">src_networkconf_id</code>)</td>
+</tr>
+<tr>
+<td>Old firewall rule: destination</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">dst_address</code>, <code dir="auto">dst_port</code>, <code dir="auto">dst_networkconf_id</code>, <code dir="auto">dst_networkconf_type</code>, <code dir="auto">dst_firewallgroup_ids</code>), <code dir="auto">update_firewall_rule</code> (<code dir="auto">dst_address</code>, <code dir="auto">dst_port</code>, <code dir="auto">dst_networkconf_id</code>)</td>
+</tr>
+<tr>
+<td>Old firewall rule: logging, for a new rule</td>
+<td><code dir="auto">list_firewall_rules</code></td>
+<td><code dir="auto">create_firewall_rule</code> (<code dir="auto">logging</code>)</td>
+</tr>
+<tr>
+<td>Address and port groups</td>
+<td><code dir="auto">list_firewall_groups</code>, <code dir="auto">get_firewall_group_details</code></td>
+<td><code dir="auto">create_firewall_group</code> (<code dir="auto">name</code>, <code dir="auto">group_type</code>, <code dir="auto">members</code>), <code dir="auto">update_firewall_group</code> (<code dir="auto">name</code>, <code dir="auto">members</code>), <code dir="auto">delete_firewall_group</code></td>
+</tr>
+<tr>
+<td>Port forward: add or remove</td>
+<td><code dir="auto">list_port_forwards</code></td>
+<td><code dir="auto">create_port_forward</code>, <code dir="auto">delete_port_forward</code></td>
+</tr>
+<tr>
+<td>Port forward: name, on or off</td>
+<td><code dir="auto">list_port_forwards</code></td>
+<td><code dir="auto">create_port_forward</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>), <code dir="auto">update_port_forward</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Port forward: allowed source, port and protocol</td>
+<td><code dir="auto">list_port_forwards</code></td>
+<td><code dir="auto">create_port_forward</code> (<code dir="auto">src</code>, <code dir="auto">dst_port</code>, <code dir="auto">proto</code>), <code dir="auto">update_port_forward</code> (<code dir="auto">src</code>, <code dir="auto">dst_port</code>, <code dir="auto">proto</code>)</td>
+</tr>
+<tr>
+<td>Port forward: internal address and port</td>
+<td><code dir="auto">list_port_forwards</code></td>
+<td><code dir="auto">create_port_forward</code> (<code dir="auto">fwd</code>, <code dir="auto">fwd_port</code>), <code dir="auto">update_port_forward</code> (<code dir="auto">fwd</code>, <code dir="auto">fwd_port</code>)</td>
+</tr>
+<tr>
+<td>Port forward: logging, for a new forward</td>
+<td><code dir="auto">list_port_forwards</code></td>
+<td><code dir="auto">create_port_forward</code> (<code dir="auto">log</code>)</td>
+</tr>
+<tr>
+<td>Port forward: WAN interface</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>NAT rules (source, destination, masquerade)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Switch ACL rules</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<p>The old rules exist only on sites that do not use the zone-based firewall. See <a href="/mcp-unifi/guides/network-11/">UniFi Network 11</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="traffic-rules-and-routing">Traffic rules and routing</h2><a class="sl-anchor-link" href="#traffic-rules-and-routing"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Traffic rules and routing”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/5546542486551-Traffic-Policy-Management-in-UniFi">Traffic and policy management</a>, <a href="https://help.ui.com/hc/en-us/articles/12566175125783-UniFi-Gateway-Policy-Based-Routing">Policy-based routing</a>, <a href="https://help.ui.com/hc/en-us/articles/12567758783383-UniFi-Gateway-Country-Restriction">Country restriction</a>, <a href="https://help.ui.com/hc/en-us/articles/204911354-UniFi-QoS-and-Traffic-Shaping">QoS and traffic shaping</a>, <a href="https://help.ui.com/hc/en-us/articles/12115251061143-UniFi-Gateway-OSPF-Advanced">OSPF</a>, <a href="https://help.ui.com/hc/en-us/articles/16271338193559-UniFi-Border-Gateway-Protocol-BGP">BGP</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Traffic rule: on or off</td>
+<td><code dir="auto">list_traffic_rules</code></td>
+<td><code dir="auto">create_traffic_rule</code> (<code dir="auto">enabled</code>), <code dir="auto">update_traffic_rule</code> (<code dir="auto">enabled</code>), <code dir="auto">toggle_traffic_rule</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Traffic rule: block or allow</td>
+<td><code dir="auto">list_traffic_rules</code></td>
+<td><code dir="auto">create_traffic_rule</code> (<code dir="auto">action</code>), <code dir="auto">update_traffic_rule</code> (<code dir="auto">action</code>)</td>
+</tr>
+<tr>
+<td>Traffic rule: devices</td>
+<td><code dir="auto">list_traffic_rules</code></td>
+<td><code dir="auto">create_traffic_rule</code> (<code dir="auto">target_devices</code>), <code dir="auto">update_traffic_rule</code> (<code dir="auto">target_devices</code>)</td>
+</tr>
+<tr>
+<td>Traffic rule: what it matches (internet, domain, IP, app, region)</td>
+<td><code dir="auto">list_traffic_rules</code>, <code dir="auto">get_traffic_rule_details</code></td>
+<td><code dir="auto">create_traffic_rule</code> (<code dir="auto">matching_target</code>, <code dir="auto">domains</code>, <code dir="auto">ip_addresses</code>, <code dir="auto">app_ids</code>, <code dir="auto">regions</code>), <code dir="auto">update_traffic_rule</code> (<code dir="auto">matching_target</code>)</td>
+</tr>
+<tr>
+<td>Traffic rule: remove</td>
+<td><code dir="auto">list_traffic_rules</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Traffic rule: speed limit (QoS)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Policy-based route: on or off</td>
+<td><code dir="auto">list_traffic_routes</code></td>
+<td><code dir="auto">update_traffic_route</code> (<code dir="auto">enabled</code>), <code dir="auto">toggle_traffic_route</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Policy-based route: what it matches</td>
+<td><code dir="auto">list_traffic_routes</code>, <code dir="auto">get_traffic_route_details</code></td>
+<td><code dir="auto">update_traffic_route</code> (<code dir="auto">matching_target</code>, <code dir="auto">domains</code>, <code dir="auto">ip_addresses</code>)</td>
+</tr>
+<tr>
+<td>Policy-based route: where it goes</td>
+<td><code dir="auto">list_traffic_routes</code></td>
+<td><code dir="auto">update_traffic_route</code> (<code dir="auto">next_hop</code>, <code dir="auto">network_id</code>)</td>
+</tr>
+<tr>
+<td>Policy-based route: kill switch</td>
+<td><code dir="auto">list_traffic_routes</code></td>
+<td><code dir="auto">update_traffic_route</code> (<code dir="auto">kill_switch_enabled</code>)</td>
+</tr>
+<tr>
+<td>Policy-based route: add or remove</td>
+<td><code dir="auto">list_traffic_routes</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Static route: add or remove</td>
+<td><code dir="auto">list_routes</code></td>
+<td><code dir="auto">create_route</code>, <code dir="auto">delete_route</code></td>
+</tr>
+<tr>
+<td>Static route: name, on or off</td>
+<td><code dir="auto">list_routes</code></td>
+<td><code dir="auto">create_route</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>), <code dir="auto">update_route</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Static route: destination, next hop and distance</td>
+<td><code dir="auto">list_routes</code>, <code dir="auto">get_route_details</code></td>
+<td><code dir="auto">create_route</code> (<code dir="auto">destination</code>, <code dir="auto">next_hop</code>, <code dir="auto">distance</code>), <code dir="auto">update_route</code> (<code dir="auto">static-route_network</code>, <code dir="auto">static-route_nexthop</code>, <code dir="auto">static-route_distance</code>)</td>
+</tr>
+<tr>
+<td>OSPF</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>BGP</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="vpn">VPN</h2><a class="sl-anchor-link" href="#vpn"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “VPN”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/7951513517079-UniFi-Gateway-Introduction-to-VPNs">Introduction to VPNs</a>, <a href="https://help.ui.com/hc/en-us/articles/16357883221015-UniFi-Gateway-WireGuard-VPN-Client">WireGuard client</a>, <a href="https://help.ui.com/hc/en-us/articles/12646699585047-UniFi-Gateway-OpenVPN-Site-to-Site">OpenVPN site-to-site</a>, <a href="https://help.ui.com/hc/en-us/articles/16750417515159-UniFi-Gateway-Setting-Up-SD-WAN-with-UniFi-Site-Manager-and-Fabrics">SD-WAN</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Teleport on or off</td>
+<td><code dir="auto">get_teleport_config</code></td>
+<td><code dir="auto">set_teleport_enabled</code> (<code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>WireGuard VPN server</td>
+<td><code dir="auto">get_teleport_config</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>OpenVPN and L2TP VPN server</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>VPN users and client profiles</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>VPN client (WireGuard, OpenVPN)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Site-to-site VPN (IPsec, OpenVPN)</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>SD-WAN (Site Magic)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="guest-portal">Guest portal</h2><a class="sl-anchor-link" href="#guest-portal"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Guest portal”</span></a></div>
+<p>Help page: <a href="https://help.ui.com/hc/en-us/articles/115000166827-UniFi-Hotspots-and-Captive-Portals">Hotspots and captive portals</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Portal on or off</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">portal_enabled</code>)</td>
+<td><code dir="auto">set_guest_portal</code> (<code dir="auto">portal_enabled</code>)</td>
+</tr>
+<tr>
+<td>Sign-in type (click-through, hotspot, custom)</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">auth</code>)</td>
+<td><code dir="auto">set_guest_portal</code> (<code dir="auto">auth</code>)</td>
+</tr>
+<tr>
+<td>Session length</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">expire</code>, <code dir="auto">expire_number</code>, <code dir="auto">expire_unit</code>)</td>
+<td><code dir="auto">set_guest_portal</code> (<code dir="auto">expire_minutes</code>)</td>
+</tr>
+<tr>
+<td>Networks that guests cannot reach</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">restricted_subnet_1</code>, <code dir="auto">restricted_subnet_2</code>, <code dir="auto">restricted_subnet_3</code>)</td>
+<td><code dir="auto">set_guest_portal</code> (<code dir="auto">restricted_subnet_1</code>, <code dir="auto">restricted_subnet_2</code>, <code dir="auto">restricted_subnet_3</code>)</td>
+</tr>
+<tr>
+<td>Redirect after sign-in</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">redirect_enabled</code>, <code dir="auto">redirect_url</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Vouchers on or off</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">voucher_enabled</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Payment on or off</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">payment_enabled</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Facebook Wi-Fi</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">facebook_wifi_enabled</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Shared portal password</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Voucher codes</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>External portal server</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Landing page: customised, yes or no</td>
+<td><code dir="auto">get_guest_portal</code> (<code dir="auto">portal_customized</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Landing page: text, colours and pictures</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="threat-management-and-content-filtering">Threat management and content filtering</h2><a class="sl-anchor-link" href="#threat-management-and-content-filtering"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Threat management and content filtering”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/360006893234-UniFi-Gateway-Intrusion-Detection-and-Prevention-IDS-IPS">IDS/IPS</a>, <a href="https://help.ui.com/hc/en-us/articles/12569193992727-UniFi-Gateway-Honeypot">Honeypot</a>, <a href="https://help.ui.com/hc/en-us/articles/9794438523799-UniFi-Gateway-Ad-Blocking">Ad blocking</a>, <a href="https://help.ui.com/hc/en-us/articles/12568927589143-Content-and-Domain-Filtering-in-UniFi">Content and domain filtering</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Threat management: off, detect or block</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">enabled</code>, <code dir="auto">mode</code>)</td>
+<td><code dir="auto">set_threat_management</code> (<code dir="auto">enabled</code>, <code dir="auto">mode</code>)</td>
+</tr>
+<tr>
+<td>Signature categories</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">enabled_signature_categories</code>)</td>
+<td><code dir="auto">set_threat_management</code> (<code dir="auto">signature_categories</code>)</td>
+</tr>
+<tr>
+<td>Networks that are inspected</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">enabled_networks</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Honeypots</td>
+<td><code dir="auto">list_honeypots</code>, <code dir="auto">get_threat_management</code> (<code dir="auto">honeypot_enabled</code>)</td>
+<td><code dir="auto">create_honeypot</code> (<code dir="auto">network_id</code>, <code dir="auto">ip</code>), <code dir="auto">delete_honeypot</code></td>
+</tr>
+<tr>
+<td>Ad blocking</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">ad_blocking_enabled</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Endpoint scanning</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">endpoint_scanning</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DNS filtering on or off</td>
+<td><code dir="auto">get_threat_management</code> (<code dir="auto">dns_filtering</code>)</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>DNS Shield (encrypted DNS)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Content filter: add</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Content filter: remove</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td><code dir="auto">delete_content_filter</code></td>
+</tr>
+<tr>
+<td>Content filter: name, on or off</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td><code dir="auto">update_content_filter</code> (<code dir="auto">name</code>, <code dir="auto">enabled</code>)</td>
+</tr>
+<tr>
+<td>Content filter: categories and safe search</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td><code dir="auto">update_content_filter</code> (<code dir="auto">categories</code>, <code dir="auto">safe_search</code>)</td>
+</tr>
+<tr>
+<td>Content filter: allowed and blocked domains</td>
+<td><code dir="auto">list_content_filters</code>, <code dir="auto">get_content_filter_details</code></td>
+<td><code dir="auto">update_content_filter</code> (<code dir="auto">allow_list</code>, <code dir="auto">block_list</code>)</td>
+</tr>
+<tr>
+<td>Content filter: clients and networks</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td><code dir="auto">update_content_filter</code> (<code dir="auto">client_macs</code>, <code dir="auto">network_ids</code>)</td>
+</tr>
+<tr>
+<td>Content filter: schedule</td>
+<td><code dir="auto">list_content_filters</code></td>
+<td><code dir="auto">update_content_filter</code> (<code dir="auto">schedule</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="system-and-backups">System and backups</h2><a class="sl-anchor-link" href="#system-and-backups"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “System and backups”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi">Backups</a>, <a href="https://help.ui.com/hc/en-us/articles/33349041044119-UniFi-System-Logs-SIEM-Integration">System logs and SIEM</a>, <a href="https://help.ui.com/hc/en-us/articles/32201256219799-Traffic-Flows-and-Traffic-Logging-in-UniFi-Network">Traffic logging</a>, <a href="https://help.ui.com/hc/en-us/articles/28692158912279-Adding-Admins-in-UniFi">Admins</a>, <a href="https://help.ui.com/hc/en-us/articles/20680072882967-UniFi-Remote-Management-via-Site-Manager">Remote management</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Console name</td>
+<td><code dir="auto">get_console_info</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Time zone (<code dir="auto">timezone</code>)</td>
+<td><code dir="auto">get_system_info</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Remote management</td>
+<td><code dir="auto">get_console_info</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Admins and roles</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>System log and SIEM export</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>NetFlow (IPFIX)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>SNMP</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>RADIUS profiles</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>UniFi’s own system backups: schedule, download and restore</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<p>This server makes its own, partial backup with <code dir="auto">backup_config</code>. It is not a UniFi backup file. See <a href="/mcp-unifi/guides/backup-restore/">Backup and Restore</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="protect">Protect</h2><a class="sl-anchor-link" href="#protect"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Protect”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/27723320017815-UniFi-Protect-Recording-Modes-Schedules">Recording modes</a>, <a href="https://help.ui.com/hc/en-us/articles/360056987954-UniFi-Protect-Manage-Camera-Zones">Camera zones</a>, <a href="https://help.ui.com/hc/en-us/articles/29393161732119-Managing-Storage-and-Retention-in-UniFi-Protect">Storage and retention</a>, <a href="https://help.ui.com/hc/en-us/articles/44768435513495-UniFi-Protect-Alarm-System">Alarm system</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recording mode</td>
+<td><code dir="auto">list_cameras</code>, <code dir="auto">get_camera</code></td>
+<td><code dir="auto">set_camera_recording_mode</code> (<code dir="auto">mode</code>), <code dir="auto">provision_camera</code> (<code dir="auto">recording_mode</code>)</td>
+</tr>
+<tr>
+<td>Retention</td>
+<td><code dir="auto">get_camera</code></td>
+<td><code dir="auto">provision_camera</code> (<code dir="auto">retention_days</code>)</td>
+</tr>
+<tr>
+<td>Motion sensitivity</td>
+<td><code dir="auto">get_camera</code></td>
+<td><code dir="auto">set_motion_sensitivity</code> (<code dir="auto">sensitivity</code>), <code dir="auto">provision_camera</code> (<code dir="auto">sensitivity</code>)</td>
+</tr>
+<tr>
+<td>Privacy for the whole picture</td>
+<td><code dir="auto">get_camera</code></td>
+<td><code dir="auto">set_camera_privacy_mode</code> (<code dir="auto">enabled</code>), <code dir="auto">provision_camera</code> (<code dir="auto">privacy_enabled</code>)</td>
+</tr>
+<tr>
+<td>Camera name</td>
+<td><code dir="auto">list_cameras</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Camera firmware</td>
+<td><code dir="auto">list_camera_firmware</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Seconds recorded before and after an event</td>
+<td><code dir="auto">get_camera</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Recording schedule</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Detection, exclusion and privacy zones</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Alarm system</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<p>The field names behind privacy and motion sensitivity are not confirmed on a real camera. See <a href="/mcp-unifi/reference/compatibility/#known-limitations">Compatibility</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="access">Access</h2><a class="sl-anchor-link" href="#access"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Access”</span></a></div>
+<p>Help pages: <a href="https://help.ui.com/hc/en-us/articles/17784610114199-Configuring-Access-Policies-and-Schedules-in-UniFi-Access">Policies and schedules</a>, <a href="https://help.ui.com/hc/en-us/articles/17458654970007-Configuring-Door-Unlock-Schedules-in-UniFi-Access">Unlock schedules</a>, <a href="https://help.ui.com/hc/en-us/articles/17459303874327-Configuring-Door-Unlock-Methods-in-UniFi-Access">Unlock methods</a>, <a href="https://help.ui.com/hc/en-us/articles/29026499254935-Configuring-Visitor-Schedules-in-UniFi-Access">Visitors</a>, <a href="https://help.ui.com/hc/en-us/articles/17784702059415-Activating-Emergency-Mode-in-UniFi-Access">Emergency mode</a>.</p>
+<p>The Access module only reads, by choice: changes wait for <a href="/mcp-unifi/reference/access/">session-token sign-in</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Read</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Doors</td>
+<td><code dir="auto">list_doors</code>, <code dir="auto">get_door</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Door groups</td>
+<td><code dir="auto">list_door_groups</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Access policies and their schedules</td>
+<td><code dir="auto">list_access_policies</code>, <code dir="auto">get_access_policy</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Users</td>
+<td><code dir="auto">list_access_users</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Credentials (NFC, PIN, mobile)</td>
+<td><code dir="auto">list_credentials</code>, <code dir="auto">get_credential</code>, <code dir="auto">audit_expiring_credentials</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Visitors</td>
+<td><code dir="auto">list_visitors</code>, <code dir="auto">get_visitor</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Hubs and readers</td>
+<td><code dir="auto">list_access_devices</code>, <code dir="auto">get_access_device</code></td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Door unlock schedule</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Unlock methods of a reader</td>
+<td>Not verified</td>
+<td>Not covered</td>
+</tr>
+<tr>
+<td>Emergency mode (evacuation, lockdown)</td>
+<td>Not covered</td>
+<td>Not covered</td>
+</tr>
+</tbody>
+</table>
+<p>UniFi Talk, Drive and Connect are outside this server’s scope, so they have no table.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="tools-that-are-not-one-setting">Tools that are not one setting</h2><a class="sl-anchor-link" href="#tools-that-are-not-one-setting"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tools that are not one setting”</span></a></div>
+<p>These tools do a whole job, run an action, or report on the site. They are here so that every tool has a place on this page.</p>
+<table>
+<thead>
+<tr>
+<th>Job</th>
+<th>Tools</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Set up several things in one call</td>
+<td><code dir="auto">create_iot_network</code> (<code dir="auto">name</code>, <code dir="auto">vlan_id</code>, <code dir="auto">subnet</code>, <code dir="auto">passphrase</code>, <code dir="auto">hide_ssid</code>, <code dir="auto">isolate</code>, <code dir="auto">main_lan_subnet</code>), <code dir="auto">create_guest_network</code> (<code dir="auto">name</code>, <code dir="auto">ssid</code>, <code dir="auto">vlan_id</code>, <code dir="auto">subnet</code>, <code dir="auto">passphrase</code>, <code dir="auto">hide_ssid</code>, <code dir="auto">schedule</code>, <code dir="auto">main_lan_subnet</code>), <code dir="auto">provision_homelab_service</code> (<code dir="auto">name</code>, <code dir="auto">mac</code>, <code dir="auto">ip</code>, <code dir="auto">network_id</code>, <code dir="auto">ports</code>, <code dir="auto">wan_expose</code>)</td>
+</tr>
+<tr>
+<td>Back up, restore and compare</td>
+<td><code dir="auto">backup_config</code>, <code dir="auto">restore_config</code> (<code dir="auto">backup_json</code>), <code dir="auto">audit_network_drift</code></td>
+</tr>
+<tr>
+<td>Confirm a change that waits for approval</td>
+<td><code dir="auto">confirm_destructive_action</code></td>
+</tr>
+<tr>
+<td>Act on a device, a client or the WAN</td>
+<td><code dir="auto">restart_device</code>, <code dir="auto">locate_device</code> (<code dir="auto">on</code>), <code dir="auto">reconnect_client</code>, <code dir="auto">trigger_speedtest</code></td>
+</tr>
+<tr>
+<td>Check the site’s health</td>
+<td><code dir="auto">diagnose_site</code>, <code dir="auto">get_site_health</code>, <code dir="auto">get_wan_status</code>, <code dir="auto">get_gateway_stats</code>, <code dir="auto">get_console_health</code>, <code dir="auto">get_anomalies</code>, <code dir="auto">get_speedtest_results</code></td>
+</tr>
+<tr>
+<td>Look at clients and traffic</td>
+<td><code dir="auto">get_client_sessions</code>, <code dir="auto">list_top_talkers</code></td>
+</tr>
+<tr>
+<td>Look at events and threats</td>
+<td><code dir="auto">list_events</code>, <code dir="auto">list_alarms</code>, <code dir="auto">list_threat_detections</code>, <code dir="auto">audit_open_ports</code></td>
+</tr>
+<tr>
+<td>Look at cameras</td>
+<td><code dir="auto">get_snapshot</code>, <code dir="auto">get_event_thumbnail</code>, <code dir="auto">list_motion_events</code>, <code dir="auto">list_smart_detections</code>, <code dir="auto">list_recordings</code>, <code dir="auto">list_doorbell_messages</code></td>
+</tr>
+<tr>
+<td>Look at door access</td>
+<td><code dir="auto">get_access_system_info</code>, <code dir="auto">list_access_events</code>, <code dir="auto">get_recent_access_events</code>, <code dir="auto">list_failed_access_attempts</code>, <code dir="auto">summarize_access_activity</code></td>
+</tr>
+</tbody>
+</table>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/pete-builds/mcp-unifi/edit/main/docs/site/src/content/docs/reference/coverage.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/mcp-unifi/reference/compatibility/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Compatibility</span></span></a><a href="/mcp-unifi/reference/network/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Network Tools</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
