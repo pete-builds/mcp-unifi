@@ -658,4 +658,4 @@
 "updates":{"additionalProperties":true,"type":"object"},
 "wlan_id":{"type":"string"}},
 "required":["wlan_id","updates"],"type":"object"}},
-"version":"0.37.0"}
+"version":"0.37.1"}
