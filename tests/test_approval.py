@@ -1721,6 +1721,30 @@ async def test_a_controller_that_hangs_does_not_hold_the_question_back(
     assert "could not look up the record" in prompt
 
 
+@pytest.mark.asyncio
+async def test_a_zone_check_that_hangs_does_not_hold_the_call(
+    stub_state: StubState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read before a policy question shares the time limit of the lookup."""
+    monkeypatch.setattr(approval_targets, "LOOKUP_TIMEOUT_SECONDS", 0.05)
+    server = _server(stub_state)
+    registry = _gate(server)._registry
+    assert registry is not None
+
+    async def _hang() -> Any:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(registry.get("default"), "zone_firewall_state", _hang)
+    person = Person()
+    call = {"policy": "abc", "enabled": False}
+    async with Client(server, elicitation_handler=person) as client:
+        result = await asyncio.wait_for(
+            client.call_tool("update_firewall_policy", call, raise_on_error=False), 10
+        )
+    assert "could not be asked" in _text(result)
+    assert person.prompts == []
+
+
 # ---------------------------------------------------------------------------
 # A yes covers the record that was shown, not whatever has its name later (#292)
 # ---------------------------------------------------------------------------
