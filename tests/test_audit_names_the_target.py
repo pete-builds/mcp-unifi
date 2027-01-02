@@ -148,13 +148,17 @@ async def test_a_refused_call_is_recorded_without_the_keys_in_its_text(
 ) -> None:
     """The keys are found by the line they stand on, so they go before line breaks do."""
     args = {"rule_id": "r1", "updates": {"config_text": WIREGUARD, "name": "kept"}, **beside}
-    async with Client(
-        _server(stub_state, approval=approval_mode), elicitation_handler=_accept
-    ) as client:
-        result = await client.call_tool("update_firewall_rule", args, raise_on_error=False)
+    server = _server(stub_state, approval=approval_mode)
+    result: Any
+    if "zz" in beside:  # the test client would send null in its place
+        result = await server.call_tool("update_firewall_rule", args)
+    else:
+        async with Client(server, elicitation_handler=_accept) as client:
+            result = await client.call_tool("update_firewall_rule", args, raise_on_error=False)
     assert result.is_error
     (record,) = _records(log_path)
     assert record["denied_by"] == DENIED_BY_SCHEMA
+    assert ("zz" in beside) == ("audit log" in _text(result))
     assert record["args"]["updates"] == {"config_text": "***", "name": "kept"}
     assert "AAAA" not in log_path.read_text() and "BBBB" not in log_path.read_text()
 
@@ -338,6 +342,12 @@ def test_fitted_arguments_never_pass_the_limit(limit: int) -> None:
         "x": {f"{'k' * 40}{i}": {"y": "v" * 200} for i in range(5000)},
     }
     assert len(json.dumps(audit.fit_arguments(args, limit))) <= limit
+
+
+def test_two_long_notes_stay_within_the_limit() -> None:
+    inner = {f"{'i' * 38}{i:02}": ["v" * 200] * 50 for i in range(12)}
+    args = {f"{'o' * 38}{i:02}": inner for i in range(12)}
+    assert len(json.dumps(audit.fit_arguments(args, 1100))) <= 1100
 
 
 def test_an_unanswered_question_keeps_its_target_when_the_change_is_large() -> None:
