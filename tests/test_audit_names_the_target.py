@@ -509,3 +509,8 @@ def test_a_key_that_is_not_finite_replaces_no_other_key() -> None:
     line = _strict(strict_json.dumps(value))
     assert line["nan"] == "original"
     assert sorted(v for v in line.values() if v != "original") == [1, 2, 3]
+
+
+def test_many_keys_that_are_not_finite_are_all_kept() -> None:
+    value = {float("nan"): i for i in range(20_000)}
+    assert sorted(strict_json._finite(value).values()) == list(range(20_000))

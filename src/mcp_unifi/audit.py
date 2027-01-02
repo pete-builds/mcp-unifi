@@ -402,7 +402,8 @@ class _Gap:
 
 #: Deepest nesting a record keeps a value for.
 MAX_RECORD_DEPTH = 256
-#: Longest single string a record keeps before it is cut.
+#: Longest single string a record keeps before it is cut. One just over it stays
+#: whole when the note left by a cut would make it longer.
 MAX_RECORD_STRING = 16_384
 #: Longest ``args`` or ``result``, as JSON characters, once strings are cut.
 MAX_RECORD_CHARS = 262_144

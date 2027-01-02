@@ -22,6 +22,8 @@ def _finite(value: Any) -> Any:
         for k, v in value.items():
             if isinstance(k, float) and not math.isfinite(k):
                 k = str(k)
+                if k in kept or k in value:
+                    k = f"{k}_{len(kept)}"  # new each time, so many keys stay fast
                 while k in kept or k in value:
                     k += "_"
             kept[k] = _finite(v)
