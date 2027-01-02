@@ -114,7 +114,7 @@ def register(mcp: FastMCP, settings: Settings, registry: ControllerRegistry) -> 
         ``tx_bytes``/``rx_bytes``, and for APs ``tx_retries``/``tx_packets``/
         ``rx_packets``. NOT_FOUND error if no adopted device matches.
 
-        Example: get_device_stats(mac="f4:e2:c6:00:00:02")
+        Example: get_device_stats(mac="00:00:5e:00:53:02")
 
         Args:
             mac: MAC address of the device (gateway, AP, or switch).

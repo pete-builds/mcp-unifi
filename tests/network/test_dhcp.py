@@ -303,7 +303,7 @@ async def test_real_update_static_dhcp_lease(real_server: FastMCP) -> None:
             200,
             json={
                 "data": [
-                    {"_id": "u42", "mac": "d0:11:e5:03:f6:3a", "name": "cypher"},
+                    {"_id": "u42", "mac": "00:00:5e:00:53:10", "name": "nas"},
                     {"_id": "u43", "mac": "aa:bb:cc:dd:ee:ff"},
                 ]
             },
@@ -316,11 +316,11 @@ async def test_real_update_static_dhcp_lease(real_server: FastMCP) -> None:
                 "data": [
                     {
                         "_id": "u42",
-                        "mac": "d0:11:e5:03:f6:3a",
+                        "mac": "00:00:5e:00:53:10",
                         "use_fixedip": True,
                         "fixed_ip": "192.168.1.50",
                         "network_id": "n1",
-                        "name": "cypher",
+                        "name": "nas",
                     }
                 ]
             },
@@ -330,10 +330,10 @@ async def test_real_update_static_dhcp_lease(real_server: FastMCP) -> None:
         real_server,
         "update_static_dhcp_lease",
         {
-            "mac": "d0:11:e5:03:f6:3a",
+            "mac": "00:00:5e:00:53:10",
             "fixed_ip": "192.168.1.50",
             "network_id": "n1",
-            "name": "cypher",
+            "name": "nas",
         },
     )
     assert result["_id"] == "u42"
@@ -384,7 +384,7 @@ async def test_real_update_static_dhcp_lease_without_network_id_sends_none(
     _mock_networks()
     respx.get(f"{BASE}/list/user").mock(
         return_value=httpx.Response(
-            200, json={"data": [{"_id": "u42", "mac": "d0:11:e5:03:f6:3a", "network_id": "n0"}]}
+            200, json={"data": [{"_id": "u42", "mac": "00:00:5e:00:53:10", "network_id": "n0"}]}
         )
     )
     put_route = respx.put(f"{BASE}/rest/user/u42").mock(
@@ -393,7 +393,7 @@ async def test_real_update_static_dhcp_lease_without_network_id_sends_none(
     await _call(
         real_server,
         "update_static_dhcp_lease",
-        {"mac": "d0:11:e5:03:f6:3a", "fixed_ip": "192.168.1.50"},
+        {"mac": "00:00:5e:00:53:10", "fixed_ip": "192.168.1.50"},
     )
     assert json.loads(put_route.calls.last.request.content) == {
         "use_fixedip": True,
@@ -403,7 +403,7 @@ async def test_real_update_static_dhcp_lease_without_network_id_sends_none(
     await _call(
         real_server,
         "update_static_dhcp_lease",
-        {"mac": "d0:11:e5:03:f6:3a", "fixed_ip": "192.168.1.50", "network_id": "n1"},
+        {"mac": "00:00:5e:00:53:10", "fixed_ip": "192.168.1.50", "network_id": "n1"},
     )
     assert json.loads(put_route.calls.last.request.content) == {
         "use_fixedip": True,

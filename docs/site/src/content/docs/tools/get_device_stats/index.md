@@ -20,7 +20,7 @@ Returns ``name``, ``model``, ``type``, ``state``, ``uptime`` (s),
 ## Example
 
 ```python
-get_device_stats(mac="f4:e2:c6:00:00:02")
+get_device_stats(mac="00:00:5e:00:53:02")
 ```
 
 ## Parameters

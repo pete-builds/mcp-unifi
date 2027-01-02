@@ -520,12 +520,12 @@ async def test_real_update_answers_what_was_sent_and_the_record_read_back(
     _mock_networks()
     before = {
         "_id": "u42",
-        "mac": "d0:11:e5:03:f6:3a",
+        "mac": "00:00:5e:00:53:10",
         "use_fixedip": True,
         "fixed_ip": "192.168.1.40",
         "network_id": "6a0525dd18ec98252c8a0000",
     }
-    after = {**before, "fixed_ip": "192.168.1.50", "name": "cypher"}
+    after = {**before, "fixed_ip": "192.168.1.50", "name": "nas"}
     respx.get(f"{BASE}/list/user").mock(
         side_effect=[
             httpx.Response(200, json={"data": [before]}),
@@ -540,21 +540,21 @@ async def test_real_update_answers_what_was_sent_and_the_record_read_back(
         real_server,
         "update_static_dhcp_lease",
         {
-            "mac": "d0:11:e5:03:f6:3a",
+            "mac": "00:00:5e:00:53:10",
             "fixed_ip": "192.168.1.50",
             "network_id": "uuid-lan",
-            "name": "cypher",
+            "name": "nas",
         },
     )
 
     sent = json.loads(put_route.calls.last.request.content)
-    assert sent == {"use_fixedip": True, "fixed_ip": "192.168.1.50", "name": "cypher"}
+    assert sent == {"use_fixedip": True, "fixed_ip": "192.168.1.50", "name": "nas"}
     assert result["dry_run"] is False
     assert result["controller"] == "default"
-    assert result["updated"] == {"mac": "d0:11:e5:03:f6:3a", "user_id": "u42", "patch": sent}
+    assert result["updated"] == {"mac": "00:00:5e:00:53:10", "user_id": "u42", "patch": sent}
     assert result["sent_fields"] == ["fixed_ip", "name", "use_fixedip"]
     assert result["record"] == after
-    assert result["summary"] == "Pinned 192.168.1.50 on d0:11:e5:03:f6:3a"
+    assert result["summary"] == "Pinned 192.168.1.50 on 00:00:5e:00:53:10"
     assert result["network_binding"]["network_id_sent"] is False
     # Kept for callers that read the record's fields at the top level.
     assert result["_id"] == "u42"
@@ -568,7 +568,7 @@ async def test_real_update_reports_a_failed_read_back_without_failing(
 ) -> None:
     respx.get(f"{BASE}/list/user").mock(
         side_effect=[
-            httpx.Response(200, json={"data": [{"_id": "u42", "mac": "d0:11:e5:03:f6:3a"}]}),
+            httpx.Response(200, json={"data": [{"_id": "u42", "mac": "00:00:5e:00:53:10"}]}),
             httpx.Response(400, json={"meta": {"rc": "error", "msg": "api.err.Invalid"}}),
         ]
     )
@@ -577,7 +577,7 @@ async def test_real_update_reports_a_failed_read_back_without_failing(
     result = await _call(
         real_server,
         "update_static_dhcp_lease",
-        {"mac": "d0:11:e5:03:f6:3a", "fixed_ip": "192.168.1.50"},
+        {"mac": "00:00:5e:00:53:10", "fixed_ip": "192.168.1.50"},
     )
 
     assert "error" not in result

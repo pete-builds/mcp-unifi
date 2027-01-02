@@ -246,7 +246,7 @@
       "risk": "medium"
     },
     {
-      "description": "Create a Zone-Based Firewall policy (Integration API).\n\nMutates controller state (``dry_run=True`` previews the exact body, and\nstill checks zone names and network ids):\n- Adds a policy from ``source_zone`` to ``destination_zone``, effective on\n  the next packet; the console sets its order (``index``).\n- Each side matches networks or addresses, not both. Passing neither\n  matches every network in that zone.\n- A site on legacy rulesets gets an error pointing at\n  ``create_firewall_rule``; nothing is written.\n\nReturns the created v1 policy record; its ``id`` is what\n``update_firewall_policy`` and ``delete_firewall_policy`` take. A refused\nbody returns the console's own message naming the field.\n\nExample: create_firewall_policy(name=\"Allow IoT to Plex\", action=\"allow\", source_zone=\"Internal\", destination_zone=\"Internal\", protocol=\"tcp\", source_network_ids=[\"6a1240...\"], destination_addresses=[\"192.168.86.20\"], destination_ports=\"32400\")",
+      "description": "Create a Zone-Based Firewall policy (Integration API).\n\nMutates controller state (``dry_run=True`` previews the exact body, and\nstill checks zone names and network ids):\n- Adds a policy from ``source_zone`` to ``destination_zone``, effective on\n  the next packet; the console sets its order (``index``).\n- Each side matches networks or addresses, not both. Passing neither\n  matches every network in that zone.\n- A site on legacy rulesets gets an error pointing at\n  ``create_firewall_rule``; nothing is written.\n\nReturns the created v1 policy record; its ``id`` is what\n``update_firewall_policy`` and ``delete_firewall_policy`` take. A refused\nbody returns the console's own message naming the field.\n\nExample: create_firewall_policy(name=\"Allow IoT to Plex\", action=\"allow\", source_zone=\"Internal\", destination_zone=\"Internal\", protocol=\"tcp\", source_network_ids=[\"6a1240...\"], destination_addresses=[\"192.168.50.20\"], destination_ports=\"32400\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1735,7 +1735,7 @@
       "risk": "low"
     },
     {
-      "description": "Report per-device stats for one UniFi device by MAC.\n\nSide effects: None (read-only).\n\nReturns ``name``, ``model``, ``type``, ``state``, ``uptime`` (s),\n``cpu_pct``, ``mem_pct``, ``satisfaction``, ``num_sta``,\n``tx_bytes``/``rx_bytes``, and for APs ``tx_retries``/``tx_packets``/\n``rx_packets``. NOT_FOUND error if no adopted device matches.\n\nExample: get_device_stats(mac=\"f4:e2:c6:00:00:02\")",
+      "description": "Report per-device stats for one UniFi device by MAC.\n\nSide effects: None (read-only).\n\nReturns ``name``, ``model``, ``type``, ``state``, ``uptime`` (s),\n``cpu_pct``, ``mem_pct``, ``satisfaction``, ``num_sta``,\n``tx_bytes``/``rx_bytes``, and for APs ``tx_retries``/``tx_packets``/\n``rx_packets``. NOT_FOUND error if no adopted device matches.\n\nExample: get_device_stats(mac=\"00:00:5e:00:53:02\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -4197,7 +4197,7 @@
       "risk": "high"
     },
     {
-      "description": "Set or clear the display name and note of one or more clients by MAC.\n\nCosmetic only: no IP reservation, network, AP or group changes. To pin an\nIP use ``update_static_dhcp_lease``.\n\nMutates controller state (``dry_run=True`` previews each MAC's\n``{old, new}``):\n- Writes only clients whose name or note differs, and only the changed\n  fields. Clearing (``\"\"``) is not live-verified.\n- A MAC repeated in one call is refused before any write. Each MAC gets\n  its own ``status``; one failing does not stop the others. If none was\n  updated or already matched, the response is an error carrying every\n  result.\n\nExample: update_clients(updates=[{\"mac\": \"aa:bb:cc:00:00:02\", \"name\": \"Pete's iPhone\"}, {\"mac\": \"aa:bb:cc:00:00:04\", \"note\": \"\"}])",
+      "description": "Set or clear the display name and note of one or more clients by MAC.\n\nCosmetic only: no IP reservation, network, AP or group changes. To pin an\nIP use ``update_static_dhcp_lease``.\n\nMutates controller state (``dry_run=True`` previews each MAC's\n``{old, new}``):\n- Writes only clients whose name or note differs, and only the changed\n  fields. Clearing (``\"\"``) is not live-verified.\n- A MAC repeated in one call is refused before any write. Each MAC gets\n  its own ``status``; one failing does not stop the others. If none was\n  updated or already matched, the response is an error carrying every\n  result.\n\nExample: update_clients(updates=[{\"mac\": \"aa:bb:cc:00:00:02\", \"name\": \"Alex's iPhone\"}, {\"mac\": \"aa:bb:cc:00:00:04\", \"note\": \"\"}])",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -4615,7 +4615,7 @@
       "risk": "high"
     },
     {
-      "description": "Convert or update an existing client to a fixed-IP reservation.\n\nUse this, not ``create_static_dhcp_lease``, when the MAC already has a\nclient record (any client that has connected). It always reserves an IP;\nto only rename a client or set its note, use ``update_clients``. A MAC\nwith no record is an error, ``dry_run`` included.\n\nMutates controller state (``dry_run=True`` previews):\n- Sets ``use_fixedip=true`` and ``fixed_ip``; with ``local_dns_record``,\n  also enables that local DNS name.\n- ``network_id`` may be the ``_id`` or the Network 11 ``legacy_id``; one\n  naming no network or several is refused. It is sent only when the\n  record points at a different network, as the ``_id``; left out, the\n  record keeps its network (not live-verified). What Network 11 stores for\n  a UUID write has not been verified live.\n\nReturns ``{\"dry_run\", \"controller\", \"would_update\" | \"updated\": {\"mac\",\n\"user_id\", \"patch\"}, \"summary\"}``; a real call adds ``\"sent_fields\"``,\n``\"record\"`` (re-read after the write) or ``read_back_error``. With\n``network_id``, ``network_binding`` says what it resolved to and whether\nit was sent.\n\nExample: update_static_dhcp_lease(mac=\"d0:11:e5:03:f6:3a\", fixed_ip=\"192.168.1.50\", network_id=\"6a0...\", name=\"cypher\")",
+      "description": "Convert or update an existing client to a fixed-IP reservation.\n\nUse this, not ``create_static_dhcp_lease``, when the MAC already has a\nclient record (any client that has connected). It always reserves an IP;\nto only rename a client or set its note, use ``update_clients``. A MAC\nwith no record is an error, ``dry_run`` included.\n\nMutates controller state (``dry_run=True`` previews):\n- Sets ``use_fixedip=true`` and ``fixed_ip``; with ``local_dns_record``,\n  also enables that local DNS name.\n- ``network_id`` may be the ``_id`` or the Network 11 ``legacy_id``; one\n  naming no network or several is refused. It is sent only when the\n  record points at a different network, as the ``_id``; left out, the\n  record keeps its network (not live-verified). What Network 11 stores for\n  a UUID write has not been verified live.\n\nReturns ``{\"dry_run\", \"controller\", \"would_update\" | \"updated\": {\"mac\",\n\"user_id\", \"patch\"}, \"summary\"}``; a real call adds ``\"sent_fields\"``,\n``\"record\"`` (re-read after the write) or ``read_back_error``. With\n``network_id``, ``network_binding`` says what it resolved to and whether\nit was sent.\n\nExample: update_static_dhcp_lease(mac=\"00:00:5e:00:53:10\", fixed_ip=\"192.168.1.50\", network_id=\"6a0...\", name=\"nas\")",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -4640,7 +4640,7 @@
             "type": "string"
           },
           "mac": {
-            "description": "Client MAC address (e.g. ``\"d0:11:e5:03:f6:3a\"``).",
+            "description": "Client MAC address (e.g. ``\"00:00:5e:00:53:10\"``).",
             "type": "string"
           },
           "name": {
