@@ -28,6 +28,11 @@ with (home / "calls.jsonl").open("a") as log:
 def save():
     (home / "state.json").write_text(json.dumps(state))
 
+if any(" ".join(args).startswith(one) for one in state["hangs"]):
+    time.sleep(20)
+if args[0] == "rm" and args[-1] in state["stuck"]:
+    sys.exit(1)
+
 def options(name):
     return [args[i + 1] for i, arg in enumerate(args) if arg == name]
 
@@ -77,6 +82,8 @@ class Docker:
         self.write(
             containers={},
             client_seconds=0,
+            hangs=[],
+            stuck=[],
             refusal=f"ConfigurationError: {smoke_docker_install.STARTUP_REFUSAL}.",
             refusal_code=1,
             refusal_seconds=0,
@@ -125,6 +132,35 @@ def test_only_containers_of_this_run_are_removed(docker: Docker) -> None:
     docker.write(containers={"live": LIVE, "ours": own})
     smoke_docker_install.stop()
     assert list(docker.read()["containers"]) == ["live"]
+
+
+def test_every_container_is_removed_when_its_log_cannot_be_read(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = {"publish": 3714, "label": smoke_docker_install.LABEL}
+    docker.write(containers={"live": LIVE, "one": own, "two": own}, hangs=["logs"])
+    monkeypatch.setattr(smoke_docker_install, "DOCKER_SECONDS", 2.0)
+    smoke_docker_install.stop()
+    assert list(docker.read()["containers"]) == ["live"]
+
+
+def test_a_container_that_stays_is_reported_after_the_others_are_removed(docker: Docker) -> None:
+    own = {"publish": 3714, "label": smoke_docker_install.LABEL}
+    docker.write(containers={"one": own, "two": own}, stuck=["one"])
+    with pytest.raises(SystemExit, match="could not remove one"):
+        smoke_docker_install.stop()
+    assert list(docker.read()["containers"]) == ["one"]
+
+
+def test_the_env_file_is_removed_when_compose_does_not_stop(
+    docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.write(hangs=["compose down"])
+    monkeypatch.setattr(smoke_docker_install, "DOCKER_SECONDS", 2.0)
+    with pytest.raises(smoke_docker_install.subprocess.TimeoutExpired):
+        smoke_docker_install.check_compose("t")
+    assert ["compose", "down"] in docker.calls()
+    assert not (smoke_docker_install.REPO_ROOT / ".env").exists()
 
 
 @pytest.mark.parametrize("seen_by", ["docker", "the host"])
@@ -251,7 +287,7 @@ def test_ci_lints_the_script_and_limits_its_time() -> None:
 
 
 #: Ways the start of the command can be written. The second one breaks in a shell, so
-#: the check has to find it too.
+#: the check has to find it, and fail.
 SPELLINGS = {
     "line-break-after-run": "docker run \\\n  --rm",
     "spaces-after-the-backslash": "docker run \\  \n  --rm",
@@ -266,12 +302,40 @@ def test_a_command_is_found_however_its_start_is_written(docker: Docker, start: 
     page.write_text(PAGE.replace("docker run --rm", start))
     (match,) = smoke_docker_install.DOCKER_RUN_RE.finditer(page.read_text())
     assert match[0].startswith(start) and match[0].endswith("mcp-unifi:latest")
+    if start == SPELLINGS["spaces-after-the-backslash"]:
+        with pytest.raises(SystemExit, match=r"README\.md: blanks after a backslash"):
+            smoke_docker_install.runnable_examples([page])
+        return
     (command,) = smoke_docker_install.runnable_examples([page])
     # Without the label the check could not find, and remove, its own container.
     labelled = f"docker run --pull never --label {smoke_docker_install.LABEL} "
     assert smoke_docker_install.as_run(command).startswith(labelled)
 
 
-@pytest.mark.parametrize("text", ["`docker run` starts it", "docker run\nit", "docker running -d"])
+@pytest.mark.parametrize("blanks", [" ", "\t", "  "], ids=["space", "tab", "two-spaces"])
+@pytest.mark.parametrize("skipped", [False, True], ids=["run", "named-in-NOT_RUN"])
+def test_blanks_after_a_backslash_in_mid_command_fail(
+    docker: Docker, blanks: str, skipped: bool
+) -> None:
+    """A shell ends the command there, so a reader's copy of it does not work."""
+    page = smoke_docker_install.REPO_ROOT / "README.md"
+    good = "STUB_MODE=true \\\n"
+    assert good in PAGE
+    page.write_text(PAGE.replace(good, f"STUB_MODE=true \\{blanks}\n"))
+    skip = {("README.md", "Quickstart"): "needs a gateway"} if skipped else {}
+    with pytest.raises(SystemExit, match="blanks after a backslash"):
+        smoke_docker_install.runnable_examples([page], skip)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "`docker run` starts it",
+        "docker run\nit",
+        "docker running -d",
+        "with docker run (or Compose)",
+        "either docker run / Compose",
+    ],
+)
 def test_a_mention_in_a_sentence_is_not_a_command(text: str) -> None:
     assert smoke_docker_install.DOCKER_RUN_RE.search(text) is None

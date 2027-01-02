@@ -225,6 +225,18 @@ _spec.loader.exec_module(smoke_docker_install)
 _DOCKER_RUN_RE = smoke_docker_install.DOCKER_RUN_RE
 
 
+def _assert_runnable(command: str) -> None:
+    assert smoke_docker_install.LABEL in smoke_docker_install.as_run(command)
+    assert command.endswith("mcp-unifi:latest")
+    assert "STUB_MODE=false" not in command
+    assert '"$MCP_UNIFI_TOKEN"' in command, "the check passes its token in this variable"
+
+
+@pytest.mark.parametrize("start", ["docker run", "docker container run", "docker run \\\n "])
+def test_a_documented_example_may_use_either_spelling_of_docker_run(start: str) -> None:
+    _assert_runnable(f'{start} -e T="$MCP_UNIFI_TOKEN" {smoke_docker_install.IMAGE}')
+
+
 def test_ci_runs_the_documented_docker_examples_that_need_no_gateway() -> None:
     """The smoke check must keep finding the examples, or it passes by running nothing."""
     examples = smoke_docker_install.runnable_examples(_user_facing_files())
@@ -232,9 +244,7 @@ def test_ci_runs_the_documented_docker_examples_that_need_no_gateway() -> None:
     assert any(" -d " in command for command in examples)
     assert any(" -d " not in command for command in examples), "the foreground form"
     for command in examples:
-        assert command.startswith("docker run ") and command.endswith("mcp-unifi:latest")
-        assert "STUB_MODE=false" not in command
-        assert '"$MCP_UNIFI_TOKEN"' in command, "the check passes its token in this variable"
+        _assert_runnable(command)
 
 
 def test_docker_run_examples_carry_auth_token() -> None:

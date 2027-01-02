@@ -15,6 +15,7 @@ Used by ``ci.yml``.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -92,6 +93,11 @@ def runnable_examples(
     for path in paths:
         page, text = str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8")
         for match in DOCKER_RUN_RE.finditer(text):
+            if re.search(r"\\[ \t]+\n", match.group(0)):
+                raise SystemExit(
+                    f"::error::{page}: blanks after a backslash end the command there:\n"
+                    f"{match.group(0)}"
+                )
             command = re.sub(r"\\\n\s*", "\\\n  ", match.group(0)).rstrip()
             headings = re.findall(r"^##+ (.+)$", text[: match.start()], re.MULTILINE)
             entry = (page, headings[-1].strip() if headings else "")
@@ -175,12 +181,23 @@ def starts(command: str, env: Mapping[str, str]) -> bool:
 
 
 def stop() -> None:
-    """Remove the containers this run created, and no other."""
+    """Remove the containers this run created, and no other.
+
+    Raises:
+        SystemExit: one could not be removed. The others are removed first.
+    """
+    left = []
     for container in own_containers("-a"):
-        subprocess.run(
-            ["docker", "logs", "--tail", "20", container], check=False, timeout=DOCKER_SECONDS
-        )
-        docker("rm", "-f", container)
+        with contextlib.suppress(subprocess.TimeoutExpired):  # the log is only to read
+            subprocess.run(
+                ["docker", "logs", "--tail", "20", container], check=False, timeout=DOCKER_SECONDS
+            )
+        try:
+            docker("rm", "-f", container)
+        except subprocess.SubprocessError:
+            left.append(container)
+    if left:
+        raise SystemExit(f"::error::could not remove {', '.join(left)}")
 
 
 def check(name: str, command: str, env: Mapping[str, str], token: str) -> None:
@@ -250,18 +267,21 @@ def check_compose(token: str) -> None:
             "COMPOSE_PROJECT_NAME": f"{LABEL_KEY}-{RUN_ID}",
             "COMPOSE_FILE": f"{REPO_ROOT / 'docker-compose.yml'}{os.pathsep}{override}",
         }
-        env_file.write_text(template.replace(blank, f"{blank.rstrip()}{token}\n"), encoding="utf-8")
+        filled = template.replace(blank, f"{blank.rstrip()}{token}\n")
         try:
-            check("docker compose (docs: install/docker)", "docker compose up -d", env, token)
+            env_file.write_text(filled, encoding="utf-8")
+            try:
+                check("docker compose (docs: install/docker)", "docker compose up -d", env, token)
+            finally:
+                subprocess.run(
+                    ["docker", "compose", "down"],
+                    check=False,
+                    env={**os.environ, **env},
+                    cwd=REPO_ROOT,
+                    timeout=DOCKER_SECONDS,
+                )
         finally:
-            subprocess.run(
-                ["docker", "compose", "down"],
-                check=False,
-                env={**os.environ, **env},
-                cwd=REPO_ROOT,
-                timeout=DOCKER_SECONDS,
-            )
-            env_file.unlink()
+            env_file.unlink(missing_ok=True)
 
 
 def main(image: str) -> None:
