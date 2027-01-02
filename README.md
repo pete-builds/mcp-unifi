@@ -20,7 +20,7 @@ Paste this into Claude Desktop's config file, put in your gateway's address and 
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/pete-builds/mcp-unifi@v0.37.0",
+        "git+https://github.com/pete-builds/mcp-unifi@v0.37.1",
         "mcp-unifi"
       ],
       "env": {
@@ -49,7 +49,7 @@ claude mcp add --transport stdio --scope user unifi \
   --env MCP_UNIFI_READONLY=true \
   --env UNIFI_HOST=192.168.1.1 \
   --env UNIFI_API_KEY=<your-local-api-key> \
-  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.0 mcp-unifi
+  -- uvx --from git+https://github.com/pete-builds/mcp-unifi@v0.37.1 mcp-unifi
 ```
 
 Other clients: [Codex](https://pete-builds.github.io/mcp-unifi/recipes/codex/), [Cursor](https://pete-builds.github.io/mcp-unifi/recipes/cursor/), [Cline](https://pete-builds.github.io/mcp-unifi/recipes/cline/), [any other MCP client](https://pete-builds.github.io/mcp-unifi/recipes/generic/). Something not working? See [Troubleshooting](https://pete-builds.github.io/mcp-unifi/guides/troubleshooting/).
