@@ -14,8 +14,8 @@ preview-then-confirm flow (smoked end-to-end against stub + real backends).
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,6 +23,7 @@ from fastmcp import FastMCP
 
 from mcp_unifi.clients.stubs import StubState
 from mcp_unifi.config import Settings
+from mcp_unifi.modules.network import _pending
 from mcp_unifi.modules.network._pending import (
     TOKEN_TTL_SECONDS,
     get_pending_actions,
@@ -154,7 +155,7 @@ async def test_confirm_with_unknown_token_returns_error(stub_server: FastMCP) ->
 
 @pytest.fixture
 def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, float]]:
-    """Monkeypatch time.time on the pending-actions module.
+    """Monkeypatch both clocks of the pending-actions module.
 
     The fixture exposes a mutable ``state`` dict whose ``now`` key tests can
     bump to advance the clock past TOKEN_TTL_SECONDS.
@@ -164,9 +165,8 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, float]]:
     def fake_time() -> float:
         return state["now"]
 
-    monkeypatch.setattr(time, "time", fake_time)
-    # The _pending module imports time at module level and calls time.time()
-    # directly, so patching the stdlib function is enough.
+    # The deadline is on time.monotonic, the expiry shown to the caller on time.time.
+    monkeypatch.setattr(_pending, "time", SimpleNamespace(time=fake_time, monotonic=fake_time))
     yield state
 
 

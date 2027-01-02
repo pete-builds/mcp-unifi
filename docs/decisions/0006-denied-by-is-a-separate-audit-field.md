@@ -141,6 +141,10 @@ has no policy id and no subject beyond the field list in `error`. The reconsider
 moves to the per-client policy file (roadmap item 7), the first control whose
 refusals carry an identifier of their own.
 
+`UnrecordableArgumentsMiddleware` uses the same value for arguments no audit record
+can hold (ADR 0011, amendment of 2027-01-01). It runs before every gate, so such a
+call is recorded as `"schema"` even if scope or read-only would have refused it.
+
 ## Amendment: `"policy"` (per-client policy file)
 
 `PolicyMiddleware` (`src/mcp_unifi/policy.py`, ADR 0015) refuses calls the

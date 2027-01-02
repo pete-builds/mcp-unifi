@@ -70,14 +70,14 @@ agent not to retry unasked, and writes an audit record with `denied_by:
 "approval"` (ADR 0006). A preview tool's refusal is filed under the preview's
 `operation_id` (ADR 0011).
 
-**Before anyone is asked.** A name no tool is registered under falls through
-to FastMCP's own unknown tool error, with no approval record, as in `token`
-mode; a registered tool with no tier is refused. The arguments are then
-checked against the tool's input schema without running it, by a validator
-built from the tool's own signature the way FastMCP builds its own, around a
-function that does nothing. A call the schema refuses gets the normal schema
-refusal and one `denied_by: "schema"` record, and nobody is asked: a person
-is never shown a change that could not run.
+**Before anyone is asked.** A name no tool is registered under is refused by
+the gate with FastMCP's own unknown tool error, with no approval record, as in
+`token` mode, and is never passed on; a registered tool with no tier is
+refused. The arguments are then checked against the tool's input schema
+without running it, by a validator built from the tool's own signature the way
+FastMCP builds its own, around a function that does nothing. A call the schema
+refuses gets the normal schema refusal and one `denied_by: "schema"` record,
+and nobody is asked: a person is never shown a change that could not run.
 
 **Order.** `ApprovalMiddleware` (`src/mcp_unifi/approval.py`) is registered
 right after the read-only gate, so the scope, per-client policy (ADR 0015) and
@@ -95,7 +95,10 @@ elicitation works there whenever the client supports it.
 the gate does not trust them. The first leg stores a ticket in process memory
 under a random single-use nonce: the SHA-256 of the canonical JSON of the tool
 name, the arguments, the caller's `client_id` and the controller the call
-resolves to, and an expiry 300 seconds out. The state carries the nonce, the digest and the expiry.
+resolves to, and a deadline 300 seconds out. The state carries the nonce and the
+digest. A question ends when either of two clocks says so: the system clock,
+which can be set back, or the monotonic clock, which can stand still while the
+computer sleeps. A clock set forward can only mean asking again.
 The retry runs only if the nonce is known and unused, the ticket has not
 expired, the caller is the same client, and the retry's own digest equals both
 the ticket's and the state's. The nonce is consumed on the first retry
@@ -203,9 +206,9 @@ more than 32 values in one block (the widest high or critical tool,
 `create_firewall_rule`, has 19 parameters, and a test pins the cap at or above
 the widest), a label over 96 characters, or a prompt over 24,000 characters.
 A value the prompt cannot render at all (an integer past Python's 4300 digit
-limit, nesting deep enough to exhaust the stack) is refused the same way. Its
-record keeps the arguments up to 256 levels of nesting, about what the
-transport delivers, and a note in their place beyond that. The one exception
+limit, nesting deep enough to exhaust the stack) is refused the same way. A
+call with a value no audit record can hold never gets here: it is refused
+before every gate (ADR 0011). The one exception
 is `restore_config`'s `backup_json`, a whole backup: the prompt gives its size and a SHA-256 prefix on a server line and
 shows, whole, the plan the preview built from it, which is exactly what runs
 on approval. The controller line names the controller the call resolves to,
@@ -323,13 +326,26 @@ not to change behaviour for existing clients in 0.34.0.
   own change, not a hostile or misconfigured MCP client; a bearer token was
   already full trust in the client, and that is unchanged.
 - **A change too big to show is refused.** A `restore_config` plan over
-  24,000 characters cannot be approved by elicitation at all; the operator
-  can restore in smaller steps or, for that run, use
-  `MCP_UNIFI_APPROVAL=token`. A better way out is a follow-up.
-- **Updates outside the preview set show a raw id.** `update_vlan`,
-  `update_wlan`, `update_firewall_rule` and the other non-preview updates
-  show the id the agent passed, not the resolved name. Resolving their target
-  first is a follow-up.
+  24,000 characters cannot be approved by elicitation at all. The refusal says
+  what does work: make some of the plan's changes with their own tools, which
+  leaves a shorter plan, or have the operator use `MCP_UNIFI_APPROVAL=token` for
+  that run. A better way out is a follow-up.
+- **Updates outside the preview set cost one read before the question**
+  (amended 2027-01-01, #292). A tool such as `update_vlan` gets only an id, so
+  the gate reads the record and shows its name and a few more fields
+  (`src/mcp_unifi/approval_targets.py`). A field over 120 characters is cut and
+  marked; the id is always whole. When the record is not found or the
+  controller does not answer within 10 seconds, the question is still asked and
+  says so. Tools that name a client or a device by MAC address still show only
+  the address.
+- **A yes covers the record that was shown.** `update_firewall_policy` also takes
+  a name, and a name can move to another policy while the question is open. The
+  gate keeps the id it showed and hands it to the approved run, on the retry of
+  2026-07-28 too, and the tool refuses when the name no longer resolves to that
+  id. A name that does not resolve to one policy is refused before anyone is
+  asked, because there is no id to hold the run to.
+  A site whose setup rules the tool out (legacy firewall rules, or
+  `write_api=private`) is refused there too, with the tool's own reason.
 - **The executed record of a delete is filed under
   `confirm_destructive_action`**, not the tool the agent called; the shared
   `operation_id` ties it to the `delete_*` preview record.
