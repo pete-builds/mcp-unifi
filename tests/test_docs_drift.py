@@ -18,6 +18,7 @@ where stale-at-time-of-writing counts are intentional.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import re
 import shlex
@@ -210,14 +211,40 @@ def test_no_stale_test_counts() -> None:
 # Test 3: every documented `docker run mcp-unifi` command carries a token
 # ---------------------------------------------------------------------------
 
-# Match ``docker run ... ghcr.io/pete-builds/mcp-unifi[:tag]`` blocks across
-# multiple lines. The HTTP transport refuses to start without auth; a
-# docker-run example that omits the token teaches users a command that
-# cannot work.
-_DOCKER_RUN_RE = re.compile(
-    r"docker\s+run(?:[^\n]*\\\s*\n[^\n]*)*[^\n]*"
-    r"ghcr\.io/pete-builds/mcp-unifi(?::[^\s]+)?",
+# The pattern matches ``docker run ... ghcr.io/pete-builds/mcp-unifi[:tag]``
+# blocks across multiple lines. CI runs the same blocks against the built image
+# (``scripts/smoke_docker_install.py``), so the pattern lives there. The HTTP
+# transport refuses to start without auth; a docker-run example that omits the
+# token teaches users a command that cannot work.
+_spec = importlib.util.spec_from_file_location(
+    "_smoke_docker_install", REPO_ROOT / "scripts" / "smoke_docker_install.py"
 )
+assert _spec is not None and _spec.loader is not None
+smoke_docker_install = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(smoke_docker_install)
+_DOCKER_RUN_RE = smoke_docker_install.DOCKER_RUN_RE
+
+
+def _assert_runnable(command: str) -> None:
+    assert smoke_docker_install.LABEL in smoke_docker_install.as_run(command)
+    assert command.endswith("mcp-unifi:latest")
+    assert "STUB_MODE=false" not in command
+    assert '"$MCP_UNIFI_TOKEN"' in command, "the check passes its token in this variable"
+
+
+@pytest.mark.parametrize("start", ["docker run", "docker container run", "docker run \\\n "])
+def test_a_documented_example_may_use_either_spelling_of_docker_run(start: str) -> None:
+    _assert_runnable(f'{start} -e T="$MCP_UNIFI_TOKEN" {smoke_docker_install.IMAGE}')
+
+
+def test_ci_runs_the_documented_docker_examples_that_need_no_gateway() -> None:
+    """The smoke check must keep finding the examples, or it passes by running nothing."""
+    examples = smoke_docker_install.runnable_examples(_user_facing_files())
+    assert "README.md" in examples.values()
+    assert any(" -d " in command for command in examples)
+    assert any(" -d " not in command for command in examples), "the foreground form"
+    for command in examples:
+        _assert_runnable(command)
 
 
 def test_docker_run_examples_carry_auth_token() -> None:

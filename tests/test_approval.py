@@ -34,6 +34,7 @@ from typing import Any
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.client.elicitation import ElicitResult
+from fastmcp.exceptions import NotFoundError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.tools import FunctionTool
 from mcp import types as mt
@@ -596,6 +597,23 @@ async def test_an_unknown_tool_name_gets_the_unknown_tool_error(
     assert "approval" not in str(raised.value)
     assert person.prompts == []
     assert _events(audit_log_path) == []
+
+
+@pytest.mark.asyncio
+async def test_a_name_the_gate_cannot_find_is_never_passed_on(
+    stub_state: StubState, audit_log_path: Path
+) -> None:
+    """The gate decides from its own lookup: what it cannot find does not run."""
+    server = _server(stub_state)
+    ran: list[str] = []
+
+    async def call_next(ctx: Any) -> Any:
+        ran.append(ctx.message.name)
+
+    call = _FakeCall(server, "no_such_tool", {"x": 1}, state=None, responses=None)
+    with pytest.raises(NotFoundError, match="Unknown tool: 'no_such_tool'"):
+        await _gate(server).on_call_tool(call, call_next)  # type: ignore[arg-type]
+    assert ran == []
 
 
 @pytest.mark.asyncio

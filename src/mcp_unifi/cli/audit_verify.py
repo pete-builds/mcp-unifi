@@ -36,11 +36,11 @@ This is a read-only command. It never builds a server or touches a controller.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from mcp_unifi import strict_json
 from mcp_unifi.audit_chain import VerifyReport, read_lines, verify_lines
 
 EXIT_OK = 0
@@ -146,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_USAGE
 
     if args.emit_json:
-        print(json.dumps(report.as_dict(), sort_keys=True))
+        print(strict_json.dumps(report.as_dict(), sort_keys=True))
     else:
         _print_text(report, " ".join(str(p) for p in paths))
     if not report.ok:

@@ -123,6 +123,7 @@ from typing import TYPE_CHECKING, Any, Final, get_type_hints
 
 import anyio
 import pydantic
+from fastmcp.exceptions import NotFoundError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.context import Context
 from fastmcp.server.dependencies import without_injected_parameters
@@ -145,7 +146,7 @@ from mcp_unifi.approval_targets import (
     bound_to,
     read_target,
 )
-from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, recordable
+from mcp_unifi.audit import MAX_RECORD_DEPTH, controller_label, fit_arguments, recordable
 from mcp_unifi.dispatcher import ControllerRegistry, UnknownControllerError
 from mcp_unifi.modules._audit import approved_through, risk_of, tool_mutates
 from mcp_unifi.modules.network._pending import (
@@ -314,7 +315,9 @@ def quote_value(value: Any) -> str:
     ``json.loads`` of the shown text gives the value back exactly. A long
     value wraps across several lines (:func:`_data_lines`).
     """
-    return _printable(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str))
+    return _printable(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, default=str, allow_nan=False)
+    )
 
 
 #: The only places a value under a sensitive key is shown unmasked: for a
@@ -476,7 +479,11 @@ def _target_for_prompt(tool_name: str, target: Mapping[str, Any]) -> dict[str, A
 
 def _by_digest(value: Any) -> str:
     """A server-written stand-in for an argument shown by size and digest."""
-    text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
+    text = (
+        value
+        if isinstance(value, str)
+        else json.dumps(value, sort_keys=True, default=str, allow_nan=False)
+    )
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
     return f"({len(text)} characters, SHA-256 {digest}; the plan below is what it changes)"
 
@@ -639,6 +646,7 @@ def approval_digest(
         separators=(",", ":"),
         ensure_ascii=True,
         default=repr,
+        allow_nan=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -835,27 +843,20 @@ def audit_snapshot(arguments: Mapping[str, Any]) -> dict[str, Any]:
     """What a ticket keeps of the arguments: redacted, cleaned and bounded.
 
     Redacted as the audit log redacts (so ``backup_json`` is never kept) and
-    each string cut as ADR 0013 cuts it. If that is still over
-    :data:`MAX_TICKET_SNAPSHOT_CHARS`, only the controller and the size are
-    kept. The audit record of an abandoned question is written from this.
+    each string cut as ADR 0013 cuts it, then fitted into
+    :data:`MAX_TICKET_SNAPSHOT_CHARS` as an audit record is: the longest
+    arguments go first, so the target stays. The audit record of an abandoned
+    question is written from this.
     """
-    snapshot: dict[str, Any] = dict(neutralize_untrusted_text(redact(recordable(arguments))))
-    try:
-        size = len(json.dumps(snapshot, default=str))
-    except (TypeError, ValueError, RecursionError):
-        size = MAX_TICKET_SNAPSHOT_CHARS + 1
-    if size > MAX_TICKET_SNAPSHOT_CHARS:
-        snapshot = {
-            "controller": controller_label(arguments),
-            "_arguments": f"not kept: over {MAX_TICKET_SNAPSHOT_CHARS} characters",
-        }
-    return snapshot
+    cleaned = neutralize_untrusted_text(redact(recordable(arguments)))
+    return fit_arguments(cleaned, MAX_TICKET_SNAPSHOT_CHARS)
 
 
 def _encode_state(nonce: str, ticket: ApprovalTicket) -> str:
     return json.dumps(
         {"v": _STATE_VERSION, "n": nonce, "d": ticket.digest},
         separators=(",", ":"),
+        allow_nan=False,
     )
 
 
@@ -1097,8 +1098,9 @@ class ApprovalMiddleware(Middleware):
             tool = await self._registered_tool(context, tool_name)
             if tool is None:
                 # No tool by this name: FastMCP's own unknown tool error, with
-                # no approval record, exactly as in token mode.
-                return await call_next(context)
+                # no approval record, exactly as in token mode. Raised here, so
+                # a name this gate could not find never runs.
+                raise NotFoundError(f"Unknown tool: {tool_name!r}")
             if tier is None:
                 raise _Refused("the tool has no declared risk tier, so it cannot be approved")
             if tool_name == CONFIRM_TOOL:
