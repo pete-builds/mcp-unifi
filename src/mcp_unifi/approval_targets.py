@@ -17,13 +17,16 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import anyio
 
 from mcp_unifi.clients.zone_policy import find_by_id_or_name
 from mcp_unifi.dispatcher import ControllerRegistry, resolve_backend
 from mcp_unifi.untrusted import TRUNCATION_MARKER
+
+if TYPE_CHECKING:
+    from mcp_unifi.backends import Backend
 
 logger = logging.getLogger("mcp_unifi.approval")
 
@@ -161,7 +164,7 @@ async def read_target(
         with anyio.fail_after(LOOKUP_TIMEOUT_SECONDS):
             if spec.lister == "list_v1_firewall_policies":
                 # The tool's own first check, and its own words for the reason.
-                await require_zone_based(backend)
+                await require_zone_based(cast("Backend", backend))
             records = await getattr(backend, spec.lister)()
         if spec.by_name:
             # Matched exactly as the tool matches it.

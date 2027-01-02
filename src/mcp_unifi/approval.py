@@ -1156,8 +1156,8 @@ class ApprovalMiddleware(Middleware):
                 elif by_name:
                     raise _Refused(
                         "the server could not look up the record this call names: it does "
-                        "not exist, its name is not unique, or it has no id. List the records and pass "
-                        "the id"
+                        "not exist, its name is not unique, or it has no id. List the "
+                        "records and pass the id"
                     )
             prompt = _prompt_or_refuse(
                 tool_name=tool_name,
