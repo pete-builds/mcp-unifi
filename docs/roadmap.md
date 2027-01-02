@@ -100,7 +100,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 
 - A desktop bundle for macOS and Windows. The trial is #345. `uvx` works without it.
 - One shared implementation for the IoT and guest network composites, which share most of their code.
-- The remaining items in #292, and the settings coverage map in #240.
+- The remaining items in #292.
 - More evaluation cases in each class.
 
 ## Not planned

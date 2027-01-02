@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from mcp_unifi.clients import integration_translate
 from mcp_unifi.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1175,6 +1176,124 @@ def test_documented_refusal_reasons_match_the_code() -> None:
     row = next(line for line in operations.splitlines() if "`mcp.tool.denied_by`" in line)
     assert [r for r in sorted(reasons) if f'`"{r}"`' not in guide] == []
     assert [r for r in sorted(reasons) if f"`{r}`" not in row] == []
+
+
+# ---------------------------------------------------------------------------
+# Test 17: the settings coverage map matches the tools
+# ---------------------------------------------------------------------------
+#
+# The map's settings are a hand-kept list, its tools are not free text: each
+# one is checked against the generated manifest (names, arguments, the fields
+# an ``updates`` object documents), ``@audited(mutates=)`` (read or change)
+# and the network and WLAN fields the code translates.
+
+COVERAGE_PAGE = SITE_DOCS / "reference" / "coverage.md"
+_MAP_ENTRY_RE = re.compile(r"`([a-z0-9_]+)`(?: \(((?:`[\w-]+`(?:, )?)+)\))?(?:, |$)")
+_MAP_GAP_RE = re.compile(r"Not (?:covered|verified)(?:\. .+)?")
+_DOC_FIELD_RE = re.compile(r"``([a-z][\w-]*)``")
+#: Arguments that pick the record or run the call; they are not settings.
+_NOT_SETTINGS_RE = re.compile(
+    r"controller|dry_run|token|mac|device_mac|band|port_idx|wan_name|policy|id"
+    r"|(?:network|camera|wlan|profile|rule|group|forward|route|filter|ddns|lease)_id"
+)
+
+
+def _tool_fields() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Return, per tool, the settings its arguments take and every field it documents."""
+    settings: dict[str, set[str]] = {}
+    documented: dict[str, set[str]] = {}
+    for tool in json.loads(MANIFEST_JSON_PATH.read_text(encoding="utf-8"))["tools"]:
+        fields: set[str] = set()
+        for name, schema in tool["input_schema"].get("properties", {}).items():
+            variants = [schema, *schema.get("anyOf", [])]
+            if any(v.get("additionalProperties") is True for v in variants):
+                fields |= set(_DOC_FIELD_RE.findall(schema.get("description", "")))
+            elif "properties" in schema.get("items", {}):
+                fields |= set(schema["items"]["properties"])
+            else:
+                fields.add(name)
+        settings[tool["name"]] = fields
+        documented[tool["name"]] = fields | set(_DOC_FIELD_RE.findall(tool["description"]))
+    settings["update_vlan"] |= integration_translate._NETWORK_PATCHABLE
+    settings["update_wlan"] |= integration_translate._WLAN_PATCHABLE
+    for name in ("update_vlan", "update_wlan"):
+        documented[name] |= settings[name]
+    return settings, documented
+
+
+def _changing_tools() -> set[str]:
+    modules = REPO_ROOT / "src" / "mcp_unifi" / "modules"
+    source = "".join(p.read_text(encoding="utf-8") for p in sorted(modules.rglob("*.py")))
+    declared = dict(re.findall(r'@audited\(\s*"([a-z0-9_]+)",\s*mutates=(True|False)', source))
+    assert declared.keys() == _tool_parameters().keys(), "the @audited scan is broken"
+    return {name for name, mutates in declared.items() if mutates == "True"}
+
+
+def _coverage_offences(text: str) -> tuple[int, list[str]]:
+    """Return (settings seen, offences) for the tables of the coverage page."""
+    settings, documented = _tool_fields()
+    changing = _changing_tools()
+    seen = 0
+    offences: list[str] = []
+    named: dict[str, set[str]] = {}
+    jobs: set[str] = set()
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if not line.startswith("| ") or cells[0] in {"Setting", "Job"}:
+            continue
+        seen += len(cells) == 3
+        columns = ("read", "change") if len(cells) == 3 else ("job",)
+        for column, cell in zip(columns, cells[1:], strict=True):
+            if column != "job" and _MAP_GAP_RE.fullmatch(cell):
+                continue
+            entries = _MAP_ENTRY_RE.findall(cell)
+            if not entries or _MAP_ENTRY_RE.sub("", cell):
+                offences.append(f"{cells[0]}: cannot read the {column} cell {cell!r}")
+            for tool, listed in entries:
+                fields = set(re.findall(r"[\w-]+", listed))
+                named.setdefault(tool, set()).update(fields)
+                if tool not in settings:
+                    offences.append(f"{cells[0]}: no tool is called {tool}")
+                    continue
+                if column == "job":
+                    jobs.add(tool)
+                elif (tool in changing) != (column == "change"):
+                    offences.append(f"{cells[0]}: {tool} is in the wrong column")
+                offences += [
+                    f"{cells[0]}: {tool} has no field {field}"
+                    for field in sorted(fields - documented[tool])
+                ]
+    offences += [f"{tool} is not on the page" for tool in sorted(settings.keys() - named.keys())]
+    offences += [
+        f"{tool} can set {field}, and the page does not say so"
+        for tool in sorted((changing & named.keys()) - jobs)
+        for field in sorted(settings[tool] - named[tool])
+        if not _NOT_SETTINGS_RE.fullmatch(field)
+    ]
+    return seen, offences
+
+
+def test_coverage_map_matches_the_tools() -> None:
+    seen, offences = _coverage_offences(COVERAGE_PAGE.read_text(encoding="utf-8"))
+    assert seen > 100, f"only {seen} settings found; the scan is broken"
+    assert not offences, "reference/coverage.md:\n" + "\n".join(offences)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "offence"),
+    [
+        ("`list_wlans`", "`list_ssids`", "Name: no tool is called list_ssids"),
+        ("`set_teleport_enabled` (`enabled`)", "Not covered", "set_teleport_enabled is not on"),
+        ("`update_clients` (`note`)", "Not covered", "update_clients can set note, and"),
+        ("| `list_routes` |", "| see list_routes |", "cannot read the read cell"),
+        ("`enabled`, `rssi_dbm`", "`enabled`, `rssi`", "set_radio_min_rssi has no field rssi"),
+        ("| `get_wan_ipv6` |", "| `set_wan_ipv6` |", "set_wan_ipv6 is in the wrong column"),
+    ],
+)
+def test_coverage_map_check_can_fail(old: str, new: str, offence: str) -> None:
+    text = COVERAGE_PAGE.read_text(encoding="utf-8")
+    assert old in text
+    assert any(offence in o for o in _coverage_offences(text.replace(old, new))[1])
 
 
 # ---------------------------------------------------------------------------

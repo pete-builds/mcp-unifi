@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A page that shows which UniFi settings the server can read and change, and which it cannot (#240).** Settings Coverage in the docs lists them area by area with the tool for each. A test fails when a tool or an argument is added, renamed or removed and the page does not say so.
+
 ### Fixed
 
 - **A cancelled recorder of unanswered approval questions starts again by itself (#292).** With `MCP_UNIFI_APPROVAL=elicit`, a background task writes an audit record for each question nobody answers. If that task was cancelled while the server kept running, the records waited until the next tool call. It now tries again after 30 seconds.
