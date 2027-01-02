@@ -49,7 +49,7 @@ Each criterion can be checked. **Blocker** means v1.0 does not ship without it.
 
 | Criterion | How it is checked | Today |
 |---|---|---|
-| **Blocker.** Each documented install path is run in CI from the published artifact, to a working `tools/list` | A post-release job | Not done |
+| **Blocker.** Each documented install path is run in CI from the published artifact, to a working `tools/list` | A post-release job | In part: every PR runs the Docker examples that need no gateway, and `docker compose up`, against the image it builds (`scripts/smoke_docker_install.py`). Not yet from the published artifact, and not `uvx`, Helm or the desktop bundle |
 | **Blocker.** A wrong host, key or certificate gives a message that names the setting to fix | Tests, and the connection check command (#344) | Done |
 | Windows and macOS installs confirmed by a person | The Compatibility page | macOS in stub mode only. Windows never |
 

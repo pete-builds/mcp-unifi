@@ -26,9 +26,9 @@ uv pip install -e . --no-deps
 pytest
 
 # Lint and type-check, with the same scope as CI
-ruff check src tests evals scripts/probe_integration_api.py
-ruff format --check src tests evals scripts/probe_integration_api.py
-mypy src/mcp_unifi evals scripts/probe_integration_api.py
+ruff check src tests evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
+ruff format --check src tests evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
+mypy src/mcp_unifi evals scripts/probe_integration_api.py scripts/smoke_docker_install.py
 
 # After changing a tool's name, parameters or description
 python scripts/generate_tool_manifest.py
