@@ -18,10 +18,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: a new example. The others are patterns that nobody reads as a device.
 EXAMPLE_PREFIXES = ("00005e0053", "aabbcc", "1122334455")
 
-#: Six pairs with ``:`` or ``-`` between them, or Cisco's three groups of four.
+#: Six pairs with ``:`` or ``-`` between them, Cisco's three groups of four,
+#: or 12 digits in quotes. Without quotes, 12 digits are a help article's number.
 MAC_RE = re.compile(
     r"(?<![0-9a-f:-])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:-])"
-    r"|(?<![0-9a-f.])(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}(?![0-9a-f.])",
+    r"|(?<![0-9a-f.])(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}(?![0-9a-f.])"
+    r"|(?<=[\"'`])[0-9a-f]{12}(?=[\"'`])",
     re.IGNORECASE,
 )
 
@@ -59,6 +61,8 @@ def test_docs_and_tool_docstrings_show_only_documentation_macs() -> None:
     assert not offences, f"use a MAC from 00:00:5e:00:53:00 to :ff in an example: {offences}"
 
 
-@pytest.mark.parametrize("mac", ["04:00:0c:01:02:03", "04-00-0C-01-02-03", "0400.0c01.0203"])
+@pytest.mark.parametrize(
+    "mac", ["04:00:0c:01:02:03", "04-00-0C-01-02-03", "0400.0c01.0203", "04000c010203"]
+)
 def test_the_check_finds_another_mac_in_any_notation(mac: str) -> None:
     assert _other_macs(f'Example: block_client(mac="{mac}") or 00:00:5e:00:53:10') == [mac]
